@@ -134,6 +134,8 @@ function defaultDB() {
   return {
     settings: {
       shopName: 'カードショップ', address: '', hours: '',
+      phone: '',           // 電話番号（領収書の発行者情報に使う。任意）
+      invoiceNumber: '',   // インボイス登録番号（適格請求書発行事業者・任意。設定時のみ領収書に表示）
       legal: '',           // 特定商取引法に基づく表示に使う情報（販売業者名・責任者・連絡先など）
       shipFrom: '兵庫県',   // 発送元住所（初期値は発送元都道府県のみ）
       originPrefecture: '兵庫県', // 発送元都道府県（送料初期値の計算と表示に使う）
@@ -632,6 +634,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.settings.stripeSecretKey = '';
   db.settings.shopName = 'カードショップ';
   db.settings.address = ''; db.settings.hours = ''; db.settings.legal = '';
+  db.settings.phone = ''; db.settings.invoiceNumber = '';
   db.settings.shipFrom = '兵庫県'; db.settings.originPrefecture = '兵庫県';
   db.settings.freeShippingThreshold = 0;
   if (wipe) {
@@ -659,7 +662,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
       orderCount: db.orders.filter((o) => o.memberId === m.id && o.status !== 'キャンセル').length,
     })),
     settings: {
-      shopName: s.shopName, address: s.address, hours: s.hours, legal: s.legal, shipFrom: s.shipFrom,
+      shopName: s.shopName, address: s.address, hours: s.hours, phone: s.phone || '', invoiceNumber: s.invoiceNumber || '', legal: s.legal, shipFrom: s.shipFrom,
       originPrefecture: s.originPrefecture || '兵庫県',
       freeShippingThreshold: yen(s.freeShippingThreshold),
     },
@@ -776,7 +779,7 @@ route('POST', '/api/admin/orders/:id/status', async (req, res, p) => {
 route('PUT', '/api/admin/settings', async (req, res) => {
   if (!needAdmin(req, res)) return;
   const b = await readBody(req);
-  for (const k of ['shopName', 'address', 'hours', 'legal', 'shipFrom']) if (b[k] !== undefined) db.settings[k] = b[k];
+  for (const k of ['shopName', 'address', 'hours', 'phone', 'invoiceNumber', 'legal', 'shipFrom']) if (b[k] !== undefined) db.settings[k] = b[k];
   if (b.originPrefecture !== undefined) {
     if (!PREFECTURES.includes(b.originPrefecture)) return send(res, 400, { ok: false, error: '発送元都道府県が不正です' });
     db.settings.originPrefecture = b.originPrefecture;
