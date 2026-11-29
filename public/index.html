@@ -258,6 +258,20 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
     <h3>注文履歴</h3>
     <div id="myOrders"></div>
     <p><button class="btn" id="logoutBtn">ログアウト</button></p>
+    <h3>退会</h3>
+    <div class="card">
+      <p class="mut" style="margin-top:0">退会すると、登録した個人情報（氏名・メールアドレス・電話番号・住所）は削除され、同じアカウントではログインできなくなります。過去のご注文の記録は、お客様の個人情報を匿名化したうえで、店舗の記録として残ります。進行中のご注文がある場合は退会できません。</p>
+      <button class="btn danger" id="withdrawOpenBtn">退会する</button>
+      <div id="withdrawForm" class="hidden">
+        <p><b>本当に退会しますか？</b>この操作は取り消せません。</p>
+        <label>確認のため、現在のパスワードを入力してください</label>
+        <input id="withdrawPass" type="password" autocomplete="current-password">
+        <div class="row">
+          <button class="btn danger" id="withdrawBtn">退会を確定する</button>
+          <button class="btn" id="withdrawCancelBtn">キャンセル</button>
+        </div>
+      </div>
+    </div>
   </section>
 
   <!-- 利用規約 -->
@@ -361,6 +375,7 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
       <p>個人情報は、利用目的の達成に必要な期間および法令で定められた期間保管し、保管の必要がなくなった後は、適切な方法で削除または廃棄します。</p>
       <h3>5. 開示・訂正・削除等のご請求</h3>
       <p>ご本人から、当店が保有するご自身の個人情報について、開示、訂正、追加、削除、利用の停止等のご請求があった場合は、ご本人であることを確認させていただいたうえで、法令に従い速やかに対応します。ご請求および個人情報の取り扱いに関するお問い合わせは、下記の事業者（窓口）までご連絡ください。</p>
+      <p>会員のお客様は、マイページからいつでも退会（アカウントの削除）手続きを行うことができます。退会された場合、当店は登録された個人情報を削除し、過去のご注文の記録については、お客様の個人情報を匿名化したうえで店舗の記録として保管します。</p>
       <p>事業者名：<span class="lgName">未設定（設定後に表示されます）</span><br>所在地：<span class="lgAddr">未設定（設定後に表示されます）</span><br>営業時間：<span class="lgHours">未設定（設定後に表示されます）</span><br>発送元住所：<span class="lgShip">未設定（設定後に表示されます）</span></p>
       <h3>6. Cookie・アクセス解析について</h3>
       <p>本サイトは、ログイン状態の保持やカートの保存等、サイトの基本的な動作のために、お客様のブラウザのローカルストレージ等に情報を保存します。広告配信を目的とした第三者によるトラッキング（追跡）は行っておりません。アクセス解析ツールを導入する場合は、本ポリシーを改定のうえ、その旨と利用するツールの名称をお知らせします。</p>
@@ -921,6 +936,24 @@ $('#logoutBtn').onclick=()=>{
   memberToken=''; myMember=null; localStorage.removeItem('memberToken');
   msg('ログアウトしました',1); show('list');
 };
+/* ---- 退会（アカウント削除） ---- */
+function resetWithdrawForm(){
+  $('#withdrawForm').classList.add('hidden');
+  $('#withdrawOpenBtn').classList.remove('hidden');
+  $('#withdrawPass').value='';
+}
+$('#withdrawOpenBtn').onclick=()=>{ $('#withdrawForm').classList.remove('hidden'); $('#withdrawOpenBtn').classList.add('hidden'); $('#withdrawPass').focus(); };
+$('#withdrawCancelBtn').onclick=()=>{ resetWithdrawForm(); };
+$('#withdrawBtn').onclick=async()=>{
+  const password=$('#withdrawPass').value;
+  if(!password){msg('確認のため、現在のパスワードを入力してください');return;}
+  try{
+    await api('/api/member/withdraw',{method:'POST',headers:mHead(),body:JSON.stringify({password})});
+    memberToken=''; myMember=null; localStorage.removeItem('memberToken');
+    resetWithdrawForm();
+    msg('退会が完了しました。ご利用ありがとうございました',1); show('list');
+  }catch(e){msg(e.message);}
+};
 
 /* ---- マイページ ---- */
 async function loadMypage(){
@@ -943,6 +976,7 @@ async function loadMypage(){
       }catch(e){msg(e.message);}
     };
     attachZipFill('pPostal','pPrefecture','pAddress');
+    resetWithdrawForm();
     $('#myOrders').innerHTML=r.orders.length?r.orders.map(o=>orderHtml(o,true)).join(''):'<p class="mut">注文履歴はまだありません。</p>';
   }catch(e){
     memberToken=''; localStorage.removeItem('memberToken'); show('auth');
@@ -1149,8 +1183,8 @@ function renderAdminHistory(){
 function renderAdminMembers(){
   const box=$('#aMembers');
   if(!adminData.members.length){box.innerHTML='<p class="mut">会員はまだいません。</p>';return;}
-  box.innerHTML='<table><tr><th>氏名</th><th>メール</th><th>電話</th><th>住所</th><th>注文件数</th><th>登録日</th></tr>'+
-    adminData.members.map(m=>`<tr><td>${esc(m.name)}</td><td>${esc(m.email)}</td><td>${esc(m.phone)}</td><td>〒${esc(m.postal||'')} ${esc(m.prefecture||'')} ${esc(m.address||'')}</td><td>${m.orderCount}</td><td>${fmtDate(m.createdAt)}</td></tr>`).join('')+'</table>';
+  box.innerHTML='<table><tr><th>氏名</th><th>メール</th><th>電話</th><th>住所</th><th>注文件数</th><th>登録日</th><th>状態</th></tr>'+
+    adminData.members.map(m=>`<tr><td>${esc(m.name)}</td><td>${esc(m.email)}</td><td>${esc(m.phone)}</td><td>${m.withdrawn?'―':`〒${esc(m.postal||'')} ${esc(m.prefecture||'')} ${esc(m.address||'')}`}</td><td>${m.orderCount}</td><td>${fmtDate(m.createdAt)}</td><td>${m.withdrawn?`退会済み${m.withdrawnAt?`（${fmtDate(m.withdrawnAt)}）`:''}`:'会員'}</td></tr>`).join('')+'</table>';
 }
 
 /* 店舗情報・送料設定＋配送方法＋Stripe設定 */
