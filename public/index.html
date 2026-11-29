@@ -531,10 +531,10 @@ let pub=null;
 let cart={};
 try{cart=JSON.parse(localStorage.getItem('ecCart')||'{}')||{};}catch(e){cart={};}
 let memberToken=localStorage.getItem('memberToken')||'';
-let adminToken=sessionStorage.getItem('adminToken')||'';
+let adminToken=localStorage.getItem('adminToken')||'';
 const yen=n=>'¥'+Number(n||0).toLocaleString('ja-JP');
 function msg(t,ok){$('#msg').innerHTML=t?`<div class="${ok?'ok':'err'}">${t}</div>`:'';window.scrollTo(0,0);}
-async function api(path,opts={}){const r=await fetch(path,{headers:{'Content-Type':'application/json',...(opts.headers||{})},...opts});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||('HTTP '+r.status));return j;}
+async function api(path,opts={}){const r=await fetch(path,{headers:{'Content-Type':'application/json',...(opts.headers||{})},...opts});const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(j.error||('HTTP '+r.status));e.status=r.status;throw e;}return j;}
 const mHead=()=>({Authorization:'Bearer '+memberToken});
 const aHead=()=>({Authorization:'Bearer '+adminToken});
 function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
@@ -979,7 +979,10 @@ async function loadMypage(){
     resetWithdrawForm();
     $('#myOrders').innerHTML=r.orders.length?r.orders.map(o=>orderHtml(o,true)).join(''):'<p class="mut">注文履歴はまだありません。</p>';
   }catch(e){
-    memberToken=''; localStorage.removeItem('memberToken'); show('auth');
+    // 401（セッション無効）のときだけトークンを破棄する。通信エラーやサーバー再起動中の一時的な
+    // 失敗でトークンを消すと、セッション自体は有効なのに「すぐログアウトされる」状態になるため
+    if(e.status===401){ memberToken=''; localStorage.removeItem('memberToken'); show('auth'); }
+    else{ msg('通信エラーが発生しました。時間をおいて再度お試しください'); show('list'); }
   }
 }
 
@@ -989,7 +992,7 @@ async function initAdmin(){
   $('#adminBody').classList.add('hidden');
   $('#adminMenuBtn').classList.add('hidden');
   if(adminToken){
-    try{ await loadAdmin(); return; }catch(e){ adminToken=''; sessionStorage.removeItem('adminToken'); }
+    try{ await loadAdmin(); return; }catch(e){ if(e&&e.status===401){ adminToken=''; localStorage.removeItem('adminToken'); } else { msg('通信エラーが発生しました。ページを再読み込みしてください'); return; } }
   }
   try{
     const st=await api('/api/admin/state');
@@ -1002,7 +1005,7 @@ async function initAdmin(){
     $('#adminAuthBtn').onclick=async()=>{
       try{
         const r=await api(st.passwordSet?'/api/admin/login':'/api/admin/setup',{method:'POST',body:JSON.stringify({password:$('#adminPw').value})});
-        adminToken=r.token; sessionStorage.setItem('adminToken',adminToken);
+        adminToken=r.token; localStorage.setItem('adminToken',adminToken);
         $('#adminAuth').innerHTML='';
         await loadAdmin();
       }catch(e){msg(e.message);}
@@ -1029,7 +1032,7 @@ function showAdminSec(id){
 }
 document.querySelectorAll('#adminNav button[data-t]').forEach(b=>b.onclick=()=>{showAdminSec(b.dataset.t);closeAdminDrawer();window.scrollTo(0,0);});
 $('#adminBack').onclick=()=>{closeAdminDrawer();show('list');};
-function doAdminLogout(){adminToken='';sessionStorage.removeItem('adminToken');location.hash='';closeAdminDrawer();$('#adminMenuBtn').classList.add('hidden');show('list');}
+function doAdminLogout(){adminToken='';localStorage.removeItem('adminToken');location.hash='';closeAdminDrawer();$('#adminMenuBtn').classList.add('hidden');show('list');}
 $('#adminLogout2').onclick=doAdminLogout;
 
 /* 商品管理 */
