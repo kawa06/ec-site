@@ -1,0 +1,10 @@
+{
+  "name": "ec-deploy",
+  "version": "1.0.0",
+  "description": "トレカ販売サイト（ECサイト / standalone / Render デプロイ用）",
+  "main": "server.js",
+  "private": true,
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" },
+  "dependencies": { "stripe": "^17.5.0" }
+}

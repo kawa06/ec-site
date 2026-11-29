@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: ec-site
+    env: node
+    plan: starter
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATA_DIR
+        value: /var/data
+      # Stripe シークレットキーは管理画面から設定するのが基本。
+      # 環境変数で設定した場合はフォールバックとして使われる（管理画面のキーが優先）
+      - key: STRIPE_SECRET_KEY
+        sync: false
+    disk:
+      name: ec-data
+      mountPath: /var/data
+      sizeGB: 1

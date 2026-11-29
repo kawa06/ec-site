@@ -1,0 +1,917 @@
+'use strict';
+/* トレカ販売サイト（ECサイト / standalone）— 買取サイトと同じ構成で動作する。
+   決済は Stripe Checkout。シークレットキーは管理画面から設定でき（DBに保存）、
+   環境変数 STRIPE_SECRET_KEY はフォールバックとして使う。
+   キーが無い／決済が無効の場合は「注文のみ」モード（注文を受け付け、支払いは店舗からの案内）。
+   送料は発送元（兵庫県）から届け先の都道府県（地域区分）ごとに変わる送料表方式。 */
+const http = require('http');
+const https = require('https');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const PORT = process.env.PORT || 3000;
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+const DB_FILE = path.join(DATA_DIR, 'db.json');
+const PUBLIC_DIR = path.join(__dirname, 'public');
+
+/* Stripe クライアントの解決：管理画面で保存したキー（DB）を優先し、
+   無ければ環境変数 STRIPE_SECRET_KEY をフォールバックとして使う。
+   管理画面の「Stripe決済 有効／無効」が無効の間は、キーがあっても決済しない（注文のみモード）。
+   キーはサーバー側でのみ保持し、APIレスポンスには末尾4文字以外の形で絶対に出さない。 */
+let StripeLib = null;
+try { StripeLib = require('stripe'); } catch (e) { console.error('stripe パッケージを読み込めませんでした:', e.message); }
+const clientCache = new Map();
+function stripeClientForKey(key) {
+  if (!key || !StripeLib) return null;
+  if (!clientCache.has(key)) {
+    try { clientCache.set(key, StripeLib(key)); } catch (e) { return null; }
+  }
+  return clientCache.get(key);
+}
+/* 現在有効なキーと、その出所（'admin'=管理画面で保存 / 'env'=環境変数 / null=未設定） */
+function stripeKeySource() {
+  if (db && db.settings.stripeSecretKey) return { key: db.settings.stripeSecretKey, source: 'admin' };
+  if (process.env.STRIPE_SECRET_KEY) return { key: process.env.STRIPE_SECRET_KEY, source: 'env' };
+  return { key: null, source: null };
+}
+function stripeClient() {
+  if (!db || db.settings.stripePaymentsEnabled === false) return null;
+  return stripeClientForKey(stripeKeySource().key);
+}
+const stripeEnabled = () => !!stripeClient();
+
+const ORDER_STATUSES = ['注文受付', '支払い済み', '発送済み', '完了', 'キャンセル'];
+/* 在庫がこの数以下なら「残りわずか」表示にする */
+const LOW_STOCK = 3;
+
+/* 届け先エリア（11区分）。全47都道府県をいずれかに割り当てる。送料はエリアごとに設定する */
+const AREAS = [
+  { name: '関西', prefs: ['滋賀県', '京都府', '大阪府', '兵庫県', '奈良県', '和歌山県'] },
+  { name: '北陸', prefs: ['富山県', '石川県', '福井県'] },
+  { name: '東海', prefs: ['岐阜県', '静岡県', '愛知県', '三重県'] },
+  { name: '中国', prefs: ['鳥取県', '島根県', '岡山県', '広島県', '山口県'] },
+  { name: '四国', prefs: ['徳島県', '香川県', '愛媛県', '高知県'] },
+  { name: '関東', prefs: ['茨城県', '栃木県', '群馬県', '埼玉県', '千葉県', '東京都', '神奈川県', '山梨県'] },
+  { name: '信越', prefs: ['新潟県', '長野県'] },
+  { name: '東北', prefs: ['青森県', '岩手県', '宮城県', '秋田県', '山形県', '福島県'] },
+  { name: '九州', prefs: ['福岡県', '佐賀県', '長崎県', '熊本県', '大分県', '宮崎県', '鹿児島県'] },
+  { name: '北海道', prefs: ['北海道'] },
+  { name: '沖縄', prefs: ['沖縄県'] },
+];
+const PREFECTURES = AREAS.flatMap((a) => a.prefs);
+const AREA_NAMES = AREAS.map((a) => a.name);
+function areaOfPref(pref) {
+  const a = AREAS.find((x) => x.prefs.includes(pref));
+  return a ? a.name : null;
+}
+/* 送料の初期値（発送元＝兵庫県＝関西の目安。宅配便60サイズ相当）。
+   あくまで目安であり、実際の送料に合わせて管理画面で変更してもらう前提 */
+const DEFAULT_SHIPPING_TABLE = {
+  '関西': 940, '北陸': 1060, '東海': 1060, '中国': 1060, '四国': 1060,
+  '関東': 1190, '信越': 1190, '東北': 1420, '九州': 1420, '北海道': 1740, '沖縄': 2050,
+};
+/* エリア間の隣接関係（送料初期値の段階計算用。中国⇔九州は海を挟むため距離2として扱う） */
+const AREA_EDGES = [
+  ['北海道', '東北', 1], ['東北', '信越', 1], ['東北', '関東', 1],
+  ['信越', '関東', 1], ['信越', '北陸', 1], ['信越', '東海', 1],
+  ['関東', '北陸', 1], ['関東', '東海', 1],
+  ['北陸', '東海', 1], ['北陸', '関西', 1], ['東海', '関西', 1],
+  ['関西', '中国', 1], ['関西', '四国', 1],
+  ['中国', '四国', 1], ['中国', '九州', 2], ['四国', '九州', 1],
+  ['九州', '沖縄', 1],
+];
+function areaDistance(from, to) {
+  if (from === to) return 0;
+  const dist = { [from]: 0 };
+  const queue = [from];
+  while (queue.length) {
+    const cur = queue.shift();
+    for (const [a, b, w] of AREA_EDGES) {
+      const nxt = a === cur ? b : (b === cur ? a : null);
+      if (!nxt) continue;
+      const nd = dist[cur] + w;
+      if (dist[nxt] === undefined || nd < dist[nxt]) { dist[nxt] = nd; queue.push(nxt); }
+    }
+  }
+  return dist[to] === undefined ? 99 : dist[to];
+}
+/* 発送元エリアに応じた送料初期値（目安）：同一エリアが最安、距離が離れるほど段階的に高くし、
+   北海道・沖縄が関係する遠距離はさらに高くする。発送元が関西の場合は DEFAULT_SHIPPING_TABLE と一致する */
+function shippingDefaultsForOrigin(originArea) {
+  const table = {};
+  for (const name of AREA_NAMES) {
+    const d = areaDistance(originArea, name);
+    let fee = d === 0 ? 940 : d === 1 ? 1060 : d === 2 ? 1190 : 1420;
+    if ((name === '北海道' || originArea === '北海道') && d >= 2) fee = Math.max(fee, 1740);
+    if ((name === '沖縄' || originArea === '沖縄') && d >= 2) fee = Math.max(fee, 2050);
+    table[name] = fee;
+  }
+  return table;
+}
+
+/* 配送方法の初期プリセット（金額は目安の初期値。すべて管理画面で変更・追加・削除できる）。
+   type: regional=エリア別送料表 / flat=全国一律 / free=無料。
+   small: 小型配送として扱う方法（「小型配送不可」の商品がある注文では選べない） */
+function defaultDeliveryMethods() {
+  const regionalTable = () => ({ ...DEFAULT_SHIPPING_TABLE });
+  return [
+    { id: 'dm-takkyubin', name: '宅配便', type: 'regional', table: regionalTable(), flatFee: 0, small: false, active: true },
+    { id: 'dm-yupack', name: 'ゆうパック', type: 'regional', table: regionalTable(), flatFee: 0, small: false, active: true },
+    { id: 'dm-nekopos', name: 'ネコポス', type: 'flat', table: null, flatFee: 385, small: true, active: true },
+    { id: 'dm-clickpost', name: 'クリックポスト', type: 'flat', table: null, flatFee: 185, small: true, active: true },
+    { id: 'dm-letterpack-plus', name: 'レターパックプラス', type: 'flat', table: null, flatFee: 600, small: false, active: false },
+    { id: 'dm-letterpack-light', name: 'レターパックライト', type: 'flat', table: null, flatFee: 430, small: true, active: false },
+    { id: 'dm-teigai', name: '定形外郵便', type: 'flat', table: null, flatFee: 350, small: true, active: false },
+    { id: 'dm-pickup', name: '店頭受取', type: 'free', table: null, flatFee: 0, small: false, active: false },
+  ];
+}
+const DELIVERY_TYPES = ['regional', 'flat', 'free'];
+
+function defaultDB() {
+  return {
+    settings: {
+      shopName: 'カードショップ', address: '', hours: '',
+      legal: '',           // 特定商取引法に基づく表示に使う情報（販売業者名・責任者・連絡先など）
+      shipFrom: '兵庫県',   // 発送元住所（初期値は発送元都道府県のみ）
+      originPrefecture: '兵庫県', // 発送元都道府県（送料初期値の計算と表示に使う）
+      deliveryMethods: defaultDeliveryMethods(), // 配送方法（地域別／全国一律／無料、管理画面で編集可能）
+      freeShippingThreshold: 0, // 送料無料になる購入金額（0=送料無料設定なし・全配送方法共通）
+      stripeSecretKey: '',  // 管理画面で保存した Stripe シークレットキー（サーバー側のみ保持）
+      stripePaymentsEnabled: true, // 管理画面で切り替える Stripe決済の有効／無効
+      adminPassHash: null, orderSeq: 0,
+    },
+    products: [], orders: [], members: [], sessions: [],
+  };
+}
+let db;
+function loadDB() {
+  try {
+    db = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
+    db.settings = Object.assign(defaultDB().settings, db.settings);
+    if (!Array.isArray(db.products)) db.products = [];
+    if (!Array.isArray(db.orders)) db.orders = [];
+    if (!Array.isArray(db.members)) db.members = [];
+    if (!Array.isArray(db.sessions)) db.sessions = [];
+    let migrated = false;
+    for (const p of db.products) {
+      if (p.salePrice === undefined) { p.salePrice = null; migrated = true; }
+      if (p.newBadge === undefined) { p.newBadge = false; migrated = true; }
+      if (typeof p.stock !== 'number') { p.stock = 0; migrated = true; }
+      if (p.condition === undefined) { p.condition = ''; migrated = true; }
+      if (p.description === undefined) { p.description = ''; migrated = true; }
+      if (p.image === undefined) { p.image = ''; migrated = true; }
+      if (p.noSmallDelivery === undefined) { p.noSmallDelivery = false; migrated = true; }
+      if (p.createdAt === undefined) { p.createdAt = new Date(0).toISOString(); migrated = true; }
+    }
+    // 配送方法が壊れていたらプリセットに戻す
+    if (!Array.isArray(db.settings.deliveryMethods)) { db.settings.deliveryMethods = defaultDeliveryMethods(); migrated = true; }
+    delete db.settings.shippingTable; // 旧方式（単一の送料表）は配送方法方式へ移行済み
+    delete db.settings.shippingFee;
+    for (const o of db.orders) {
+      if (o.paid === undefined) { o.paid = o.status === '支払い済み' || o.status === '発送済み' || o.status === '完了'; migrated = true; }
+      if (o.stockDeducted === undefined) { o.stockDeducted = o.status !== 'キャンセル'; migrated = true; }
+      if (o.shipMemo === undefined) { o.shipMemo = ''; migrated = true; }
+      if (o.stripeSessionId === undefined) { o.stripeSessionId = null; migrated = true; }
+      if (o.paidAt === undefined) { o.paidAt = null; migrated = true; }
+      if (o.deliveryMethodId === undefined) { o.deliveryMethodId = null; migrated = true; }
+      if (o.deliveryMethodName === undefined) { o.deliveryMethodName = ''; migrated = true; }
+      if (!o.customer) o.customer = {};
+      if (typeof o.customer.prefecture !== 'string') { o.customer.prefecture = ''; migrated = true; }
+    }
+    for (const m of db.members) {
+      if (typeof m.postal !== 'string') { m.postal = ''; migrated = true; }
+      if (typeof m.address !== 'string') { m.address = ''; migrated = true; }
+      if (typeof m.prefecture !== 'string') { m.prefecture = ''; migrated = true; }
+    }
+    if (migrated) saveDB();
+  }
+  catch { db = defaultDB(); saveDB(); }
+}
+let saveTimer = null;
+function saveDB() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    const tmp = DB_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(db, null, 1));
+    fs.renameSync(tmp, DB_FILE);
+  }, 30);
+}
+function saveNow() { fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 1)); }
+loadDB();
+
+const sha256 = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
+function hashPassword(pw) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  return salt + ':' + crypto.scryptSync(String(pw), salt, 64).toString('hex');
+}
+function verifyPassword(pw, stored) {
+  if (!stored) return false;
+  const [salt, h] = stored.split(':');
+  const calc = crypto.scryptSync(String(pw), salt, 64).toString('hex');
+  return crypto.timingSafeEqual(Buffer.from(h, 'hex'), Buffer.from(calc, 'hex'));
+}
+const newToken = () => crypto.randomBytes(32).toString('hex');
+const uid = () => crypto.randomBytes(8).toString('hex');
+
+function createSession(kind, ownerId) {
+  const token = newToken();
+  db.sessions.push({ tokenHash: sha256(token), kind, ownerId, createdAt: Date.now() });
+  saveDB();
+  return token;
+}
+function getSession(req, kind) {
+  const auth = req.headers.authorization || '';
+  const token = auth.startsWith('Bearer ') ? auth.slice(7) : null;
+  if (!token) return null;
+  return db.sessions.find((x) => x.tokenHash === sha256(token) && x.kind === kind) || null;
+}
+
+/* ---- HTTP helpers ---- */
+function send(res, code, obj) {
+  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(obj));
+}
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0; const chunks = []; let tooLarge = false;
+    // 上限超過時はソケットを切断せず、受信を捨てながら最後まで読み、413 で理由を返す
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > 20 * 1024 * 1024) { tooLarge = true; chunks.length = 0; }
+      else if (!tooLarge) chunks.push(c);
+    });
+    req.on('end', () => {
+      if (tooLarge) return reject(Object.assign(new Error('送信データが大きすぎます。写真の枚数を減らして再度お試しください'), { status: 413 }));
+      if (!chunks.length) return resolve({});
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { reject(new Error('リクエスト形式が不正です')); }
+    });
+    req.on('error', reject);
+  });
+}
+const yen = (n) => Number(n) || 0;
+/* 任意価格の解釈：未指定・null・空欄は null（未設定） */
+const optPriceOrNull = (v) => (v === undefined || v === null || v === '') ? null : yen(v);
+/* アップロード済み画像URLだけを許可（それ以外は空文字） */
+const imageUrlOrEmpty = (v) => (typeof v === 'string' && v.startsWith('/uploads/')) ? v : '';
+function deleteUploadFile(url) {
+  if (!url || typeof url !== 'string' || !url.startsWith('/uploads/')) return;
+  try { fs.unlinkSync(path.join(UPLOAD_DIR, path.basename(url))); } catch {}
+}
+/* 画像URLから画像を取得して uploads に保存し、そのURL（/uploads/...）を返す。
+   安全策：http/httpsのみ、タイムアウト10秒、リダイレクトは3回まで、
+   Content-Type が JPEG/PNG/WebP のものだけ、サイズは10MBまで。失敗時は理由つきで throw する */
+function fetchImageToUploads(rawUrl, prefix, redirects = 0) {
+  return new Promise((resolve, reject) => {
+    let url;
+    try { url = new URL(String(rawUrl || '').trim()); } catch { return reject(new Error('画像URLの形式が不正です')); }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return reject(new Error('画像URLは http/https のみ対応しています'));
+    const lib = url.protocol === 'https:' ? https : http;
+    const req = lib.get(url, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; ec-site/1.0)' }, timeout: 10000 }, (resp) => {
+      if ([301, 302, 303, 307, 308].includes(resp.statusCode)) {
+        resp.resume();
+        if (redirects >= 3) return reject(new Error('画像URLのリダイレクトが多すぎます'));
+        if (!resp.headers.location) return reject(new Error('画像を取得できませんでした'));
+        try { return resolve(fetchImageToUploads(new URL(resp.headers.location, url).toString(), prefix, redirects + 1)); }
+        catch { return reject(new Error('画像URLのリダイレクト先が不正です')); }
+      }
+      if (resp.statusCode !== 200) { resp.resume(); return reject(new Error(`画像を取得できませんでした（HTTP ${resp.statusCode}）`)); }
+      const ct = String(resp.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+      const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[ct];
+      if (!ext) { resp.resume(); return reject(new Error('画像ではないURLです（JPEG/PNG/WebPのみ対応）')); }
+      const chunks = []; let size = 0; let settled = false;
+      resp.on('data', (c) => {
+        if (settled) return;
+        size += c.length;
+        if (size > 10 * 1024 * 1024) { settled = true; req.destroy(); reject(new Error('画像サイズが大きすぎます（10MBまで）')); return; }
+        chunks.push(c);
+      });
+      resp.on('end', () => {
+        if (settled) return;
+        settled = true;
+        const fname = `${prefix}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${ext}`;
+        try { fs.writeFileSync(path.join(UPLOAD_DIR, fname), Buffer.concat(chunks)); } catch { return reject(new Error('画像の保存に失敗しました')); }
+        resolve('/uploads/' + fname);
+      });
+      resp.on('error', () => { if (!settled) { settled = true; reject(new Error('画像の取得に失敗しました')); } });
+    });
+    req.on('timeout', () => { req.destroy(); reject(new Error('画像の取得がタイムアウトしました（10秒）')); });
+    req.on('error', () => reject(new Error('画像の取得に失敗しました')));
+  });
+}
+function reqOrigin(req) {
+  const proto = req.headers['x-forwarded-proto'] || 'http';
+  return proto + '://' + (req.headers.host || 'localhost');
+}
+
+/* ---- 商品・在庫・送料 ---- */
+/* 販売価格：セール価格が設定されていればそちらを優先する */
+function effectivePrice(p) { return p.salePrice != null ? yen(p.salePrice) : yen(p.price); }
+function publicProduct(p) {
+  return {
+    ...p,
+    effectivePrice: effectivePrice(p),
+    soldOut: p.stock <= 0,
+    lowStock: p.stock > 0 && p.stock <= LOW_STOCK,
+  };
+}
+/* 配送方法まわり：有効な方法だけをお客様が選べる。送料は注文時に確定し、注文データへ保存する。
+   発送元そのものは計算に使わず、保存されている各方法の送料（表）が実質を決める */
+function activeDeliveryMethods() {
+  return (db.settings.deliveryMethods || []).filter((d) => d.active);
+}
+function deliveryMethodById(id) {
+  return (db.settings.deliveryMethods || []).find((d) => d.id === id) || null;
+}
+/* 配送方法＋届け先都道府県＋小計から送料を計算する。
+   送料無料の基準金額を満たした場合は、どの方法でも0円 */
+function shippingForOrder(method, subtotal, prefecture) {
+  const th = yen(db.settings.freeShippingThreshold);
+  if (th > 0 && subtotal >= th) return 0;
+  if (!method) return 0;
+  if (method.type === 'free') return 0;
+  if (method.type === 'flat') return yen(method.flatFee);
+  // regional：届け先都道府県のエリアの送料
+  const area = areaOfPref(prefecture);
+  if (!area || !method.table) return 0;
+  return yen(method.table[area]);
+}
+/* お客様向けの配送方法表現（送料表など金額情報は公開価格なのでそのまま出す） */
+function deliveryMethodPublic(d) {
+  return { id: d.id, name: d.name, type: d.type, table: d.table || null, flatFee: yen(d.flatFee), small: !!d.small, active: !!d.active };
+}
+function deductStock(order) {
+  if (order.stockDeducted) return;
+  for (const it of order.items) {
+    const p = db.products.find((x) => x.id === it.productId);
+    if (p) p.stock = Math.max(0, p.stock - it.qty);
+  }
+  order.stockDeducted = true;
+}
+function restoreStock(order) {
+  if (!order.stockDeducted) return;
+  for (const it of order.items) {
+    const p = db.products.find((x) => x.id === it.productId);
+    if (p) p.stock += it.qty;
+  }
+  order.stockDeducted = false;
+}
+
+/* 会員情報の公開用表現（パスワードハッシュは含めない） */
+function memberPublic(m) {
+  return { id: m.id, name: m.name, email: m.email, phone: m.phone, postal: m.postal || '', prefecture: m.prefecture || '', address: m.address || '' };
+}
+function needMember(req, res) {
+  const s = getSession(req, 'member');
+  if (!s) { send(res, 401, { ok: false, error: 'ログインが必要です' }); return null; }
+  const m = db.members.find((x) => x.id === s.ownerId);
+  if (!m) { send(res, 401, { ok: false, error: 'ログインが必要です' }); return null; }
+  return m;
+}
+function needAdmin(req, res) {
+  if (!getSession(req, 'admin')) { send(res, 401, { ok: false, error: '管理ログインが必要です' }); return false; }
+  return true;
+}
+/* お客様向けの注文表現（StripeセッションIDなど内部情報は含めない） */
+function orderPublic(o) {
+  const c = { ...o };
+  delete c.stripeSessionId;
+  return c;
+}
+/* 注文へのアクセス権チェック：会員本人（トークン）か、注文番号＋電話番号の一致で認める */
+function findCustomerOrder(req, number, phone) {
+  const o = db.orders.find((x) => x.number === String(number || '').trim());
+  if (!o) return null;
+  const s = getSession(req, 'member');
+  if (s && o.memberId && o.memberId === s.ownerId) return o;
+  if (phone !== undefined && String(phone || '').trim() && o.customer.phone === String(phone).trim()) return o;
+  return null;
+}
+
+const routes = [];
+function route(method, pattern, handler) {
+  const keys = [];
+  const re = new RegExp('^' + pattern.replace(/:[^/]+/g, (m) => { keys.push(m.slice(1)); return '([^/]+)'; }) + '$');
+  routes.push({ method, re, keys, handler });
+}
+
+/* ---- 公開・会員 API ---- */
+route('GET', '/api/public', async (req, res) => {
+  const s = db.settings;
+  send(res, 200, {
+    ok: true,
+    shop: { name: s.shopName, address: s.address, hours: s.hours, legal: s.legal, shipFrom: s.shipFrom, originPrefecture: s.originPrefecture || '兵庫県' },
+    deliveryMethods: activeDeliveryMethods().map(deliveryMethodPublic),
+    freeShippingThreshold: yen(s.freeShippingThreshold),
+    prefectures: PREFECTURES,
+    areas: AREAS,
+    stripeEnabled: stripeEnabled(),
+    products: db.products.filter((p) => p.active).map(publicProduct),
+    categories: [...new Set(db.products.map((p) => p.category).filter(Boolean))],
+  });
+});
+route('POST', '/api/member/register', async (req, res) => {
+  const b = await readBody(req);
+  if (!b.name || !b.email || !b.phone || !b.password || String(b.password).length < 4) return send(res, 400, { ok: false, error: '名前・メール・電話・4文字以上のパスワードが必要です' });
+  // 利用規約・プライバシーポリシーへの同意は必須（サーバー側でも検証する）
+  if (b.agreed !== true) return send(res, 400, { ok: false, error: '利用規約とプライバシーポリシーへの同意が必要です' });
+  if (db.members.some((m) => m.email === b.email)) return send(res, 400, { ok: false, error: 'そのメールアドレスは登録済みです' });
+  const m = {
+    id: uid(), name: b.name, email: b.email, phone: b.phone,
+    postal: typeof b.postal === 'string' ? b.postal.trim() : '',
+    prefecture: PREFECTURES.includes(b.prefecture) ? b.prefecture : '',
+    address: typeof b.address === 'string' ? b.address.trim() : '',
+    passHash: hashPassword(b.password), createdAt: new Date().toISOString(), agreedAt: new Date().toISOString(),
+  };
+  db.members.push(m); saveDB();
+  send(res, 200, { ok: true, token: createSession('member', m.id), member: memberPublic(m) });
+});
+route('POST', '/api/member/login', async (req, res) => {
+  const b = await readBody(req);
+  const m = db.members.find((x) => x.email === b.email);
+  if (!m || !verifyPassword(b.password || '', m.passHash)) return send(res, 401, { ok: false, error: 'メールアドレスまたはパスワードが違います' });
+  send(res, 200, { ok: true, token: createSession('member', m.id), member: memberPublic(m) });
+});
+route('GET', '/api/member/me', async (req, res) => {
+  const m = needMember(req, res);
+  if (!m) return;
+  const orders = db.orders.filter((o) => o.memberId === m.id)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(orderPublic);
+  send(res, 200, { ok: true, member: memberPublic(m), orders });
+});
+/* 会員プロフィールの編集：ログイン中の会員本人だけが、自分の氏名・電話・郵便番号・住所を変更できる（メールは変更対象外） */
+route('PUT', '/api/member/profile', async (req, res) => {
+  const m = needMember(req, res);
+  if (!m) return;
+  const b = await readBody(req);
+  if (b.name !== undefined) {
+    const v = String(b.name).trim();
+    if (!v) return send(res, 400, { ok: false, error: '氏名は必須です' });
+    m.name = v;
+  }
+  if (b.phone !== undefined) {
+    const v = String(b.phone).trim();
+    if (!v) return send(res, 400, { ok: false, error: '電話番号は必須です' });
+    m.phone = v;
+  }
+  if (b.postal !== undefined) m.postal = String(b.postal).trim();
+  if (b.prefecture !== undefined) m.prefecture = PREFECTURES.includes(b.prefecture) ? b.prefecture : '';
+  if (b.address !== undefined) m.address = String(b.address).trim();
+  saveDB();
+  send(res, 200, { ok: true, member: memberPublic(m) });
+});
+
+/* ---- 注文 ---- */
+function validateOrderItems(items) {
+  if (!Array.isArray(items) || !items.length) return '商品が選択されていません';
+  for (const it of items) {
+    const p = db.products.find((x) => x.id === it.productId);
+    if (!p) return '商品が見つかりません';
+    if (!p.active) return `「${p.name}」は現在販売を停止しています`;
+    const qty = parseInt(it.qty, 10);
+    if (!qty || qty < 1) return `「${p.name}」の数量が不正です`;
+    if (qty > p.stock) return `「${p.name}」の在庫が不足しています（在庫 ${p.stock} 点）`;
+  }
+  return null;
+}
+route('POST', '/api/orders', async (req, res) => {
+  const b = await readBody(req);
+  // ログイン中なら会員に紐付け、フォーム未入力の項目は会員情報で補う（ゲスト注文も可）
+  const s = getSession(req, 'member');
+  const m = s ? db.members.find((x) => x.id === s.ownerId) : null;
+  const form = b.customer || {};
+  const cust = {
+    name: String(form.name || (m && m.name) || '').trim(),
+    email: String(form.email || (m && m.email) || '').trim(),
+    phone: String(form.phone || (m && m.phone) || '').trim(),
+    postal: String(form.postal || (m && m.postal) || '').trim(),
+    prefecture: String(form.prefecture || (m && m.prefecture) || '').trim(),
+    address: String(form.address || (m && m.address) || '').trim(),
+    note: String(form.note || '').trim(),
+  };
+  if (!cust.name || !cust.phone || !cust.address) return send(res, 400, { ok: false, error: 'お名前・電話番号・住所は必須です' });
+  if (!PREFECTURES.includes(cust.prefecture)) return send(res, 400, { ok: false, error: '都道府県を選択してください' });
+  // 配送方法：有効な方法から選ばれていること
+  const method = deliveryMethodById(b.deliveryMethodId);
+  if (!method || !method.active) return send(res, 400, { ok: false, error: '配送方法を選択してください' });
+  const err = validateOrderItems(b.items || []);
+  if (err) return send(res, 400, { ok: false, error: err });
+  // 小型配送不可の商品が含まれる注文では、小型扱いの配送方法は選べない
+  if (method.small) {
+    const hasNoSmall = b.items.some((it) => { const p = db.products.find((x) => x.id === it.productId); return p && p.noSmallDelivery; });
+    if (hasNoSmall) return send(res, 400, { ok: false, error: `「${method.name}」は、小型配送できない商品が含まれているため選べません` });
+  }
+  const items = b.items.map((it) => {
+    const p = db.products.find((x) => x.id === it.productId);
+    return { productId: p.id, name: p.name, qty: parseInt(it.qty, 10), unitPrice: effectivePrice(p), image: p.image || '' };
+  });
+  const subtotal = items.reduce((sum, it) => sum + it.unitPrice * it.qty, 0);
+  const shippingFee = shippingForOrder(method, subtotal, cust.prefecture);
+  db.settings.orderSeq += 1;
+  const order = {
+    id: uid(), number: 'EC-' + String(db.settings.orderSeq).padStart(6, '0'),
+    memberId: m ? m.id : null, customer: cust, items,
+    deliveryMethodId: method.id, deliveryMethodName: method.name,
+    subtotal, shippingFee, total: subtotal + shippingFee,
+    status: '注文受付',
+    payMethod: stripeEnabled() ? 'stripe' : 'order-only',
+    paid: false, paidAt: null, stripeSessionId: null, stockDeducted: false,
+    shipMemo: '', createdAt: new Date().toISOString(),
+  };
+  // 注文のみモードでは注文確定時点で在庫を減らす。Stripeモードでは支払い完了時に減らす
+  if (!stripeEnabled()) deductStock(order);
+  db.orders.push(order); saveDB();
+  send(res, 200, { ok: true, number: order.number, order: orderPublic(order), stripeEnabled: stripeEnabled() });
+});
+/* 注文状況の確認（ゲストは注文番号＋電話番号、会員は自分の注文） */
+route('POST', '/api/orders/lookup', async (req, res) => {
+  const b = await readBody(req);
+  const o = findCustomerOrder(req, b.number, b.phone);
+  if (!o) return send(res, 404, { ok: false, error: '注文が見つかりません。注文番号と電話番号をご確認ください' });
+  send(res, 200, { ok: true, order: orderPublic(o), stripeEnabled: stripeEnabled() });
+});
+/* Stripe Checkout セッションの作成（未払い注文のみ）。成功URLに戻った際に検証して支払い済みにする */
+route('POST', '/api/orders/checkout', async (req, res) => {
+  const stripe = stripeClient();
+  if (!stripe) return send(res, 400, { ok: false, error: 'オンライン決済は現在利用できません' });
+  const b = await readBody(req);
+  const o = findCustomerOrder(req, b.number, b.phone);
+  if (!o) return send(res, 404, { ok: false, error: '注文が見つかりません' });
+  if (o.status === 'キャンセル') return send(res, 400, { ok: false, error: 'キャンセルされた注文はお支払いできません' });
+  if (o.paid) return send(res, 400, { ok: false, error: 'この注文はお支払い済みです' });
+  // 支払い時点で在庫が不足していないか再確認する（未払いの間は在庫を確保していないため）
+  const err = validateOrderItems(o.items.map((it) => ({ productId: it.productId, qty: it.qty })));
+  if (err) return send(res, 400, { ok: false, error: err });
+  const origin = reqOrigin(req);
+  const lineItems = o.items.map((it) => ({
+    price_data: { currency: 'jpy', product_data: { name: it.name }, unit_amount: it.unitPrice },
+    quantity: it.qty,
+  }));
+  if (o.shippingFee > 0) lineItems.push({
+    price_data: { currency: 'jpy', product_data: { name: '送料' }, unit_amount: o.shippingFee },
+    quantity: 1,
+  });
+  try {
+    const session = await stripe.checkout.sessions.create({
+      mode: 'payment',
+      line_items: lineItems,
+      customer_email: o.customer.email || undefined,
+      success_url: origin + '/?paid=1&number=' + encodeURIComponent(o.number) + '&session_id={CHECKOUT_SESSION_ID}',
+      cancel_url: origin + '/?paid=0&number=' + encodeURIComponent(o.number),
+      metadata: { orderId: o.id, orderNumber: o.number },
+    });
+    o.stripeSessionId = session.id; saveDB();
+    send(res, 200, { ok: true, url: session.url });
+  } catch (e) {
+    send(res, 502, { ok: false, error: '決済の開始に失敗しました：' + e.message });
+  }
+});
+/* Stripe の成功URLから戻った際の検証：Webhookは使わず、セッションを取得して支払いを確認する。
+   session_id 自体が推測困難なため、注文番号＋session_id の一致をもって本人の戻りとみなす */
+route('POST', '/api/orders/verify-payment', async (req, res) => {
+  const stripe = stripeClient();
+  if (!stripe) return send(res, 400, { ok: false, error: 'オンライン決済は現在利用できません' });
+  const b = await readBody(req);
+  const o = db.orders.find((x) => x.number === String(b.number || '').trim());
+  if (!o || !b.sessionId || o.stripeSessionId !== b.sessionId) return send(res, 404, { ok: false, error: '決済情報が見つかりません' });
+  try {
+    const session = await stripe.checkout.sessions.retrieve(b.sessionId);
+    if (session.payment_status === 'paid' && session.metadata && session.metadata.orderId === o.id) {
+      if (!o.paid) {
+        o.paid = true;
+        o.paidAt = new Date().toISOString();
+        if (o.status === '注文受付') o.status = '支払い済み';
+        deductStock(o); // 在庫は支払い済み時点で減らす
+        saveDB();
+      }
+      return send(res, 200, { ok: true, paid: true, order: orderPublic(o) });
+    }
+    send(res, 200, { ok: true, paid: false, order: orderPublic(o) });
+  } catch (e) {
+    send(res, 502, { ok: false, error: '決済の確認に失敗しました：' + e.message });
+  }
+});
+
+/* ---- 店舗管理 API ---- */
+route('GET', '/api/admin/state', async (req, res) => {
+  send(res, 200, { ok: true, passwordSet: !!db.settings.adminPassHash });
+});
+route('POST', '/api/admin/setup', async (req, res) => {
+  if (db.settings.adminPassHash) return send(res, 400, { ok: false, error: 'パスワードは設定済みです' });
+  const b = await readBody(req);
+  if (!b.password || String(b.password).length < 4) return send(res, 400, { ok: false, error: '4文字以上のパスワードを設定してください' });
+  db.settings.adminPassHash = hashPassword(b.password); saveDB();
+  send(res, 200, { ok: true, token: createSession('admin', 'admin') });
+});
+route('POST', '/api/admin/login', async (req, res) => {
+  const b = await readBody(req);
+  if (!verifyPassword(b.password || '', db.settings.adminPassHash)) return send(res, 401, { ok: false, error: 'パスワードが違います' });
+  send(res, 200, { ok: true, token: createSession('admin', 'admin') });
+});
+/* パスワード変更：管理ログイン＋現在のパスワード再確認が必須 */
+route('POST', '/api/admin/change-password', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  if (!verifyPassword(b.currentPassword || '', db.settings.adminPassHash)) return send(res, 401, { ok: false, error: '現在のパスワードが違います' });
+  if (!b.newPassword || String(b.newPassword).length < 4) return send(res, 400, { ok: false, error: '新しいパスワードは4文字以上で設定してください' });
+  db.settings.adminPassHash = hashPassword(b.newPassword); saveDB();
+  send(res, 200, { ok: true });
+});
+/* 譲渡用リセット：管理ログイン＋現在のパスワード再入力でのみ実行可能。
+   管理パスワードと店舗情報を初期化し、買い手が初回設定できる状態に戻す。
+   wipeData=true の場合は商品・注文・会員・アップロード画像も全消去する。 */
+route('POST', '/api/admin/transfer-reset', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  if (!verifyPassword(b.currentPassword || '', db.settings.adminPassHash)) return send(res, 401, { ok: false, error: '現在のパスワードが違います' });
+  const wipe = b.wipeData === true;
+  db.settings.adminPassHash = null;
+  // Stripe のキーは所有者が変わるため、データ保持モードでも必ず消去する（次の所有者に残さない）
+  db.settings.stripeSecretKey = '';
+  db.settings.shopName = 'カードショップ';
+  db.settings.address = ''; db.settings.hours = ''; db.settings.legal = '';
+  db.settings.shipFrom = '兵庫県'; db.settings.originPrefecture = '兵庫県';
+  db.settings.freeShippingThreshold = 0;
+  if (wipe) {
+    db.products = []; db.orders = []; db.members = [];
+    db.settings.orderSeq = 0;
+    db.settings.deliveryMethods = defaultDeliveryMethods();
+    db.sessions = [];
+    for (const f of fs.readdirSync(UPLOAD_DIR)) { try { fs.unlinkSync(path.join(UPLOAD_DIR, f)); } catch {} }
+  } else {
+    db.sessions = db.sessions.filter((s) => s.kind !== 'admin');
+  }
+  saveNow();
+  send(res, 200, { ok: true, wiped: wipe });
+});
+route('GET', '/api/admin/overview', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const s = db.settings;
+  send(res, 200, {
+    ok: true,
+    products: db.products.map(publicProduct),
+    orders: [...db.orders].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(orderPublic),
+    members: db.members.map((m) => ({
+      id: m.id, name: m.name, email: m.email, phone: m.phone, postal: m.postal || '', prefecture: m.prefecture || '', address: m.address || '',
+      createdAt: m.createdAt || '',
+      orderCount: db.orders.filter((o) => o.memberId === m.id && o.status !== 'キャンセル').length,
+    })),
+    settings: {
+      shopName: s.shopName, address: s.address, hours: s.hours, legal: s.legal, shipFrom: s.shipFrom,
+      originPrefecture: s.originPrefecture || '兵庫県',
+      freeShippingThreshold: yen(s.freeShippingThreshold),
+    },
+    deliveryMethods: (s.deliveryMethods || []).map(deliveryMethodPublic),
+    areas: AREA_NAMES, prefectures: PREFECTURES,
+    statuses: ORDER_STATUSES, stripeEnabled: stripeEnabled(),
+  });
+});
+function productFromBody(b, base) {
+  const p = base || {};
+  if (b.name !== undefined) p.name = String(b.name).trim();
+  if (b.category !== undefined) p.category = String(b.category).trim();
+  if (b.price !== undefined) p.price = yen(b.price);
+  if (b.salePrice !== undefined) p.salePrice = optPriceOrNull(b.salePrice);
+  if (b.stock !== undefined) p.stock = Math.max(0, parseInt(b.stock, 10) || 0);
+  if (b.condition !== undefined) p.condition = String(b.condition);
+  if (b.description !== undefined) p.description = String(b.description);
+  if (b.newBadge !== undefined) p.newBadge = !!b.newBadge;
+  if (b.noSmallDelivery !== undefined) p.noSmallDelivery = !!b.noSmallDelivery;
+  if (b.active !== undefined) p.active = !!b.active;
+  return p;
+}
+route('POST', '/api/admin/products', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  if (!b.name || !String(b.name).trim()) return send(res, 400, { ok: false, error: '商品名が必要です' });
+  const p = productFromBody(b, {
+    id: uid(), name: '', category: '', price: 0, salePrice: null, stock: 0,
+    condition: '', description: '', newBadge: false, noSmallDelivery: false, active: true, image: imageUrlOrEmpty(b.image),
+    createdAt: new Date().toISOString(),
+  });
+  // 画像URLが指定された場合は、その画像を取得して商品画像として設定する（ファイルアップロードより優先）
+  if (b.imageUrl) {
+    try { p.image = await fetchImageToUploads(b.imageUrl, 'product-' + p.id); }
+    catch (e) { return send(res, 400, { ok: false, error: '画像URLから読み込めませんでした：' + e.message }); }
+  }
+  db.products.push(p); saveDB();
+  send(res, 200, { ok: true, product: publicProduct(p) });
+});
+route('PUT', '/api/admin/products/:id', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const prod = db.products.find((x) => x.id === p.id);
+  if (!prod) return send(res, 404, { ok: false, error: '商品が見つかりません' });
+  const b = await readBody(req);
+  if (b.name !== undefined && !String(b.name).trim()) return send(res, 400, { ok: false, error: '商品名が必要です' });
+  productFromBody(b, prod);
+  if (b.image !== undefined) { const v = imageUrlOrEmpty(b.image); if (prod.image && prod.image !== v) deleteUploadFile(prod.image); prod.image = v; }
+  if (b.imageUrl) {
+    try {
+      const v = await fetchImageToUploads(b.imageUrl, 'product-' + prod.id);
+      if (prod.image && prod.image !== v) deleteUploadFile(prod.image);
+      prod.image = v;
+    } catch (e) { return send(res, 400, { ok: false, error: '画像URLから読み込めませんでした：' + e.message }); }
+  }
+  saveDB();
+  send(res, 200, { ok: true, product: publicProduct(prod) });
+});
+route('DELETE', '/api/admin/products/:id', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const prod = db.products.find((x) => x.id === p.id);
+  if (prod) deleteUploadFile(prod.image);
+  db.products = db.products.filter((x) => x.id !== p.id); saveDB();
+  send(res, 200, { ok: true });
+});
+/* 商品画像のアップロード（base64 方式。切り取り済み画像が送られてくる） */
+route('POST', '/api/admin/products/:id/image', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const prod = db.products.find((x) => x.id === p.id);
+  if (!prod) return send(res, 404, { ok: false, error: '商品が見つかりません' });
+  const b = await readBody(req);
+  const m = /^data:image\/(jpeg|png);base64,(.+)$/.exec(b.data || '');
+  if (!m) return send(res, 400, { ok: false, error: 'JPEG/PNG画像が必要です' });
+  const ext = m[1] === 'jpeg' ? 'jpg' : 'png';
+  const fname = `product-${prod.id}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${ext}`;
+  fs.writeFileSync(path.join(UPLOAD_DIR, fname), Buffer.from(m[2], 'base64'));
+  deleteUploadFile(prod.image);
+  prod.image = '/uploads/' + fname;
+  saveDB();
+  send(res, 200, { ok: true, url: prod.image, product: publicProduct(prod) });
+});
+route('DELETE', '/api/admin/products/:id/image', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const prod = db.products.find((x) => x.id === p.id);
+  if (!prod) return send(res, 404, { ok: false, error: '商品が見つかりません' });
+  deleteUploadFile(prod.image);
+  prod.image = '';
+  saveDB();
+  send(res, 200, { ok: true, product: publicProduct(prod) });
+});
+/* 注文ステータス変更：発送済みのときは発送メモ（追跡番号等）を記録できる。
+   キャンセル時は在庫を戻す。支払い済み等へ進める際は、その時点で在庫を減らす */
+route('POST', '/api/admin/orders/:id/status', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const o = db.orders.find((x) => x.id === p.id);
+  if (!o) return send(res, 404, { ok: false, error: '注文が見つかりません' });
+  const b = await readBody(req);
+  if (!ORDER_STATUSES.includes(b.status)) return send(res, 400, { ok: false, error: '不正なステータスです' });
+  if (b.shipMemo !== undefined) o.shipMemo = String(b.shipMemo);
+  o.status = b.status;
+  if (b.status === 'キャンセル') {
+    restoreStock(o); // 在庫を減らしていた注文はキャンセルで戻す
+  } else {
+    if (['支払い済み', '発送済み', '完了'].includes(b.status) && !o.paid) {
+      o.paid = true;
+      if (!o.paidAt) o.paidAt = new Date().toISOString();
+    }
+    // 在庫を減らす条件：支払い済みの注文、または注文のみモードの注文（注文確定で減らす方式）。
+    // キャンセルから別ステータスへ戻した場合も、ここで改めて引き当てる（deductStock は二重に減らさない）
+    if (o.paid || o.payMethod === 'order-only') deductStock(o);
+  }
+  saveDB();
+  send(res, 200, { ok: true, order: orderPublic(o) });
+});
+route('PUT', '/api/admin/settings', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  for (const k of ['shopName', 'address', 'hours', 'legal', 'shipFrom']) if (b[k] !== undefined) db.settings[k] = b[k];
+  if (b.originPrefecture !== undefined) {
+    if (!PREFECTURES.includes(b.originPrefecture)) return send(res, 400, { ok: false, error: '発送元都道府県が不正です' });
+    db.settings.originPrefecture = b.originPrefecture;
+  }
+  if (b.freeShippingThreshold !== undefined) db.settings.freeShippingThreshold = Math.max(0, yen(b.freeShippingThreshold));
+  saveDB();
+  send(res, 200, { ok: true });
+});
+/* 発送元に合わせた送料初期値（目安）：管理画面のボタンから呼ばれ、その時だけ編集欄へ反映するための値を返す。
+   ここでは保存しない（実際の保存は配送方法の更新で行う） */
+route('GET', '/api/admin/shipping-defaults', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const area = areaOfPref(db.settings.originPrefecture || '兵庫県') || '関西';
+  send(res, 200, { ok: true, originArea: area, table: shippingDefaultsForOrigin(area) });
+});
+/* ---- 配送方法の管理（追加・編集・削除） ---- */
+function deliveryMethodFromBody(b, base) {
+  const d = base || { table: null };
+  if (b.name !== undefined) d.name = String(b.name).trim();
+  if (b.type !== undefined && DELIVERY_TYPES.includes(b.type)) d.type = b.type;
+  if (b.flatFee !== undefined) d.flatFee = Math.max(0, yen(b.flatFee));
+  if (b.small !== undefined) d.small = !!b.small;
+  if (b.active !== undefined) d.active = !!b.active;
+  if (b.table !== undefined && b.table && typeof b.table === 'object') {
+    const t = {};
+    for (const name of AREA_NAMES) t[name] = Math.max(0, yen(b.table[name]));
+    d.table = t;
+  }
+  if (d.type === 'regional' && !d.table) d.table = { ...DEFAULT_SHIPPING_TABLE };
+  return d;
+}
+route('POST', '/api/admin/delivery-methods', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  if (!b.name || !String(b.name).trim()) return send(res, 400, { ok: false, error: '配送方法の名前が必要です' });
+  if (b.type !== undefined && !DELIVERY_TYPES.includes(b.type)) return send(res, 400, { ok: false, error: '配送方法の種類が不正です' });
+  const d = deliveryMethodFromBody(b, { id: uid(), name: '', type: 'flat', table: null, flatFee: 0, small: false, active: true });
+  db.settings.deliveryMethods.push(d); saveDB();
+  send(res, 200, { ok: true, method: deliveryMethodPublic(d) });
+});
+route('PUT', '/api/admin/delivery-methods/:id', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const d = deliveryMethodById(p.id);
+  if (!d) return send(res, 404, { ok: false, error: '配送方法が見つかりません' });
+  const b = await readBody(req);
+  if (b.name !== undefined && !String(b.name).trim()) return send(res, 400, { ok: false, error: '配送方法の名前が必要です' });
+  if (b.type !== undefined && !DELIVERY_TYPES.includes(b.type)) return send(res, 400, { ok: false, error: '配送方法の種類が不正です' });
+  deliveryMethodFromBody(b, d);
+  saveDB();
+  send(res, 200, { ok: true, method: deliveryMethodPublic(d) });
+});
+route('DELETE', '/api/admin/delivery-methods/:id', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  db.settings.deliveryMethods = db.settings.deliveryMethods.filter((d) => d.id !== p.id);
+  saveDB();
+  send(res, 200, { ok: true });
+});
+/* ---- Stripe 設定（管理画面） ----
+   キーはDBにのみ保持し、レスポンスには設定有無・出所・末尾4文字だけを出す（キー自体は絶対に返さない） */
+function stripeStatusView() {
+  const { key, source } = stripeKeySource();
+  return {
+    configured: !!key,
+    source, // 'admin' | 'env' | null
+    last4: key ? String(key).slice(-4) : null,
+    enabled: db.settings.stripePaymentsEnabled !== false,
+    active: stripeEnabled(),
+  };
+}
+route('GET', '/api/admin/stripe', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  send(res, 200, { ok: true, stripe: stripeStatusView() });
+});
+route('PUT', '/api/admin/stripe', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  if (b.clearKey === true) db.settings.stripeSecretKey = '';
+  else if (b.secretKey !== undefined && String(b.secretKey).trim() !== '') {
+    const key = String(b.secretKey).trim();
+    if (!/^sk_(live|test)_/.test(key)) return send(res, 400, { ok: false, error: 'Stripeのシークレットキー（sk_live_… または sk_test_…）を入力してください' });
+    db.settings.stripeSecretKey = key;
+  }
+  if (b.enabled !== undefined) db.settings.stripePaymentsEnabled = !!b.enabled;
+  saveDB();
+  send(res, 200, { ok: true, stripe: stripeStatusView() });
+});
+/* 接続テスト：保存済みのキー（無ければ環境変数、リクエストで新しいキーが来ていればそのキー）で
+   Stripe API に接続できるか確認する。無効なキーはエラーとして返す */
+route('POST', '/api/admin/stripe/test', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  const testKey = b.secretKey && String(b.secretKey).trim() ? String(b.secretKey).trim() : stripeKeySource().key;
+  const client = stripeClientForKey(testKey);
+  if (!client) return send(res, 400, { ok: false, error: 'Stripeキーが設定されていません' });
+  try {
+    const acct = await client.accounts.retrieve();
+    send(res, 200, {
+      ok: true, connected: true,
+      accountId: acct.id,
+      displayName: (acct.business_profile && acct.business_profile.name) || acct.email || '',
+      livemode: !!acct.livemode,
+    });
+  } catch (e) {
+    send(res, 400, { ok: false, connected: false, error: 'Stripeに接続できませんでした：' + (e.message || '不明なエラー') });
+  }
+});
+
+/* ---- 静的配信・アップロード ---- */
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
+const server = http.createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, 'http://localhost');
+    const pathname = decodeURIComponent(url.pathname);
+    for (const r of routes) {
+      if (r.method !== req.method) continue;
+      const m = r.re.exec(pathname);
+      if (m) { const params = {}; r.keys.forEach((k, i) => { params[k] = m[i + 1]; }); await r.handler(req, res, params); return; }
+    }
+    if (pathname.startsWith('/uploads/')) {
+      const f = path.join(UPLOAD_DIR, path.basename(pathname));
+      if (fs.existsSync(f)) { res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(res); return; }
+      return send(res, 404, { ok: false, error: 'not found' });
+    }
+    let rel = pathname === '/' ? 'index.html' : pathname.slice(1);
+    const f = path.join(PUBLIC_DIR, rel);
+    if (f.startsWith(PUBLIC_DIR) && fs.existsSync(f) && fs.statSync(f).isFile()) {
+      res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream' });
+      fs.createReadStream(f).pipe(res); return;
+    }
+    // SPA フォールバック
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    fs.createReadStream(path.join(PUBLIC_DIR, 'index.html')).pipe(res);
+  } catch (e) {
+    try { send(res, (e && e.status) || 500, { ok: false, error: String(e && e.message || e) }); } catch {}
+  }
+});
+server.listen(PORT, () => console.log(`ec site listening on ${PORT}, data: ${DATA_DIR}, stripe: ${stripeEnabled() ? 'enabled' : 'order-only mode'}`));
+process.on('SIGTERM', () => { saveNow(); process.exit(0); });
