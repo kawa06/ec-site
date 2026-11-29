@@ -44,6 +44,8 @@ function stripeClient() {
 const stripeEnabled = () => !!stripeClient();
 
 const ORDER_STATUSES = ['注文受付', '支払い済み', '発送済み', '完了', 'キャンセル'];
+/* 退会済み会員の匿名化表示名。退会した会員の個人情報はこの名前に置き換えて削除する */
+const WITHDRAWN_NAME = '退会済みのお客様';
 /* 在庫がこの数以下なら「残りわずか」表示にする */
 const LOW_STOCK = 3;
 
@@ -199,6 +201,8 @@ function loadDB() {
       if (typeof m.postal !== 'string') { m.postal = ''; migrated = true; }
       if (typeof m.address !== 'string') { m.address = ''; migrated = true; }
       if (typeof m.prefecture !== 'string') { m.prefecture = ''; migrated = true; }
+      if (m.withdrawn === undefined) { m.withdrawn = false; migrated = true; }
+      if (m.withdrawnAt === undefined) { m.withdrawnAt = null; migrated = true; }
     }
     if (migrated) saveDB();
   }
@@ -381,7 +385,7 @@ function needMember(req, res) {
   const s = getSession(req, 'member');
   if (!s) { send(res, 401, { ok: false, error: 'ログインが必要です' }); return null; }
   const m = db.members.find((x) => x.id === s.ownerId);
-  if (!m) { send(res, 401, { ok: false, error: 'ログインが必要です' }); return null; }
+  if (!m || m.withdrawn) { send(res, 401, { ok: false, error: 'ログインが必要です' }); return null; }
   return m;
 }
 function needAdmin(req, res) {
@@ -431,20 +435,21 @@ route('POST', '/api/member/register', async (req, res) => {
   if (!b.name || !b.email || !b.phone || !b.password || String(b.password).length < 4) return send(res, 400, { ok: false, error: '名前・メール・電話・4文字以上のパスワードが必要です' });
   // 利用規約・プライバシーポリシーへの同意は必須（サーバー側でも検証する）
   if (b.agreed !== true) return send(res, 400, { ok: false, error: '利用規約とプライバシーポリシーへの同意が必要です' });
-  if (db.members.some((m) => m.email === b.email)) return send(res, 400, { ok: false, error: 'そのメールアドレスは登録済みです' });
+  if (db.members.some((m) => !m.withdrawn && m.email === b.email)) return send(res, 400, { ok: false, error: 'そのメールアドレスは登録済みです' });
   const m = {
     id: uid(), name: b.name, email: b.email, phone: b.phone,
     postal: typeof b.postal === 'string' ? b.postal.trim() : '',
     prefecture: PREFECTURES.includes(b.prefecture) ? b.prefecture : '',
     address: typeof b.address === 'string' ? b.address.trim() : '',
     passHash: hashPassword(b.password), createdAt: new Date().toISOString(), agreedAt: new Date().toISOString(),
+    withdrawn: false, withdrawnAt: null,
   };
   db.members.push(m); saveDB();
   send(res, 200, { ok: true, token: createSession('member', m.id), member: memberPublic(m) });
 });
 route('POST', '/api/member/login', async (req, res) => {
   const b = await readBody(req);
-  const m = db.members.find((x) => x.email === b.email);
+  const m = db.members.find((x) => !x.withdrawn && x.email === b.email);
   if (!m || !verifyPassword(b.password || '', m.passHash)) return send(res, 401, { ok: false, error: 'メールアドレスまたはパスワードが違います' });
   send(res, 200, { ok: true, token: createSession('member', m.id), member: memberPublic(m) });
 });
@@ -475,6 +480,35 @@ route('PUT', '/api/member/profile', async (req, res) => {
   if (b.address !== undefined) m.address = String(b.address).trim();
   saveDB();
   send(res, 200, { ok: true, member: memberPublic(m) });
+});
+/* 会員の退会（アカウント削除）：本人のログイン＋現在のパスワード再入力が必須。
+   進行中（完了・キャンセル以外）の注文がある会員は退会できない。
+   退会時は会員レコードと、その会員の過去の注文に含まれる個人情報を削除／匿名化し、
+   パスワードハッシュを破棄してログイン不可にする。セッションは即時無効化する。
+   注文の記録自体（商品・金額・ステータス等）は店舗の記録として残す。
+   退会済みレコードのメールアドレスは空になるため、同じメールで再登録できる。 */
+route('POST', '/api/member/withdraw', async (req, res) => {
+  const m = needMember(req, res);
+  if (!m) return;
+  const b = await readBody(req);
+  if (!verifyPassword(b.password || '', m.passHash)) return send(res, 401, { ok: false, error: 'パスワードが違います' });
+  const inProgress = db.orders.some((o) => o.memberId === m.id && o.status !== '完了' && o.status !== 'キャンセル');
+  if (inProgress) return send(res, 400, { ok: false, error: '進行中の注文があるため退会できません。注文が完了した後に再度お試しください' });
+  // 過去の注文の個人情報を匿名化する（注文番号・商品・金額などの取引記録は残す）
+  for (const o of db.orders) {
+    if (o.memberId !== m.id) continue;
+    o.customer = { name: WITHDRAWN_NAME, email: '', phone: '', postal: '', prefecture: '', address: '', note: '' };
+    o.memberWithdrawn = true;
+  }
+  // 会員レコードの個人情報を削除／匿名化し、パスワードハッシュを破棄する
+  m.name = WITHDRAWN_NAME;
+  m.email = ''; m.phone = ''; m.postal = ''; m.prefecture = ''; m.address = '';
+  m.passHash = null;
+  m.withdrawn = true; m.withdrawnAt = new Date().toISOString();
+  // この会員のセッションをすべて無効化する（即時ログアウト）
+  db.sessions = db.sessions.filter((s) => !(s.kind === 'member' && s.ownerId === m.id));
+  saveDB();
+  send(res, 200, { ok: true });
 });
 
 /* ---- 注文 ---- */
@@ -690,7 +724,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
     orders: [...db.orders].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(orderPublic),
     members: db.members.map((m) => ({
       id: m.id, name: m.name, email: m.email, phone: m.phone, postal: m.postal || '', prefecture: m.prefecture || '', address: m.address || '',
-      createdAt: m.createdAt || '',
+      createdAt: m.createdAt || '', withdrawn: !!m.withdrawn, withdrawnAt: m.withdrawnAt || '',
       orderCount: db.orders.filter((o) => o.memberId === m.id && o.status !== 'キャンセル').length,
     })),
     settings: {
