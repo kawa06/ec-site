@@ -164,14 +164,35 @@ function defaultDB() {
 }
 let db;
 function loadDB() {
+  // DBファイルが壊れていても初期化で上書きしない。まずバックアップ（db.json.bak）からの
+  // 復旧を試み、それも駄目なら壊れたファイルを退避してから初期状態で起動する。
+  // 以前は読み込み失敗時に defaultDB をそのまま保存していたため、ファイル破損が
+  // 全データ（会員・セッション・商品・管理パスワード）の消失につながっていた。
+  let loaded = null;
+  try { loaded = JSON.parse(fs.readFileSync(DB_FILE, 'utf8')); }
+  catch (e) {
+    console.error('DB読み込みに失敗しました。バックアップからの復旧を試みます:', e.message);
+    try { loaded = JSON.parse(fs.readFileSync(DB_FILE + '.bak', 'utf8')); console.error('バックアップからDBを復旧しました'); }
+    catch { loaded = null; }
+    if (!loaded) {
+      try { if (fs.existsSync(DB_FILE)) fs.renameSync(DB_FILE, DB_FILE + '.corrupt-' + Date.now()); } catch {}
+    }
+  }
+  if (!loaded) { db = defaultDB(); saveDB(); return; }
+  db = loaded;
   try {
-    db = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
     db.settings = Object.assign(defaultDB().settings, db.settings);
     if (!Array.isArray(db.products)) db.products = [];
     if (!Array.isArray(db.orders)) db.orders = [];
     if (!Array.isArray(db.members)) db.members = [];
     if (!Array.isArray(db.sessions)) db.sessions = [];
     let migrated = false;
+    // セッション有効期限（30日）：期限が無い旧セッションは作成時刻＋30日で補完し、期限切れは破棄する
+    const nowMs = Date.now();
+    for (const s of db.sessions) if (!s.expiresAt) { s.expiresAt = (s.createdAt || nowMs) + SESSION_TTL_MS; migrated = true; }
+    const sessLenBefore = db.sessions.length;
+    db.sessions = db.sessions.filter((s) => s.expiresAt > nowMs);
+    if (db.sessions.length !== sessLenBefore) migrated = true;
     for (const p of db.products) {
       if (p.salePrice === undefined) { p.salePrice = null; migrated = true; }
       if (p.newBadge === undefined) { p.newBadge = false; migrated = true; }
@@ -205,19 +226,29 @@ function loadDB() {
       if (m.withdrawnAt === undefined) { m.withdrawnAt = null; migrated = true; }
     }
     if (migrated) saveDB();
+  } catch (e) {
+    // マイグレーションで失敗しても、読み込めたデータ自体は保持して起動する（初期化しない）
+    console.error('DBマイグレーションでエラーが発生しました（データは保持します）:', e);
   }
-  catch { db = defaultDB(); saveDB(); }
 }
+/* セッションの有効期限：ログイン状態は30日間維持される */
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 let saveTimer = null;
+/* DBの書き込みは必ず「一時ファイル→リネーム」の原子的書き込みで行い、
+   直近の正常な内容を db.json.bak にも残す（書き込み中断でファイルが壊れても復旧できるように）。
+   以前の saveNow は DB_FILE へ直接書いていたため、デプロイ停止と重なるとファイルが
+   途中で切れ、次回起動時の読み込み失敗→全データ初期化につながるおそれがあった */
+function writeDBFile() {
+  const tmp = DB_FILE + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(db, null, 1));
+  fs.renameSync(tmp, DB_FILE);
+  try { fs.copyFileSync(DB_FILE, DB_FILE + '.bak'); } catch {}
+}
 function saveDB() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    const tmp = DB_FILE + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(db, null, 1));
-    fs.renameSync(tmp, DB_FILE);
-  }, 30);
+  saveTimer = setTimeout(() => { try { writeDBFile(); } catch (e) { console.error('DB保存に失敗しました:', e); } }, 30);
 }
-function saveNow() { fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 1)); }
+function saveNow() { clearTimeout(saveTimer); saveTimer = null; writeDBFile(); }
 loadDB();
 
 const sha256 = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
@@ -236,7 +267,8 @@ const uid = () => crypto.randomBytes(8).toString('hex');
 
 function createSession(kind, ownerId) {
   const token = newToken();
-  db.sessions.push({ tokenHash: sha256(token), kind, ownerId, createdAt: Date.now() });
+  const now = Date.now();
+  db.sessions.push({ tokenHash: sha256(token), kind, ownerId, createdAt: now, expiresAt: now + SESSION_TTL_MS });
   saveDB();
   return token;
 }
@@ -244,7 +276,12 @@ function getSession(req, kind) {
   const auth = req.headers.authorization || '';
   const token = auth.startsWith('Bearer ') ? auth.slice(7) : null;
   if (!token) return null;
-  return db.sessions.find((x) => x.tokenHash === sha256(token) && x.kind === kind) || null;
+  const s = db.sessions.find((x) => x.tokenHash === sha256(token) && x.kind === kind) || null;
+  if (!s) return null;
+  // 有効期限（30日）を過ぎたセッションは無効。期限が無い旧セッションは作成時刻＋30日で判定する
+  const exp = s.expiresAt || ((s.createdAt || 0) + SESSION_TTL_MS);
+  if (exp <= Date.now()) return null;
+  return s;
 }
 
 /* ---- HTTP helpers ---- */
@@ -983,4 +1020,4 @@ const server = http.createServer(async (req, res) => {
   }
 });
 server.listen(PORT, () => console.log(`ec site listening on ${PORT}, data: ${DATA_DIR}, stripe: ${stripeEnabled() ? 'enabled' : 'order-only mode'}`));
-process.on('SIGTERM', () => { saveNow(); process.exit(0); });
+process.on('SIGTERM', () => { try { saveNow(); } catch {} process.exit(0); });
