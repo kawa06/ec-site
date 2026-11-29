@@ -537,7 +537,21 @@ route('POST', '/api/orders', async (req, res) => {
   // 注文のみモードでは注文確定時点で在庫を減らす。Stripeモードでは支払い完了時に減らす
   if (!stripeEnabled()) deductStock(order);
   db.orders.push(order); saveDB();
-  send(res, 200, { ok: true, number: order.number, order: orderPublic(order), stripeEnabled: stripeEnabled() });
+  const resp = { ok: true, number: order.number, order: orderPublic(order), stripeEnabled: stripeEnabled() };
+  // Stripe有効時は、注文確定と同時に Checkout セッションを作成して決済URLを返す
+  // （画面側はこのURLへ自動で遷移し、お客様がボタンを押す必要はない）。
+  // セッション作成に失敗しても注文自体は残し、理由（checkoutError）を返して、
+  // 完了画面の「支払いに進む」ボタンから後で支払えるようにする
+  const stripe = stripeClient();
+  if (stripe) {
+    try {
+      const session = await createCheckoutSession(stripe, reqOrigin(req), order);
+      resp.checkoutUrl = session.url;
+    } catch (e) {
+      resp.checkoutError = '決済の開始に失敗しました：' + e.message;
+    }
+  }
+  send(res, 200, resp);
 });
 /* 注文状況の確認（ゲストは注文番号＋電話番号、会員は自分の注文） */
 route('POST', '/api/orders/lookup', async (req, res) => {
@@ -546,6 +560,29 @@ route('POST', '/api/orders/lookup', async (req, res) => {
   if (!o) return send(res, 404, { ok: false, error: '注文が見つかりません。注文番号と電話番号をご確認ください' });
   send(res, 200, { ok: true, order: orderPublic(o), stripeEnabled: stripeEnabled() });
 });
+/* Stripe Checkout セッションを作成し、注文にセッションIDを記録する。
+   注文確定時の自動遷移（POST /api/orders）と、完了画面・注文状況確認からの
+   手動の支払い開始（POST /api/orders/checkout）で共用する */
+async function createCheckoutSession(stripe, origin, o) {
+  const lineItems = o.items.map((it) => ({
+    price_data: { currency: 'jpy', product_data: { name: it.name }, unit_amount: it.unitPrice },
+    quantity: it.qty,
+  }));
+  if (o.shippingFee > 0) lineItems.push({
+    price_data: { currency: 'jpy', product_data: { name: '送料' }, unit_amount: o.shippingFee },
+    quantity: 1,
+  });
+  const session = await stripe.checkout.sessions.create({
+    mode: 'payment',
+    line_items: lineItems,
+    customer_email: o.customer.email || undefined,
+    success_url: origin + '/?paid=1&number=' + encodeURIComponent(o.number) + '&session_id={CHECKOUT_SESSION_ID}',
+    cancel_url: origin + '/?paid=0&number=' + encodeURIComponent(o.number),
+    metadata: { orderId: o.id, orderNumber: o.number },
+  });
+  o.stripeSessionId = session.id; saveDB();
+  return session;
+}
 /* Stripe Checkout セッションの作成（未払い注文のみ）。成功URLに戻った際に検証して支払い済みにする */
 route('POST', '/api/orders/checkout', async (req, res) => {
   const stripe = stripeClient();
@@ -558,25 +595,8 @@ route('POST', '/api/orders/checkout', async (req, res) => {
   // 支払い時点で在庫が不足していないか再確認する（未払いの間は在庫を確保していないため）
   const err = validateOrderItems(o.items.map((it) => ({ productId: it.productId, qty: it.qty })));
   if (err) return send(res, 400, { ok: false, error: err });
-  const origin = reqOrigin(req);
-  const lineItems = o.items.map((it) => ({
-    price_data: { currency: 'jpy', product_data: { name: it.name }, unit_amount: it.unitPrice },
-    quantity: it.qty,
-  }));
-  if (o.shippingFee > 0) lineItems.push({
-    price_data: { currency: 'jpy', product_data: { name: '送料' }, unit_amount: o.shippingFee },
-    quantity: 1,
-  });
   try {
-    const session = await stripe.checkout.sessions.create({
-      mode: 'payment',
-      line_items: lineItems,
-      customer_email: o.customer.email || undefined,
-      success_url: origin + '/?paid=1&number=' + encodeURIComponent(o.number) + '&session_id={CHECKOUT_SESSION_ID}',
-      cancel_url: origin + '/?paid=0&number=' + encodeURIComponent(o.number),
-      metadata: { orderId: o.id, orderNumber: o.number },
-    });
-    o.stripeSessionId = session.id; saveDB();
+    const session = await createCheckoutSession(stripe, reqOrigin(req), o);
     send(res, 200, { ok: true, url: session.url });
   } catch (e) {
     send(res, 502, { ok: false, error: '決済の開始に失敗しました：' + e.message });
