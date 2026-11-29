@@ -764,6 +764,39 @@ function renderCart(){
   prefillCustomer();
 }
 $('#cPrefecture').addEventListener('change',updateOrderSummary);
+/* 郵便番号→住所の自動入力（zipcloud、キー不要・CORS対応）。
+   郵便番号が入力・変更された時だけ動くので、会員情報のプリフィルとは競合しない。
+   該当なし・通信失敗のときは静かに何もせず、手入力のままにする */
+function attachZipFill(postalId,prefId,addrId){
+  const postal=document.getElementById(postalId),pref=document.getElementById(prefId),addr=document.getElementById(addrId);
+  if(!postal||!pref||!addr)return;
+  let lastZip='',lastAuto='';
+  const run=async()=>{
+    const zip=postal.value.replace(/[^0-9]/g,'');
+    if(zip.length!==7||zip===lastZip)return;
+    lastZip=zip;
+    let d;
+    try{
+      const r=await fetch('https://zipcloud.ibsnet.co.jp/api/search?zipcode='+zip);
+      d=await r.json();
+    }catch(e){lastZip='';return;}
+    if(!d||!d.results||!d.results.length)return;
+    const z=d.results[0];
+    if(z.address1&&pref.value!==z.address1){pref.value=z.address1;pref.dispatchEvent(new Event('change'));}
+    const city=(z.address2||'')+(z.address3||'');
+    if(city){
+      const cur=addr.value;
+      if(!cur)addr.value=city;
+      else if(lastAuto&&cur.indexOf(lastAuto)===0)addr.value=city+cur.slice(lastAuto.length);
+      else if(cur.indexOf(city)!==0)addr.value=city;
+      lastAuto=city;
+    }
+  };
+  postal.addEventListener('change',run);
+  postal.addEventListener('input',run);
+}
+attachZipFill('cPostal','cPrefecture','cAddress');
+attachZipFill('rPostal','rPrefecture','rAddress');
 let myMember=null;
 async function prefillCustomer(){
   if(!memberToken)return;
@@ -888,6 +921,7 @@ async function loadMypage(){
         myMember=rr.member; msg('登録情報を保存しました',1);
       }catch(e){msg(e.message);}
     };
+    attachZipFill('pPostal','pPrefecture','pAddress');
     $('#myOrders').innerHTML=r.orders.length?r.orders.map(o=>orderHtml(o,true)).join(''):'<p class="mut">注文履歴はまだありません。</p>';
   }catch(e){
     memberToken=''; localStorage.removeItem('memberToken'); show('auth');
