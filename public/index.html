@@ -103,6 +103,26 @@ img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px
 .seg{display:flex;gap:8px}.seg button{flex:1;padding:12px;border-radius:10px;border:1px solid var(--line);background:#fff;font-size:16px;cursor:pointer}
 .seg button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
 .hidden{display:none}
+/* 領収書：画面では非表示。印刷時のみ A4縦1枚の領収書レイアウトだけを出す */
+#receiptPrint{display:none}
+.receipt{color:#000;font-size:14px;line-height:1.7}
+.receipt h1{text-align:center;font-size:28px;letter-spacing:.4em;margin:0 0 18px;padding-bottom:10px;border-bottom:3px double #000}
+.receipt .r-meta{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.receipt .r-name{font-size:18px;border-bottom:1px solid #000;padding-bottom:4px;margin:22px 0 6px}
+.receipt .r-amount{font-size:34px;font-weight:800;text-align:center;border-bottom:2px solid #000;padding:8px 0;margin:14px 0}
+.receipt .r-amount .r-taxin{font-size:14px;font-weight:400}
+.receipt table{width:100%;border-collapse:collapse;margin:16px 0 6px}
+.receipt th,.receipt td{border:1px solid #999;padding:6px 8px;font-size:13px;text-align:left}
+.receipt td.r-num,.receipt th.r-num{text-align:right}
+.receipt .r-total td{font-weight:800;background:#f3f3f3}
+.receipt .r-note{font-size:12px}
+.receipt .r-issuer{margin-top:34px;margin-left:auto;width:fit-content;min-width:260px;font-size:13px;line-height:1.8}
+.receipt .r-issuer .r-shop{font-size:17px;font-weight:800}
+@page{size:A4 portrait;margin:15mm}
+@media print{
+  body>*:not(#receiptPrint){display:none!important}
+  #receiptPrint{display:block!important}
+}
 h2{margin:18px 0 8px}h3{margin:14px 0 6px}
 footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-size:13px}
 </style>
@@ -398,7 +418,9 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
         <div class="card">
           <label>店名</label><input id="sName">
           <label>所在地</label><input id="sAddress">
+          <label>電話番号（任意・領収書に表示されます）</label><input id="sPhone">
           <label>営業時間</label><input id="sHours">
+          <label>インボイス登録番号（適格請求書発行事業者・任意。設定した場合のみ領収書に表示されます）</label><input id="sInvoice" placeholder="例：T1234567890123">
           <label>特定商取引法に基づく表示に使う情報（販売業者名・責任者・連絡先など）</label><textarea id="sLegal" rows="3"></textarea>
           <label>発送元都道府県</label><select id="sOrigin"></select>
           <label>発送元住所</label><input id="sShipFrom">
@@ -478,6 +500,8 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
     <div class="row"><button type="button" class="btn primary" id="cropOk">この範囲で決定</button><button type="button" class="btn" id="cropCancel">キャンセル</button></div>
   </div>
 </div>
+<!-- 領収書の印刷専用エリア（印刷時にだけ表示され、注文データが差し込まれる） -->
+<div id="receiptPrint"></div>
 <script>
 const $=s=>document.querySelector(s);
 let pub=null;
@@ -1009,8 +1033,45 @@ function adminOrderCardHtml(o,interactive){
       <input id="omemo-${o.id}" placeholder="発送メモ（追跡番号など任意）" value="${esc(o.shipMemo||'')}" style="flex:1;min-width:180px">
       <button class="btn primary" onclick="saveOrderStatus('${o.id}')">ステータスを保存</button>
     </div>`:`<p class="mut">発送メモ：${esc(o.shipMemo||'―')}</p>`}
+    ${o.paid&&o.status!=='キャンセル'?`<div class="row" style="margin-top:6px"><button class="btn" onclick="printReceipt('${o.id}')">領収書を印刷（A4）</button></div>`:''}
   </div>`;
 }
+/* 領収書の印刷：支払い済み以降の注文だけが対象。印刷用エリアに領収書を組み立て、
+   印刷CSS（@media print）で領収書だけが A4縦1枚に印刷される */
+window.printReceipt=id=>{
+  const o=adminData.orders.find(x=>x.id===id);
+  if(!o)return;
+  if(!o.paid||o.status==='キャンセル'){msg('お支払い済みの注文のみ領収書を印刷できます');return;}
+  const s=adminData.settings||{};
+  // 発行日は印刷日ではなく、支払い完了日（無い場合は注文日）を使う
+  const issueSrc=o.paidAt||o.createdAt;
+  const issueDate=issueSrc?new Date(issueSrc).toLocaleDateString('ja-JP',{year:'numeric',month:'long',day:'numeric'}):'';
+  // 消費税の内訳：税込価格の内消費税額（税率10%として計算）
+  const tax=Math.floor(Number(o.total||0)*10/110);
+  const payLabel=o.payMethod==='stripe'?'クレジットカード払い':'銀行振込等';
+  const itemRows=(o.items||[]).map(it=>`<tr><td>${esc(it.name)}</td><td class="r-num">${it.qty}</td><td class="r-num">${yen(it.unitPrice)}</td><td class="r-num">${yen(it.unitPrice*it.qty)}</td></tr>`).join('');
+  $('#receiptPrint').innerHTML=`<div class="receipt">
+    <h1>領収書</h1>
+    <div class="r-meta"><span>領収書番号：${esc(o.number)}</span><span>発行日：${esc(issueDate)}</span></div>
+    <p class="r-name">${esc(o.customer.name)} 様</p>
+    <p class="r-amount">${yen(o.total)} <span class="r-taxin">（税込）</span></p>
+    <p>但し、お品代として（注文番号：${esc(o.number)}）<br>上記正に領収いたしました。</p>
+    <table>
+      <tr><th>品目</th><th class="r-num">数量</th><th class="r-num">単価</th><th class="r-num">金額</th></tr>
+      ${itemRows}
+      <tr><td colspan="3">送料（${esc(o.deliveryMethodName||'配送')}）</td><td class="r-num">${yen(o.shippingFee)}</td></tr>
+      <tr class="r-total"><td colspan="3">合計（税込）</td><td class="r-num">${yen(o.total)}</td></tr>
+    </table>
+    <p class="r-note">内訳：10%対象 ${yen(o.total)}（内消費税 ${yen(tax)}）<br>お支払い方法：${payLabel}</p>
+    <div class="r-issuer">
+      <div class="r-shop">${esc(s.shopName||'カードショップ')}</div>
+      ${s.address?`<div>${esc(s.address)}</div>`:''}
+      ${s.phone?`<div>電話番号：${esc(s.phone)}</div>`:''}
+      ${s.invoiceNumber?`<div>登録番号：${esc(s.invoiceNumber)}</div>`:''}
+    </div>
+  </div>`;
+  window.print();
+};
 window.saveOrderStatus=async id=>{
   try{
     await api('/api/admin/orders/'+id+'/status',{method:'POST',headers:aHead(),body:JSON.stringify({status:$('#ost-'+id).value,shipMemo:$('#omemo-'+id).value})});
@@ -1041,6 +1102,7 @@ function renderAdminMembers(){
 function renderAdminSettings(){
   const s=adminData.settings;
   $('#sName').value=s.shopName; $('#sAddress').value=s.address; $('#sHours').value=s.hours;
+  $('#sPhone').value=s.phone||''; $('#sInvoice').value=s.invoiceNumber||'';
   $('#sLegal').value=s.legal; $('#sShipFrom').value=s.shipFrom;
   $('#sOrigin').innerHTML=adminData.prefectures.map(p=>`<option ${p===s.originPrefecture?'selected':''}>${p}</option>`).join('');
   $('#sFreeTh').value=s.freeShippingThreshold;
@@ -1048,7 +1110,7 @@ function renderAdminSettings(){
 }
 $('#sSave').onclick=async()=>{
   try{
-    await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddress').value,hours:$('#sHours').value,legal:$('#sLegal').value,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0)})});
+    await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddress').value,hours:$('#sHours').value,phone:$('#sPhone').value.trim(),invoiceNumber:$('#sInvoice').value.trim(),legal:$('#sLegal').value,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0)})});
     msg('設定を保存しました',1); loadAdmin(); loadPublic();
   }catch(e){msg(e.message);}
 };
