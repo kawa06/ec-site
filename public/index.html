@@ -593,7 +593,7 @@ async function loadPublic(){
   $('#rPrefecture').innerHTML=prefOpts;
   buildAreaMap();
   $('#payNote').textContent=pub.stripeEnabled
-    ? 'お支払いは、注文後に表示されるボタンからクレジットカード決済（Stripe）で行えます。'
+    ? 'お支払いは、ご注文の確定後にそのままクレジットカード決済（Stripe）のページへ進みます。'
     : 'この店舗ではオンライン決済を行っていません。ご注文後、お支払い方法は店舗からの案内をお待ちください。';
   renderProducts();
   pruneCart();
@@ -835,9 +835,20 @@ $('#submitOrder').onclick=async()=>{
     const r=await api('/api/orders',{method:'POST',headers:memberToken?mHead():{},body:JSON.stringify({items,customer,deliveryMethodId:method.id})});
     cart={}; saveCart(); updateCartCount();
     const o=r.order;
+    // Stripe有効で決済URLが返ってきた場合は、ボタンを押さなくても自動で決済ページへ進む
+    if(r.checkoutUrl){
+      $('#orderResult').innerHTML=`<div class="ok">ご注文を受け付けました。注文番号：<b>${o.number}</b><br>そのままカード決済のページへ移動します…</div>`;
+      $('#cartArea').innerHTML='';
+      $('#cartFormWrap').classList.add('hidden');
+      window.scrollTo(0,document.body.scrollHeight);
+      location.href=r.checkoutUrl;
+      return;
+    }
     let html=`<div class="ok">ご注文を受け付けました。注文番号：<b>${o.number}</b><br>配送方法：${esc(o.deliveryMethodName)}<br>総合計：${yen(o.total)}（送料 ${yen(o.shippingFee)} 込み）<br>注文状況は「注文状況の確認」から、注文番号と電話番号で確認できます。</div>`;
     if(r.stripeEnabled){
-      html+=`<p>お支払いはまだ完了していません。下のボタンからカード決済にお進みください。</p><button class="btn primary" id="payNowBtn">カードで支払う（${yen(o.total)}）</button> <span id="payNowMsg"></span>`;
+      // 決済ページへの自動遷移に失敗した場合：注文は残っているので、理由と従来の支払いボタンを出す
+      html+=(r.checkoutError?`<div class="err">${esc(r.checkoutError)}</div>`:'')
+        +`<p>お支払いはまだ完了していません。下のボタンからカード決済にお進みください。</p><button class="btn primary" id="payNowBtn">カードで支払う（${yen(o.total)}）</button> <span id="payNowMsg"></span>`;
     }else{
       html+=`<p>お支払い方法は、店舗からの案内をお待ちください。</p>`;
     }
