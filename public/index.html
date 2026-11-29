@@ -14,7 +14,7 @@ nav button,.btn{background:var(--card);border:1px solid var(--line);border-radiu
 .btn.danger{background:var(--acc);color:#fff;border-color:var(--acc)}
 .dangerbox{border:2px solid var(--acc)}
 .btn:disabled{opacity:.45;cursor:not-allowed}
-/* 商品リスト見出し行＋3本線（ハンバーガー）ボタン */
+/* 各ビューの見出し行＋3本線（ハンバーガー）ボタン。全画面から共通ドロワーを開ける */
 .listHead{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .listHead h2{margin:18px 0 8px}
 .burger{background:var(--card);border:1px solid var(--line);border-radius:10px;width:48px;height:44px;padding:0;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;flex:none}
@@ -169,7 +169,7 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
 
   <!-- 商品リスト -->
   <section id="view-list">
-    <div class="listHead"><h2>商品リスト</h2><button id="menuBtn" class="burger" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
+    <div class="listHead"><h2>商品リスト</h2><button id="menuBtn" class="burger custBurger" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
     <div class="row">
       <div style="flex:2;min-width:180px"><input id="q" placeholder="商品名で検索"></div>
       <div style="flex:1;min-width:140px"><select id="catSel"><option value="">すべてのカテゴリ</option></select></div>
@@ -183,13 +183,15 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
 
   <!-- 商品詳細 -->
   <section id="view-detail" class="hidden">
+    <div class="listHead"><h2>商品詳細</h2><button class="burger custBurger" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
     <p><button class="btn" id="detailBack">← 商品リストに戻る</button></p>
     <div id="detailArea"></div>
   </section>
 
   <!-- カート・注文 -->
   <section id="view-cart" class="hidden">
-    <h2>カート・ご注文</h2>
+    <div class="listHead"><h2>カート・ご注文</h2><button class="burger custBurger" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
+    <p style="margin:0 0 6px"><button class="btn backToList">← 商品リストに戻る</button></p>
     <div id="cartArea"></div>
     <div id="cartFormWrap">
       <h3>お届け先・ご注文者情報</h3>
@@ -213,7 +215,8 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
 
   <!-- 注文状況の確認 -->
   <section id="view-lookup" class="hidden">
-    <h2>注文状況の確認</h2>
+    <div class="listHead"><h2>注文状況の確認</h2><button class="burger custBurger" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
+    <p style="margin:0 0 6px"><button class="btn backToList">← 商品リストに戻る</button></p>
     <div class="card">
       <label>注文番号（例：EC-000001）</label><input id="lkNumber">
       <label>電話番号（注文時に入力した番号）</label><input id="lkPhone">
@@ -224,7 +227,8 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
 
   <!-- 会員登録・ログイン -->
   <section id="view-auth" class="hidden">
-    <h2>会員登録</h2>
+    <div class="listHead"><h2>会員登録</h2><button class="burger custBurger" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
+    <p style="margin:0 0 6px"><button class="btn backToList">← 商品リストに戻る</button></p>
     <div class="card">
       <label>お名前</label><input id="rName">
       <label>メールアドレス</label><input id="rEmail">
@@ -246,7 +250,8 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
 
   <!-- マイページ -->
   <section id="view-mypage" class="hidden">
-    <h2>マイページ</h2>
+    <div class="listHead"><h2>マイページ</h2><button class="burger custBurger" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
+    <p style="margin:0 0 6px"><button class="btn backToList">← 商品リストに戻る</button></p>
     <div id="myInfo"></div>
     <h3>登録情報の編集</h3>
     <div class="card" id="myProfile"></div>
@@ -257,7 +262,8 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
 
   <!-- 利用規約 -->
   <section id="view-terms" class="hidden">
-    <h2>利用規約</h2>
+    <div class="listHead"><h2>利用規約</h2><button class="burger custBurger" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
+    <p style="margin:0 0 6px"><button class="btn backToList">← 商品リストに戻る</button></p>
     <div class="card" style="text-align:left">
       <p>この利用規約（以下「本規約」といいます）は、<span class="lgName">未設定（設定後に表示されます）</span>（以下「当店」といいます）が運営するトレーディングカード販売サイト（以下「本サイト」といいます）において提供する通信販売サービス（以下「本サービス」といいます）の利用条件を定めるものです。本サービスをご利用になるお客様（以下「お客様」といいます）は、本規約に同意のうえ本サービスをご利用ください。</p>
       <h3>第1条（適用範囲）</h3>
@@ -320,7 +326,8 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
 
   <!-- プライバシーポリシー -->
   <section id="view-privacy" class="hidden">
-    <h2>プライバシーポリシー</h2>
+    <div class="listHead"><h2>プライバシーポリシー</h2><button class="burger custBurger" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
+    <p style="margin:0 0 6px"><button class="btn backToList">← 商品リストに戻る</button></p>
     <div class="card" style="text-align:left">
       <p><span class="lgName">未設定（設定後に表示されます）</span>（以下「当店」といいます）は、トレーディングカード販売サイト（以下「本サイト」といいます）の運営にあたり、お客様の個人情報を適切に取り扱うことが重要な責務であると考え、個人情報の保護に関する法律（個人情報保護法）その他の関係法令を遵守し、本プライバシーポリシー（以下「本ポリシー」といいます）に基づき個人情報を取り扱います。</p>
       <h3>1. 取得する個人情報</h3>
@@ -543,7 +550,10 @@ function closeDrawer(){
   d.classList.remove('open'); $('#drawerOverlay').classList.remove('open');
   d.setAttribute('aria-hidden','true');
 }
-$('#menuBtn').onclick=openDrawer;
+/* 3本線ボタンはお客様画面の全ビュー共通（.custBurger）。どれからでも同じドロワーを開く */
+document.querySelectorAll('.custBurger').forEach(b=>b.onclick=openDrawer);
+/* 各ビューの「商品リストに戻る」ボタン（詳細ビューは #detailBack、規約・ポリシー末尾のボタンも併存） */
+document.querySelectorAll('.backToList').forEach(b=>b.onclick=()=>show('list'));
 $('#drawerClose').onclick=closeDrawer;
 $('#drawerOverlay').onclick=closeDrawer;
 $('#drawerLogout').onclick=()=>{closeDrawer();$('#logoutBtn').click();};
