@@ -1,0 +1,1307 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>トレカ販売</title>
+<style>
+:root{--bg:#f6f4ef;--card:#fff;--ink:#222;--mut:#777;--acc:#c8102e;--acc2:#1a7f4b;--line:#e3ded2}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,"Hiragino Sans",sans-serif;background:var(--bg);color:var(--ink)}
+nav{display:flex;gap:8px;flex-wrap:wrap}
+nav button,.btn{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-size:15px;cursor:pointer;min-height:44px}
+.btn.primary{background:var(--acc);color:#fff;border-color:var(--acc)}
+.btn.green{background:var(--acc2);color:#fff;border-color:var(--acc2)}
+.btn.danger{background:var(--acc);color:#fff;border-color:var(--acc)}
+.dangerbox{border:2px solid var(--acc)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+/* 商品リスト見出し行＋3本線（ハンバーガー）ボタン */
+.listHead{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.listHead h2{margin:18px 0 8px}
+.burger{background:var(--card);border:1px solid var(--line);border-radius:10px;width:48px;height:44px;padding:0;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;flex:none}
+.burger span{display:block;width:24px;height:2px;background:#222;border-radius:2px}
+/* 横から出てくるメニュー（ドロワー）。お客様用メニューはここに集約し、上部の黒いバーは置かない */
+.drawerOverlay{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:70;opacity:0;pointer-events:none;transition:opacity .25s}
+.drawerOverlay.open{opacity:1;pointer-events:auto}
+.drawer{position:fixed;top:0;right:0;height:100dvh;width:min(300px,84vw);background:#fff;z-index:71;transform:translateX(105%);transition:transform .28s ease;box-shadow:-4px 0 16px rgba(0,0,0,.2);display:flex;flex-direction:column;padding:16px;overflow-y:auto}
+.drawer.open{transform:translateX(0)}
+.drawerHead{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:14px}
+.drawerShop{font-size:20px;font-weight:700;cursor:pointer;line-height:1.3}
+.drawerClose{background:var(--card);border:1px solid var(--line);border-radius:10px;width:44px;height:44px;font-size:22px;line-height:1;cursor:pointer;flex:none}
+.drawer nav{flex-direction:column;align-items:stretch;flex-wrap:nowrap}
+.drawer nav button{width:100%;text-align:left}
+main{max-width:960px;margin:0 auto;padding:16px}
+/* 店舗管理ナビの選択中ボタン（ドロワー内・タブ切り替え） */
+#adminNav button.on{background:#5a0d1a;color:#fff;border-color:#5a0d1a;font-weight:700}
+/* 店舗管理用ドロワーの見出し（お客様用ドロワーとは別物） */
+.drawerShop.adminTitle{color:#5a0d1a;cursor:default}
+/* 商品リストの表示切替（リスト／2列／3列／4列／5列） */
+.viewSeg{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:10px 0}
+.viewSeg .lbl{font-size:13px;font-weight:700;color:var(--mut)}
+.viewSeg button{padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:#fff;font-size:14px;cursor:pointer;min-height:40px}
+.viewSeg button.on{background:#222;color:#fff;border-color:#222}
+.cardGrid{display:grid;gap:10px}
+.cardGrid>p{grid-column:1/-1}
+.cardGrid[data-cols="2"]{grid-template-columns:repeat(2,1fr)}
+.cardGrid[data-cols="3"]{grid-template-columns:repeat(3,1fr)}
+.cardGrid[data-cols="4"]{grid-template-columns:repeat(4,1fr)}
+.cardGrid[data-cols="5"]{grid-template-columns:repeat(5,1fr)}
+.cardGrid[data-cols="list"]{grid-template-columns:1fr;gap:12px}
+/* 列数は選んだとおりに固定する（画面幅で列数を変える自動調整はしない）。
+   狭い画面・多列では下のコンパクト化でカード内を小さくして収める */
+.cardGrid:not([data-cols="list"]) .card{padding:10px}
+.cardGrid:not([data-cols="list"]) .badge{font-size:11px;padding:1px 8px;margin-bottom:4px}
+.cardGrid:not([data-cols="list"]) .cname{font-size:14px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cardGrid:not([data-cols="list"]) .price{font-size:17px}
+.cardGrid:not([data-cols="list"]) .sub{font-size:12px;line-height:1.5}
+.cardGrid:not([data-cols="list"]) .row{gap:6px;margin-top:6px}
+.cardGrid:not([data-cols="list"]) .row .btn{flex:1;padding:8px 10px;font-size:14px;min-height:40px}
+.cardGrid[data-cols="4"] .price{font-size:16px}
+.cardGrid[data-cols="5"] .card{padding:8px}
+.cardGrid[data-cols="5"] .cname{font-size:13px}
+.cardGrid[data-cols="5"] .price{font-size:15px}
+.cardGrid[data-cols="5"] .sub{font-size:11px}
+@media(max-width:680px){
+.cardGrid:not([data-cols="list"]){gap:6px}
+.cardGrid:not([data-cols="list"]) .card{padding:7px}
+.cardGrid:not([data-cols="list"]) .badge{font-size:10px;padding:1px 6px}
+.cardGrid:not([data-cols="list"]) .cname{font-size:12px}
+.cardGrid:not([data-cols="list"]) .price{font-size:14px}
+.cardGrid:not([data-cols="list"]) .sub{font-size:11px;line-height:1.45}
+.cardGrid:not([data-cols="list"]) img.thumb{margin-bottom:5px}
+.cardGrid:not([data-cols="list"]) .row{gap:4px;margin-top:4px}
+.cardGrid:not([data-cols="list"]) .row .btn{flex:1 1 100%;padding:7px 4px;font-size:13px;min-height:38px}
+}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+.badge{display:inline-block;background:#ffe9a8;border:1px solid #d9a400;color:#6b5200;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;margin:2px 2px 6px 0}
+.badge.sale{background:#f6d5d5;border-color:#c66;color:#7a1010}
+.badge.newb{background:#d8f0e0;border-color:#5aa873;color:#14532d}
+.badge.stop{background:#eee;border-color:#bbb;color:#666}
+.price{font-size:20px;font-weight:800}
+.saleprice{color:var(--acc)}
+.oldprice{text-decoration:line-through;color:var(--mut);font-size:14px;font-weight:400;margin-right:6px}
+.stockok{color:var(--acc2);font-weight:700;font-size:13px}
+.stocklow{color:#b26a00;font-weight:700;font-size:13px}
+.stockout{color:#999;font-weight:700;font-size:13px}
+.mut{color:var(--mut);font-size:13px}
+input,select,textarea{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;font-size:15px;margin:4px 0 10px;background:#fff}
+label{font-size:13px;font-weight:700}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid var(--line);padding:8px;text-align:left;font-size:14px;vertical-align:top}
+.err{background:#fdecec;border:1px solid #e5a3a3;padding:10px;border-radius:8px;margin:10px 0}
+.ok{background:#e7f6ec;border:1px solid #9fd3ae;padding:10px;border-radius:8px;margin:10px 0}
+img.photo{width:84px;height:84px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+img.thumb{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:10px;border:1px solid var(--line);margin-bottom:8px;background:#eee;cursor:pointer}
+img.detail{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:10px;border:1px solid var(--line);margin-bottom:10px;background:#eee}
+.cropWrap{position:fixed;inset:0;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;z-index:60;padding:12px}
+.cropWrap.hidden{display:none}
+.cropPanel{background:#fff;border-radius:14px;padding:16px;max-width:560px;width:100%;max-height:94vh;overflow:auto}
+.cropFrame{position:relative;width:100%;overflow:hidden;background:#eee;border:1px solid var(--line);border-radius:10px;margin:10px auto;touch-action:none;cursor:grab}
+.cropFrame:active{cursor:grabbing}
+.cropFrame img{position:absolute;max-width:none;user-select:none;-webkit-user-drag:none;pointer-events:none}
+#cropBgBtns button.on{outline:3px solid var(--acc)}
+img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px solid var(--line);vertical-align:middle}
+.seg{display:flex;gap:8px}.seg button{flex:1;padding:12px;border-radius:10px;border:1px solid var(--line);background:#fff;font-size:16px;cursor:pointer}
+.seg button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.hidden{display:none}
+h2{margin:18px 0 8px}h3{margin:14px 0 6px}
+footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<!-- お客様用メニュー：上部の黒いバーは置かず、商品リスト見出し右の3本線ボタンから開くドロワーに集約 -->
+<div id="drawerOverlay" class="drawerOverlay"></div>
+<aside id="drawer" class="drawer" aria-hidden="true">
+  <div class="drawerHead">
+    <div id="shopTitle" class="drawerShop">トレカ販売</div>
+    <button id="drawerClose" class="drawerClose" aria-label="メニューを閉じる">×</button>
+  </div>
+  <nav id="custNav">
+    <button data-view="list">商品リスト</button>
+    <button data-view="cart">カート <span id="cartCount"></span></button>
+    <button data-view="lookup">注文状況の確認</button>
+    <button data-view="mypage" id="mypageBtn">マイページ</button>
+    <button data-view="auth" id="authBtn">会員登録／ログイン</button>
+    <button data-view="terms">利用規約</button>
+    <button data-view="privacy">プライバシーポリシー</button>
+    <button id="drawerLogout" class="hidden">ログアウト</button>
+  </nav>
+</aside>
+<!-- 店舗管理用メニュー：黒いヘッダーバーは置かず、店舗管理見出し右の3本線ボタンから開くドロワーに集約（お客様用ドロワーとは別物） -->
+<div id="adminDrawerOverlay" class="drawerOverlay"></div>
+<aside id="adminDrawer" class="drawer" aria-hidden="true">
+  <div class="drawerHead">
+    <div class="drawerShop adminTitle">店舗管理</div>
+    <button id="adminDrawerClose" class="drawerClose" aria-label="メニューを閉じる">×</button>
+  </div>
+  <nav id="adminNav">
+    <button data-t="aSecProducts">商品管理</button>
+    <button data-t="aSecOrders">注文一覧</button>
+    <button data-t="aSecHistory">履歴</button>
+    <button data-t="aSecMembers">お客様一覧</button>
+    <button data-t="aSecSettings">店舗情報・送料設定</button>
+    <button data-t="aSecSecurity">セキュリティ</button>
+    <button id="adminBack">お客様画面に戻る</button>
+    <button id="adminLogout2">管理ログアウト</button>
+  </nav>
+</aside>
+<main>
+  <div id="msg"></div>
+
+  <!-- 商品リスト -->
+  <section id="view-list">
+    <div class="listHead"><h2>商品リスト</h2><button id="menuBtn" class="burger" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
+    <div class="row">
+      <div style="flex:2;min-width:180px"><input id="q" placeholder="商品名で検索"></div>
+      <div style="flex:1;min-width:140px"><select id="catSel"><option value="">すべてのカテゴリ</option></select></div>
+      <div style="flex:1;min-width:140px"><select id="sortSel"><option value="new">新着順</option><option value="priceAsc">価格の安い順</option><option value="priceDesc">価格の高い順</option></select></div>
+    </div>
+    <div class="viewSeg" id="viewSeg"><span class="lbl">表示</span><button data-v="list">リスト</button><button data-v="2">2列</button><button data-v="3">3列</button><button data-v="4">4列</button><button data-v="5">5列</button></div>
+    <div class="cardGrid" id="cardGrid" data-cols="2"></div>
+    <h3>店舗情報（特定商取引法に基づく表示）</h3>
+    <div class="card" id="shopInfo"></div>
+  </section>
+
+  <!-- 商品詳細 -->
+  <section id="view-detail" class="hidden">
+    <p><button class="btn" id="detailBack">← 商品リストに戻る</button></p>
+    <div id="detailArea"></div>
+  </section>
+
+  <!-- カート・注文 -->
+  <section id="view-cart" class="hidden">
+    <h2>カート・ご注文</h2>
+    <div id="cartArea"></div>
+    <div id="cartFormWrap">
+      <h3>お届け先・ご注文者情報</h3>
+      <div class="card">
+        <label>お名前 *</label><input id="cName">
+        <label>メールアドレス</label><input id="cEmail">
+        <label>電話番号 *</label><input id="cPhone">
+        <label>郵便番号 *</label><input id="cPostal" placeholder="例：100-0001">
+        <label>都道府県 *</label><select id="cPrefecture"><option value="">選択してください</option></select>
+        <label>住所 *</label><input id="cAddress">
+        <label>配送方法 *</label>
+        <div id="cMethodArea"></div>
+        <label>備考</label><textarea id="cNote" rows="2"></textarea>
+        <div id="orderSummary"></div>
+        <p class="mut" id="payNote"></p>
+        <button class="btn primary" id="submitOrder" style="width:100%">この内容で注文する</button>
+        <div id="orderResult"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 注文状況の確認 -->
+  <section id="view-lookup" class="hidden">
+    <h2>注文状況の確認</h2>
+    <div class="card">
+      <label>注文番号（例：EC-000001）</label><input id="lkNumber">
+      <label>電話番号（注文時に入力した番号）</label><input id="lkPhone">
+      <button class="btn primary" id="lkBtn">確認する</button>
+      <div id="lkResult"></div>
+    </div>
+  </section>
+
+  <!-- 会員登録・ログイン -->
+  <section id="view-auth" class="hidden">
+    <h2>会員登録</h2>
+    <div class="card">
+      <label>お名前</label><input id="rName">
+      <label>メールアドレス</label><input id="rEmail">
+      <label>電話番号</label><input id="rPhone">
+      <label>郵便番号（任意）</label><input id="rPostal">
+      <label>都道府県（任意）</label><select id="rPrefecture"><option value="">選択してください</option></select>
+      <label>住所（任意）</label><input id="rAddress">
+      <label>パスワード（4文字以上）</label><input id="rPass" type="password">
+      <label><input type="checkbox" id="rAgree" style="width:auto"> <a href="#" onclick="show('terms');return false;">利用規約</a>と<a href="#" onclick="show('privacy');return false;">プライバシーポリシー</a>を確認し、同意します（必須）</label>
+      <button class="btn primary" id="regBtn">登録する</button>
+    </div>
+    <h2>ログイン</h2>
+    <div class="card">
+      <label>メールアドレス</label><input id="lEmail">
+      <label>パスワード</label><input id="lPass" type="password">
+      <button class="btn" id="loginBtn">ログイン</button>
+    </div>
+  </section>
+
+  <!-- マイページ -->
+  <section id="view-mypage" class="hidden">
+    <h2>マイページ</h2>
+    <div id="myInfo"></div>
+    <h3>登録情報の編集</h3>
+    <div class="card" id="myProfile"></div>
+    <h3>注文履歴</h3>
+    <div id="myOrders"></div>
+    <p><button class="btn" id="logoutBtn">ログアウト</button></p>
+  </section>
+
+  <!-- 利用規約 -->
+  <section id="view-terms" class="hidden">
+    <h2>利用規約</h2>
+    <div class="card" style="text-align:left">
+      <p>この利用規約（以下「本規約」といいます）は、<span class="lgName">未設定（設定後に表示されます）</span>（以下「当店」といいます）が運営するトレーディングカード販売サイト（以下「本サイト」といいます）において提供する通信販売サービス（以下「本サービス」といいます）の利用条件を定めるものです。本サービスをご利用になるお客様（以下「お客様」といいます）は、本規約に同意のうえ本サービスをご利用ください。</p>
+      <h3>第1条（適用範囲）</h3>
+      <p>本規約は、本サービスの利用に関する当店とお客様との間の一切の関係に適用されます。当店が本サイト上に掲載するご利用案内、注意事項等も、本規約の一部を構成するものとします。</p>
+      <h3>第2条（会員登録とアカウント管理）</h3>
+      <p>1. お客様は、本サイトで会員登録を行うことができます。登録にあたっては、本規約およびプライバシーポリシーへの同意が必要です。会員登録をしなくても、ゲストとしてご注文いただけます。</p>
+      <p>2. お客様は、氏名・住所・電話番号・メールアドレス等の登録情報を正確に入力し、変更があった場合は速やかにマイページから更新するものとします。登録情報の誤りによりお客様に生じた不利益について、当店は責任を負いかねます。</p>
+      <p>3. メールアドレスおよびパスワードは、お客様ご自身の責任において管理し、第三者への譲渡・貸与・共用はしないでください。アカウントの不正使用により生じた損害について、当店は責任を負いません。</p>
+      <p>4. お客様が本規約に違反した場合、当店は事前の通知なく会員登録の抹消、ご注文の取消し等の措置を取ることができます。</p>
+      <h3>第3条（注文と売買契約の成立）</h3>
+      <p>1. お客様は、本サイトの商品リストから商品を選んでカートに入れ、注文フォームに必要事項を入力してご注文を行います。</p>
+      <p>2. ご注文はお申し込みであり、当店が注文を受け付け、本サイト上で注文番号を発行した時点で、当店とお客様との間に売買契約が成立します。ただし、在庫状況の誤り等により商品をご用意できない場合は、第7条に従いご連絡のうえ、注文を取り消させていただくことがあります。</p>
+      <p>3. 未成年のお客様は、保護者の同意を得たうえでご注文ください。</p>
+      <h3>第4条（価格・在庫・商品の状態）</h3>
+      <p>1. 商品の価格は、本サイトの商品ページに表示する金額（消費税込み）とします。セール価格が表示されている場合は、その価格が適用されます。</p>
+      <p>2. トレーディングカード等の商品には中古品が含まれます。商品の状態は商品ページの「状態」欄に記載しますが、微細な傷・擦れ等について感じ方には個人差があることをご了承ください。</p>
+      <p>3. 在庫数はできる限り正確に表示しますが、表示と実在庫に差異が生じた場合は、当店からご連絡のうえ、注文の取消しまたは数量の調整をお願いすることがあります。</p>
+      <h3>第5条（お支払い）</h3>
+      <p>1. 本サイトがオンライン決済（クレジットカード等、Stripeを通じた決済）に対応している場合、お客様は注文後に表示される決済画面からお支払いいただけます。決済は Stripe, Inc. の決済システムを通じて処理され、当店がお客様のカード情報を保持することはありません。</p>
+      <p>2. オンライン決済に対応していない場合、または店舗が別途案内する場合は、お支払い方法・期限は当店からの案内に従ってください。期限までにお支払いが確認できない場合、当店は注文を取り消すことがあります。</p>
+      <p>3. 商品代金のほか、送料がかかる場合は注文確認画面に表示する金額が請求金額となります。</p>
+      <h3>第6条（配送）</h3>
+      <p>1. 商品は、お支払いの確認後、当店の発送元住所から、ご注文時にご入力いただいた住所へ発送します。発送方法・配送業者は当店が指定します。</p>
+      <p>2. 送料は全国一律で、注文画面に表示します。一定金額以上のご注文で送料無料となる場合、その条件も注文画面に表示します。</p>
+      <p>3. 配送先住所の誤り等により商品がお客様に届かなかった場合、当店はその責任を負いかねます。再送に要する費用はお客様のご負担となる場合があります。</p>
+      <p>4. 天候・交通事情・配送業者の都合等により、お届けが遅れる場合があります。</p>
+      <h3>第7条（キャンセル・返品・交換）</h3>
+      <p>1. 商品の発送前であれば、注文のキャンセルを承ります。お問い合わせ等により当店へご連絡ください。発送後のお客様のご都合によるキャンセル・返品は、原則としてお受けできません。</p>
+      <p>2. 次の場合は、商品到着後7日以内にご連絡いただければ、交換または返金により対応します。</p>
+      <ul>
+        <li>注文と異なる商品が届いた場合</li>
+        <li>商品ページの状態表示と著しく異なる破損・欠陥があった場合</li>
+        <li>配送中の破損等、当店または配送業者の責めに帰すべき事由による場合</li>
+      </ul>
+      <p>3. 前項の返品に要する送料は当店が負担します。返金は、商品の返送を確認後、お支払い方法に応じた方法で行います。</p>
+      <p>4. 偽造品の転売防止等の観点から、開封済み商品・鑑定品のケースに傷がある商品等については、返品をお受けできない場合があります。</p>
+      <h3>第8条（禁止事項）</h3>
+      <p>お客様は、本サービスの利用にあたり、次の行為をしてはなりません。</p>
+      <ul>
+        <li>虚偽の情報を登録・入力する行為</li>
+        <li>他人になりすます行為、他人のアカウントを使用する行為</li>
+        <li>不正な手段による決済、または決済の取り消しを不当に繰り返す行為</li>
+        <li>本サイトの運営を妨害する行為、不正アクセスを試みる行為</li>
+        <li>法令または公序良俗に違反する行為</li>
+        <li>その他、当店が不適切と判断する行為</li>
+      </ul>
+      <h3>第9条（免責事項）</h3>
+      <p>1. 当店は、天災、通信障害、システムの保守・障害その他やむを得ない事由により、本サービスの全部または一部を一時停止することがあります。これによりお客様に生じた損害について、当店は責任を負いません。</p>
+      <p>2. 本サービスに関して当店が損害賠償責任を負う場合、その範囲は、当店の故意または重過失による場合を除き、当該注文に係る商品代金の額を上限とします。</p>
+      <h3>第10条（規約の変更）</h3>
+      <p>当店は、必要と判断した場合、本規約を変更することがあります。変更後の規約は、本サイトに表示した時点から効力を生じるものとし、変更後に本サービスをご利用のお客様は、変更後の規約に同意したものとみなします。</p>
+      <h3>第11条（準拠法・管轄裁判所）</h3>
+      <p>本規約の解釈にあたっては日本法を準拠法とします。本サービスに関して紛争が生じた場合には、当店の所在地を管轄する裁判所を第一審の専属的合意管轄裁判所とします。</p>
+      <h3>特定商取引法に基づく表示</h3>
+      <p>販売業者：<span class="lgName">未設定（設定後に表示されます）</span><br>所在地：<span class="lgAddr">未設定（設定後に表示されます）</span><br>営業時間：<span class="lgHours">未設定（設定後に表示されます）</span><br>発送元住所：<span class="lgShip">未設定（設定後に表示されます）</span></p>
+      <p class="lgLegal"></p>
+      <p><button class="btn" onclick="show('list')">商品リストに戻る</button></p>
+    </div>
+  </section>
+
+  <!-- プライバシーポリシー -->
+  <section id="view-privacy" class="hidden">
+    <h2>プライバシーポリシー</h2>
+    <div class="card" style="text-align:left">
+      <p><span class="lgName">未設定（設定後に表示されます）</span>（以下「当店」といいます）は、トレーディングカード販売サイト（以下「本サイト」といいます）の運営にあたり、お客様の個人情報を適切に取り扱うことが重要な責務であると考え、個人情報の保護に関する法律（個人情報保護法）その他の関係法令を遵守し、本プライバシーポリシー（以下「本ポリシー」といいます）に基づき個人情報を取り扱います。</p>
+      <h3>1. 取得する個人情報</h3>
+      <p>当店は、本サービスの提供にあたり、次の個人情報を取得します。</p>
+      <ul>
+        <li>氏名、住所、郵便番号、電話番号、メールアドレス</li>
+        <li>ご注文の内容、配送先に関する情報</li>
+        <li>決済に関する情報（決済は Stripe, Inc. のシステムを通じて処理され、当店はクレジットカード番号等の決済情報を保持しません。保持するのは決済の完了有無・日時等の取引記録です）</li>
+        <li>お問い合わせの内容その他、お客様からご提供いただいた情報</li>
+      </ul>
+      <h3>2. 利用目的</h3>
+      <p>当店は、取得した個人情報を次の目的の範囲内で利用します。</p>
+      <ul>
+        <li>ご注文の受付、売買契約の履行、商品の発送および代金決済のため</li>
+        <li>注文状況・発送等に関するご連絡のため</li>
+        <li>返品・交換・返金等の対応のため</li>
+        <li>本人確認・不正利用防止のため</li>
+        <li>お問い合わせへの対応のため</li>
+        <li>法令に基づく対応のため</li>
+      </ul>
+      <h3>3. 第三者への提供</h3>
+      <p>当店は、次の場合を除き、あらかじめご本人の同意を得ることなく、個人情報を第三者に提供しません。</p>
+      <ul>
+        <li>法令に基づく場合（裁判所・行政機関の命令等に応じる場合を含みます）</li>
+        <li>人の生命、身体または財産の保護のために必要がある場合であって、ご本人の同意を得ることが困難であるとき</li>
+        <li>国の機関もしくは地方公共団体またはその委託を受けた者が、法令の定める事務を遂行することに対して協力する必要がある場合</li>
+      </ul>
+      <p>なお、商品配送のために配送業者へ配送先情報を伝達する等、契約の履行に必要不可欠な取り扱いは、上記の第三者提供には該当しません。</p>
+      <h3>4. 保管と安全管理</h3>
+      <p>当店は、個人情報への不正アクセス、紛失、破壊、改ざんおよび漏えいを防止するため、合理的な安全管理措置を講じます。パスワードは復元できない方式で暗号化（ハッシュ化）して保管します。</p>
+      <p>個人情報は、利用目的の達成に必要な期間および法令で定められた期間保管し、保管の必要がなくなった後は、適切な方法で削除または廃棄します。</p>
+      <h3>5. 開示・訂正・削除等のご請求</h3>
+      <p>ご本人から、当店が保有するご自身の個人情報について、開示、訂正、追加、削除、利用の停止等のご請求があった場合は、ご本人であることを確認させていただいたうえで、法令に従い速やかに対応します。ご請求および個人情報の取り扱いに関するお問い合わせは、下記の事業者（窓口）までご連絡ください。</p>
+      <p>事業者名：<span class="lgName">未設定（設定後に表示されます）</span><br>所在地：<span class="lgAddr">未設定（設定後に表示されます）</span><br>営業時間：<span class="lgHours">未設定（設定後に表示されます）</span><br>発送元住所：<span class="lgShip">未設定（設定後に表示されます）</span></p>
+      <h3>6. Cookie・アクセス解析について</h3>
+      <p>本サイトは、ログイン状態の保持やカートの保存等、サイトの基本的な動作のために、お客様のブラウザのローカルストレージ等に情報を保存します。広告配信を目的とした第三者によるトラッキング（追跡）は行っておりません。アクセス解析ツールを導入する場合は、本ポリシーを改定のうえ、その旨と利用するツールの名称をお知らせします。</p>
+      <h3>7. 本ポリシーの変更</h3>
+      <p>当店は、法令の改正やサービス内容の変更等に応じて、本ポリシーを変更することがあります。重要な変更を行う場合は、本サイト上でお知らせします。変更後のポリシーは、本サイトに表示した時点から効力を生じます。</p>
+      <p><button class="btn" onclick="show('list')">商品リストに戻る</button></p>
+    </div>
+  </section>
+
+  <!-- 店舗管理（#shop-admin のときだけ表示。お客様画面に導線なし） -->
+  <section id="view-admin" class="hidden">
+    <div class="listHead"><h2>店舗管理</h2><button id="adminMenuBtn" class="burger hidden" aria-label="管理メニューを開く"><span></span><span></span><span></span></button></div>
+    <div id="adminAuth"></div>
+    <div id="adminBody" class="hidden">
+      <div id="aSecProducts">
+        <h3>商品を登録</h3>
+        <div class="card">
+          <label>商品名</label><input id="aName">
+          <label>カテゴリ</label><input id="aCat" placeholder="例：ポケモン">
+          <div class="row"><div style="flex:1"><label>価格（円）</label><input id="aPrice" type="number" min="0"></div><div style="flex:1"><label>セール価格（円・任意）</label><input id="aSalePrice" type="number" min="0"></div></div>
+          <div class="row"><div style="flex:1"><label>在庫数</label><input id="aStock" type="number" min="0" value="1"></div><div style="flex:1"><label>状態（任意）</label><input id="aCondition" placeholder="例：美品／PSA10"></div></div>
+          <label>説明（任意）</label><textarea id="aDesc" rows="3"></textarea>
+          <label><input type="checkbox" id="aNewBadge" style="width:auto"> 新着バッジを付ける</label>
+          <label><input type="checkbox" id="aNoSmall" style="width:auto"> 小型配送不可（ネコポス等の小型配送を選べなくします）</label>
+          <label>商品画像（JPEG/PNG・任意。選ぶと切り取り調整が開きます）</label><input id="aImage" type="file" accept="image/jpeg,image/png">
+          <label>画像URLから読み込む（任意・入力した場合はファイルより優先されます）</label><input id="aImageUrl" placeholder="https://example.com/product.jpg">
+          <button class="btn primary" id="aAddProduct">商品を登録</button>
+        </div>
+        <h3>登録済み商品</h3>
+        <div id="aProducts"></div>
+        <div id="aProductEdit" class="hidden">
+          <h3>商品を編集</h3>
+          <div class="card">
+            <label>商品名</label><input id="eName">
+            <label>カテゴリ</label><input id="eCat">
+            <div class="row"><div style="flex:1"><label>価格（円）</label><input id="ePrice" type="number" min="0"></div><div style="flex:1"><label>セール価格（円・空欄=セールなし）</label><input id="eSalePrice" type="number" min="0"></div></div>
+            <div class="row"><div style="flex:1"><label>在庫数</label><input id="eStock" type="number" min="0"></div><div style="flex:1"><label>状態（任意）</label><input id="eCondition"></div></div>
+            <label>説明（任意）</label><textarea id="eDesc" rows="3"></textarea>
+            <label><input type="checkbox" id="eNewBadge" style="width:auto"> 新着バッジを付ける</label>
+            <label><input type="checkbox" id="eNoSmall" style="width:auto"> 小型配送不可（ネコポス等の小型配送を選べなくします）</label>
+            <label>公開状態</label><select id="eActive"><option value="1">公開中</option><option value="0">停止</option></select>
+            <label>画像URLから読み込む（任意・入力すると現在の画像と差し替えます）</label><input id="eImageUrl" placeholder="https://example.com/product.jpg">
+            <div class="row"><button class="btn primary" id="eSave">変更を保存</button><button class="btn" id="eCancel">キャンセル</button></div>
+          </div>
+        </div>
+      </div>
+      <div id="aSecOrders">
+        <h3>注文一覧</h3>
+        <div class="row"><label style="margin:0">ステータスで絞り込み</label><select id="aOrderFilter" style="width:auto"><option value="">すべて</option></select></div>
+        <div id="aOrders"></div>
+      </div>
+      <div id="aSecHistory">
+        <h3>履歴（完了した注文）</h3>
+        <div id="aHistory"></div>
+      </div>
+      <div id="aSecMembers">
+        <h3>お客様一覧</h3>
+        <div id="aMembers"></div>
+      </div>
+      <div id="aSecSettings">
+        <h3>店舗情報・送料設定</h3>
+        <div class="card">
+          <label>店名</label><input id="sName">
+          <label>所在地</label><input id="sAddress">
+          <label>営業時間</label><input id="sHours">
+          <label>特定商取引法に基づく表示に使う情報（販売業者名・責任者・連絡先など）</label><textarea id="sLegal" rows="3"></textarea>
+          <label>発送元都道府県</label><select id="sOrigin"></select>
+          <label>発送元住所</label><input id="sShipFrom">
+          <label>送料無料になる購入金額（円・0=なし。全配送方法共通）</label><input id="sFreeTh" type="number" min="0">
+          <button class="btn primary" id="sSave">設定を保存</button>
+        </div>
+        <h3>配送方法</h3>
+        <p class="mut">配送方法ごとに「地域別（エリア別送料表）／全国一律／無料」と有効／無効を設定できます。地域別の送料は、発送元に合わせた初期値をボタンで一括入力できます（初期値は目安です。実際の送料に合わせて変更してください）。</p>
+        <div id="dmList"></div>
+        <div class="card">
+          <h4 style="margin:0 0 6px">配送方法を追加</h4>
+          <label>名前</label><input id="dmNewName" placeholder="例：宅配便（時間指定）">
+          <label>種類</label><select id="dmNewType"><option value="regional">地域別</option><option value="flat">全国一律</option><option value="free">無料</option></select>
+          <label>全国一律の金額（円・種類が全国一律のとき）</label><input id="dmNewFee" type="number" min="0" value="0">
+          <label><input type="checkbox" id="dmNewSmall" style="width:auto"> 小型配送として扱う（小型配送不可の商品がある注文では選べなくなります）</label>
+          <button class="btn" id="dmAdd">配送方法を追加</button>
+        </div>
+        <h3>Stripe設定（オンライン決済）</h3>
+        <div class="card">
+          <p id="stripeStatus" class="mut">読み込み中…</p>
+          <label>Stripe シークレットキー（sk_live_… または sk_test_…）</label>
+          <input id="stripeKey" type="password" placeholder="変更する場合のみ入力" autocomplete="off">
+          <p class="mut">キーはサーバー側にのみ保存され、画面には再表示されません（設定済みかどうかと末尾4文字だけが分かります）。</p>
+          <label><input type="checkbox" id="stripeEnabledFlag" style="width:auto"> Stripe決済を有効にする（無効の間は「注文のみ」の受付になります）</label>
+          <div class="row">
+            <button class="btn primary" id="stripeSave">Stripe設定を保存</button>
+            <button class="btn" id="stripeTest">接続テスト</button>
+            <button class="btn" id="stripeClear">キーを削除</button>
+          </div>
+          <div id="stripeTestResult"></div>
+        </div>
+      </div>
+      <div id="aSecSecurity">
+        <h3>管理パスワードの変更</h3>
+        <div class="card">
+          <label>現在のパスワード</label><input id="pwCur" type="password">
+          <label>新しいパスワード（4文字以上）</label><input id="pwNew" type="password">
+          <button class="btn" id="pwChange">パスワードを変更</button>
+        </div>
+        <h3>譲渡用リセット</h3>
+        <div class="card dangerbox">
+          <p class="mut">このサイトを別の店舗へ譲渡するときに使います。管理パスワードと店舗情報を初期化し、次のオーナーが自分でパスワードを設定できる状態に戻します。</p>
+          <label><input type="checkbox" id="trWipe" style="width:auto" checked> データ（商品・注文・会員・画像）をすべて消去する（推奨）</label>
+          <label>現在の管理パスワード（確認のため再入力）</label><input id="trPw" type="password">
+          <button class="btn danger" id="trBtn">譲渡用リセットを実行</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+<footer>
+  <p><span id="footShop">カードショップ</span> ｜ <a href="#" onclick="show('terms');return false;">利用規約</a> ｜ <a href="#" onclick="show('privacy');return false;">プライバシーポリシー</a></p>
+</footer>
+
+<!-- 画像の切り取り調整（買取サイトと同じ操作感：位置・拡大・全体を表示。枠はリスト表示と同じ16:9） -->
+<div id="cropWrap" class="cropWrap hidden">
+  <div class="cropPanel">
+    <h3 style="margin-top:0">画像の切り取り調整</h3>
+    <div class="seg" id="cropModeSeg">
+      <button type="button" data-cm="crop" class="on">切り取り</button>
+      <button type="button" data-cm="fit">全体を表示</button>
+    </div>
+    <div class="cropFrame" id="cropFrame"><img id="cropImg" alt=""></div>
+    <div id="cropZoomRow">
+      <label>拡大・縮小</label>
+      <input type="range" id="cropZoom" min="100" max="300" value="100" style="width:100%">
+    </div>
+    <div id="cropBgRow" class="hidden">
+      <label>余白の色</label>
+      <div class="row" id="cropBgBtns">
+        <button type="button" class="btn" data-bg="#ffffff">白</button>
+        <button type="button" class="btn" data-bg="#eeeeee">グレー</button>
+        <button type="button" class="btn" data-bg="#222222">黒</button>
+      </div>
+    </div>
+    <p class="mut" id="cropHint">画像をドラッグして位置を調整し、スライダーで拡大・縮小できます。枠（16:9）が商品リストでの表示範囲です。</p>
+    <div class="row"><button type="button" class="btn primary" id="cropOk">この範囲で決定</button><button type="button" class="btn" id="cropCancel">キャンセル</button></div>
+  </div>
+</div>
+<script>
+const $=s=>document.querySelector(s);
+let pub=null;
+/* カートは {商品ID: 数量} で保持し、ブラウザに保存して次回も引き継ぐ */
+let cart={};
+try{cart=JSON.parse(localStorage.getItem('ecCart')||'{}')||{};}catch(e){cart={};}
+let memberToken=localStorage.getItem('memberToken')||'';
+let adminToken=sessionStorage.getItem('adminToken')||'';
+const yen=n=>'¥'+Number(n||0).toLocaleString('ja-JP');
+function msg(t,ok){$('#msg').innerHTML=t?`<div class="${ok?'ok':'err'}">${t}</div>`:'';window.scrollTo(0,0);}
+async function api(path,opts={}){const r=await fetch(path,{headers:{'Content-Type':'application/json',...(opts.headers||{})},...opts});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||('HTTP '+r.status));return j;}
+const mHead=()=>({Authorization:'Bearer '+memberToken});
+const aHead=()=>({Authorization:'Bearer '+adminToken});
+function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+const fmtDate=s=>s?new Date(s).toLocaleString('ja-JP'):'';
+
+function show(view){
+  document.querySelectorAll('main>section').forEach(s=>s.classList.add('hidden'));
+  $('#view-'+view).classList.remove('hidden'); msg('');
+  closeDrawer();
+  if(view!=='admin')closeAdminDrawer();
+  if(view==='terms'||view==='privacy')renderLegal();
+  if(view==='admin')window.scrollTo(0,0);
+  if(view==='cart')renderCart();
+  if(view==='mypage')loadMypage();
+  if(view==='admin')initAdmin();
+}
+document.querySelectorAll('#custNav button[data-view]').forEach(b=>b.onclick=()=>show(b.dataset.view));
+$('#shopTitle').onclick=()=>show('list');
+
+/* お客様用メニューのドロワー（商品リスト見出し右の3本線ボタンから右側にスライド表示） */
+function openDrawer(){
+  $('#drawerLogout').classList.toggle('hidden',!memberToken);
+  $('#drawer').classList.add('open'); $('#drawerOverlay').classList.add('open');
+  $('#drawer').setAttribute('aria-hidden','false');
+}
+function closeDrawer(){
+  const d=$('#drawer'); if(!d)return;
+  d.classList.remove('open'); $('#drawerOverlay').classList.remove('open');
+  d.setAttribute('aria-hidden','true');
+}
+$('#menuBtn').onclick=openDrawer;
+$('#drawerClose').onclick=closeDrawer;
+$('#drawerOverlay').onclick=closeDrawer;
+$('#drawerLogout').onclick=()=>{closeDrawer();$('#logoutBtn').click();};
+
+/* 店舗管理用メニューのドロワー（店舗管理見出し右の3本線ボタンから右側にスライド表示。お客様用とは別物） */
+function openAdminDrawer(){
+  $('#adminDrawer').classList.add('open'); $('#adminDrawerOverlay').classList.add('open');
+  $('#adminDrawer').setAttribute('aria-hidden','false');
+}
+function closeAdminDrawer(){
+  const d=$('#adminDrawer'); if(!d)return;
+  d.classList.remove('open'); $('#adminDrawerOverlay').classList.remove('open');
+  d.setAttribute('aria-hidden','true');
+}
+$('#adminMenuBtn').onclick=openAdminDrawer;
+$('#adminDrawerClose').onclick=closeAdminDrawer;
+$('#adminDrawerOverlay').onclick=closeAdminDrawer;
+
+/* 利用規約・プライバシーポリシー内の事業者情報は店舗設定の値を差し込む（未設定はその旨を表示） */
+function renderLegal(){
+  if(!pub)return;
+  const unset='未設定（設定後に表示されます）';
+  const s=pub.shop;
+  const vals={lgName:s.name,lgAddr:s.address,lgHours:s.hours,lgShip:s.shipFrom,lgLegal:s.legal};
+  for(const [cls,v] of Object.entries(vals))document.querySelectorAll('.'+cls).forEach(el=>el.textContent=v||(cls==='lgLegal'?'':unset));
+}
+async function loadPublic(){
+  pub=await api('/api/public');
+  $('#shopTitle').textContent=pub.shop.name+' トレカ販売';
+  $('#footShop').textContent=pub.shop.name;
+  renderLegal();
+  const dmNames=pub.deliveryMethods.map(d=>d.name).join('／');
+  $('#shopInfo').innerHTML=`所在地：${esc(pub.shop.address)||'未設定'}<br>営業時間：${esc(pub.shop.hours)||'未設定'}<br>発送元：${esc(pub.shop.originPrefecture||'兵庫県')}${pub.shop.shipFrom&&pub.shop.shipFrom!==pub.shop.originPrefecture?`（${esc(pub.shop.shipFrom)}）`:''}<br>配送方法：${dmNames||'未設定'}${pub.freeShippingThreshold?`<br>${yen(pub.freeShippingThreshold)}以上のご注文で送料無料`:''}${pub.shop.legal?`<br>${esc(pub.shop.legal)}`:''}`;
+  const cs=$('#catSel'); cs.innerHTML='<option value="">すべてのカテゴリ</option>'+pub.categories.map(c=>`<option>${esc(c)}</option>`).join('');
+  const prefOpts='<option value="">選択してください</option>'+pub.prefectures.map(p=>`<option>${p}</option>`).join('');
+  $('#cPrefecture').innerHTML=prefOpts;
+  $('#rPrefecture').innerHTML=prefOpts;
+  buildAreaMap();
+  $('#payNote').textContent=pub.stripeEnabled
+    ? 'お支払いは、注文後に表示されるボタンからクレジットカード決済（Stripe）で行えます。'
+    : 'この店舗ではオンライン決済を行っていません。ご注文後、お支払い方法は店舗からの案内をお待ちください。';
+  renderProducts();
+  pruneCart();
+}
+
+/* ---- 商品リスト ---- */
+function badgesHtml(p){
+  let h='';
+  if(p.newBadge)h+='<span class="badge newb">新着</span>';
+  if(p.salePrice!=null)h+='<span class="badge sale">セール</span>';
+  return h;
+}
+function priceHtml(p){
+  if(p.salePrice!=null)return `<span class="oldprice">${yen(p.price)}</span><span class="saleprice">${yen(p.salePrice)}</span>`;
+  return yen(p.price);
+}
+function stockHtml(p){
+  if(p.soldOut)return '<span class="stockout">売り切れ</span>';
+  if(p.lowStock)return `<span class="stocklow">残りわずか（あと${p.stock}点）</span>`;
+  return '<span class="stockok">在庫あり</span>';
+}
+function renderProducts(){
+  const q=($('#q').value||'').toLowerCase(), cat=$('#catSel').value, sort=$('#sortSel').value;
+  const grid=$('#cardGrid'); grid.innerHTML='';
+  let list=pub.products.filter(p=>(!q||p.name.toLowerCase().includes(q))&&(!cat||p.category===cat));
+  if(sort==='priceAsc')list=[...list].sort((a,b)=>a.effectivePrice-b.effectivePrice);
+  else if(sort==='priceDesc')list=[...list].sort((a,b)=>b.effectivePrice-a.effectivePrice);
+  else list=[...list].sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)));
+  list.forEach(p=>{
+    const d=document.createElement('div'); d.className='card';
+    d.innerHTML=`${p.image?`<img class="thumb" src="${p.image}" alt="">`:''}${badgesHtml(p)}
+      <div class="cname"><b>${esc(p.name)}</b> <span class="mut">${esc(p.category||'')}</span></div>
+      <div class="price">${priceHtml(p)}</div>
+      <div class="sub">${stockHtml(p)}${p.condition?` <span class="mut">状態：${esc(p.condition)}</span>`:''}</div>
+      <div class="row"><button class="btn" data-act="detail">詳細を見る</button><button class="btn primary" data-act="add" ${p.soldOut?'disabled':''}>カートに入れる</button></div>`;
+    d.querySelector('[data-act="detail"]').onclick=()=>showDetail(p.id);
+    if(p.image)d.querySelector('img.thumb').onclick=()=>showDetail(p.id);
+    const addBtn=d.querySelector('[data-act="add"]');
+    if(addBtn)addBtn.onclick=()=>addToCart(p.id,1);
+    grid.appendChild(d);
+  });
+  if(!grid.children.length)grid.innerHTML='<p class="mut">該当する商品がありません。</p>';
+}
+$('#q').oninput=renderProducts; $('#catSel').onchange=renderProducts; $('#sortSel').onchange=renderProducts;
+/* 商品リストの表示切替（リスト／2列／3列／4列／5列）。デフォルトは2列。選択は保存して次回も維持する */
+let cardView=localStorage.getItem('ecCardView')||'2';
+if(!['2','3','4','5','list'].includes(cardView))cardView='2';
+function applyCardView(){
+  $('#cardGrid').dataset.cols=cardView;
+  document.querySelectorAll('#viewSeg button').forEach(b=>b.classList.toggle('on',b.dataset.v===cardView));
+}
+document.querySelectorAll('#viewSeg button').forEach(b=>b.onclick=()=>{cardView=b.dataset.v;try{localStorage.setItem('ecCardView',cardView);}catch(e){} applyCardView();});
+applyCardView();
+
+/* ---- 商品詳細 ---- */
+function showDetail(id){
+  const p=pub.products.find(x=>x.id===id);
+  if(!p)return;
+  const area=$('#detailArea');
+  area.innerHTML=`<div class="card">
+    ${p.image?`<img class="detail" src="${p.image}" alt="">`:''}${badgesHtml(p)}
+    <h2 style="margin-top:4px">${esc(p.name)}</h2>
+    <p class="mut">${esc(p.category||'')}</p>
+    <div class="price" style="font-size:26px">${priceHtml(p)}</div>
+    <p>${stockHtml(p)}${p.stock>0?` <span class="mut">在庫 ${p.stock} 点</span>`:''}</p>
+    ${p.condition?`<p><b>状態</b>：${esc(p.condition)}</p>`:''}
+    ${p.description?`<p style="white-space:pre-wrap">${esc(p.description)}</p>`:''}
+    <div class="row"><label style="margin:0">数量</label><input type="number" id="dQty" min="1" max="${Math.max(1,p.stock)}" value="1" style="width:90px">
+    <button class="btn primary" id="dAdd" ${p.soldOut?'disabled':''}>カートに入れる</button></div>
+  </div>`;
+  show('detail');
+  const addBtn=$('#dAdd');
+  if(addBtn)addBtn.onclick=()=>{
+    const qty=Math.max(1,parseInt($('#dQty').value)||1);
+    if(qty>p.stock){msg(`在庫は ${p.stock} 点までです`);return;}
+    addToCart(p.id,qty);
+  };
+}
+$('#detailBack').onclick=()=>show('list');
+
+/* ---- カート ---- */
+function saveCart(){try{localStorage.setItem('ecCart',JSON.stringify(cart));}catch(e){}}
+function updateCartCount(){const n=Object.values(cart).reduce((a,b)=>a+b,0);$('#cartCount').textContent=n?`(${n})`:'';}
+function cartEntries(){return Object.entries(cart).map(([id,qty])=>({product:pub?pub.products.find(p=>p.id===id):null,qty})).filter(e=>e.product);}
+/* 在庫が減って買えなくなった分はカートから補正する */
+function pruneCart(){
+  if(!pub)return;
+  let changed=false;
+  for(const [id,qty] of Object.entries(cart)){
+    const p=pub.products.find(x=>x.id===id);
+    if(!p){delete cart[id];changed=true;continue;}
+    if(p.stock<=0){delete cart[id];changed=true;}
+    else if(qty>p.stock){cart[id]=p.stock;changed=true;}
+  }
+  if(changed)saveCart();
+  updateCartCount();
+}
+function addToCart(id,qty){
+  const p=pub.products.find(x=>x.id===id);
+  if(!p||p.soldOut)return;
+  const next=(cart[id]||0)+qty;
+  if(next>p.stock){msg(`「${p.name}」は在庫 ${p.stock} 点までです`);return;}
+  cart[id]=next; saveCart(); updateCartCount();
+  msg('カートに入れました',1);
+}
+/* 送料のクライアント側計算（表示用。確定計算はサーバー側で行う）。
+   地域別で都道府県が未選択の場合は null（未確定）を返す */
+const AREA_OF_PREF={};
+function buildAreaMap(){for(const a of (pub.areas||[]))for(const p of a.prefs)AREA_OF_PREF[p]=a.name;}
+function clientShipping(method,subtotal,prefecture){
+  if(!method)return null;
+  if(pub.freeShippingThreshold>0&&subtotal>=pub.freeShippingThreshold)return 0;
+  if(method.type==='free')return 0;
+  if(method.type==='flat')return method.flatFee;
+  if(!prefecture)return null;
+  const area=AREA_OF_PREF[prefecture];
+  return area&&method.table?Number(method.table[area]||0):null;
+}
+/* カートに小型配送不可の商品が含まれているか */
+function cartHasNoSmall(){return cartEntries().some(e=>e.product.noSmallDelivery);}
+/* 配送方法の選択肢を描く（小型配送不可の商品がある場合は小型方法を選べなくする） */
+function renderMethodOptions(){
+  const area=$('#cMethodArea'); if(!area||!pub)return;
+  const noSmall=cartHasNoSmall();
+  const prev=area.querySelector('input[name="cMethod"]:checked');
+  const prevId=prev?prev.value:null;
+  area.innerHTML=pub.deliveryMethods.map(d=>{
+    const dis=noSmall&&d.small;
+    return `<label style="display:block;font-weight:400;margin:4px 0"><input type="radio" name="cMethod" value="${d.id}" style="width:auto" ${dis?'disabled':''}> ${esc(d.name)} <span class="mut">${d.type==='regional'?'（地域別送料）':d.type==='flat'?`（全国一律 ${yen(d.flatFee)}）`:'（無料）'}${d.small?'・小型配送':''}${dis?' ※小型配送できない商品が含まれているため選べません':''}</span></label>`;
+  }).join('')||'<p class="mut">利用できる配送方法がありません。</p>';
+  const radios=[...area.querySelectorAll('input[name="cMethod"]')];
+  const keep=radios.find(r=>r.value===prevId&&!r.disabled)||radios.find(r=>!r.disabled);
+  if(keep)keep.checked=true;
+  radios.forEach(r=>r.onchange=updateOrderSummary);
+}
+function selectedMethod(){
+  const r=document.querySelector('input[name="cMethod"]:checked');
+  return r?pub.deliveryMethods.find(d=>d.id===r.value)||null:null;
+}
+/* 注文確認サマリー：都道府県と配送方法が決まれば送料と総合計を明示する */
+function updateOrderSummary(){
+  const box=$('#orderSummary'); if(!box||!pub)return;
+  const entries=cartEntries();
+  if(!entries.length){box.innerHTML='';return;}
+  const subtotal=entries.reduce((s,e)=>s+e.product.effectivePrice*e.qty,0);
+  const method=selectedMethod();
+  const pref=$('#cPrefecture').value;
+  const ship=clientShipping(method,subtotal,pref);
+  let shipText;
+  if(!method)shipText='配送方法を選択してください';
+  else if(ship===null)shipText='都道府県を選択すると確定します';
+  else shipText=yen(ship)+(pub.freeShippingThreshold>0&&subtotal>=pub.freeShippingThreshold?'（送料無料の条件を満たしています）':'');
+  box.innerHTML=`<div class="card" style="background:#faf8f3">商品小計：${yen(subtotal)}<br>送料：${shipText}<br><b>総合計：${ship===null?'―':yen(subtotal+ship)}</b></div>`;
+}
+function renderCart(){
+  const area=$('#cartArea');
+  const entries=cartEntries();
+  if(!entries.length){area.innerHTML='<p class="mut">カートは空です。</p>';$('#cartFormWrap').classList.add('hidden');return;}
+  $('#cartFormWrap').classList.remove('hidden');
+  let subtotal=0;
+  const rows=entries.map(e=>{
+    const line=e.product.effectivePrice*e.qty; subtotal+=line;
+    return `<tr><td>${e.product.image?`<img class="thumb-s" src="${e.product.image}" alt="">`:''} ${esc(e.product.name)}</td><td>${yen(e.product.effectivePrice)}</td>
+    <td><input type="number" min="1" max="${e.product.stock}" value="${e.qty}" style="width:76px" data-qty="${e.product.id}"></td>
+    <td>${yen(line)}</td><td><button class="btn" data-del="${e.product.id}">削除</button></td></tr>`;
+  }).join('');
+  area.innerHTML=`<table><tr><th>商品</th><th>価格</th><th>数量</th><th>小計</th><th></th></tr>${rows}</table>
+    <p style="text-align:right">商品小計：${yen(subtotal)}<br><span class="mut">送料は配送方法と都道府県で変わります。下の注文フォームで選ぶと、送料と総合計が表示されます。</span></p>`;
+  area.querySelectorAll('[data-qty]').forEach(inp=>inp.onchange=()=>{
+    const p=pub.products.find(x=>x.id===inp.dataset.qty);
+    let v=Math.max(1,parseInt(inp.value)||1);
+    if(p&&v>p.stock){v=p.stock;msg(`「${p.name}」は在庫 ${p.stock} 点までです`);}
+    cart[inp.dataset.qty]=v; saveCart(); updateCartCount(); renderCart();
+  });
+  area.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{delete cart[b.dataset.del];saveCart();updateCartCount();renderCart();});
+  renderMethodOptions();
+  updateOrderSummary();
+  prefillCustomer();
+}
+$('#cPrefecture').addEventListener('change',updateOrderSummary);
+let myMember=null;
+async function prefillCustomer(){
+  if(!memberToken)return;
+  try{
+    if(!myMember){const r=await api('/api/member/me',{headers:mHead()});myMember=r.member;}
+    if(myMember){
+      if(!$('#cName').value)$('#cName').value=myMember.name||'';
+      if(!$('#cPhone').value)$('#cPhone').value=myMember.phone||'';
+      if(!$('#cEmail').value)$('#cEmail').value=myMember.email||'';
+      if(!$('#cPostal').value)$('#cPostal').value=myMember.postal||'';
+      if(!$('#cPrefecture').value&&myMember.prefecture)$('#cPrefecture').value=myMember.prefecture;
+      if(!$('#cAddress').value)$('#cAddress').value=myMember.address||'';
+    }
+  }catch(e){/* ログイン切れ等は無視（ゲストとして注文できる） */}
+}
+$('#submitOrder').onclick=async()=>{
+  const items=cartEntries().map(e=>({productId:e.product.id,qty:e.qty}));
+  if(!items.length){msg('カートが空です');return;}
+  const customer={name:$('#cName').value.trim(),email:$('#cEmail').value.trim(),phone:$('#cPhone').value.trim(),postal:$('#cPostal').value.trim(),prefecture:$('#cPrefecture').value,address:$('#cAddress').value.trim(),note:$('#cNote').value.trim()};
+  if(!customer.name||!customer.phone||!customer.address){msg('お名前・電話番号・住所は必須です');return;}
+  if(!customer.prefecture){msg('都道府県を選択してください');return;}
+  const method=selectedMethod();
+  if(!method){msg('配送方法を選択してください');return;}
+  const btn=$('#submitOrder'); btn.disabled=true;
+  try{
+    const r=await api('/api/orders',{method:'POST',headers:memberToken?mHead():{},body:JSON.stringify({items,customer,deliveryMethodId:method.id})});
+    cart={}; saveCart(); updateCartCount();
+    const o=r.order;
+    let html=`<div class="ok">ご注文を受け付けました。注文番号：<b>${o.number}</b><br>配送方法：${esc(o.deliveryMethodName)}<br>総合計：${yen(o.total)}（送料 ${yen(o.shippingFee)} 込み）<br>注文状況は「注文状況の確認」から、注文番号と電話番号で確認できます。</div>`;
+    if(r.stripeEnabled){
+      html+=`<p>お支払いはまだ完了していません。下のボタンからカード決済にお進みください。</p><button class="btn primary" id="payNowBtn">カードで支払う（${yen(o.total)}）</button> <span id="payNowMsg"></span>`;
+    }else{
+      html+=`<p>お支払い方法は、店舗からの案内をお待ちください。</p>`;
+    }
+    $('#orderResult').innerHTML=html;
+    $('#cartArea').innerHTML='';
+    $('#cartFormWrap').classList.add('hidden');
+    if(r.stripeEnabled){
+      $('#payNowBtn').onclick=()=>startCheckout(o.number,o.customer.phone);
+    }
+    window.scrollTo(0,document.body.scrollHeight);
+  }catch(e){msg(e.message);}
+  btn.disabled=false;
+};
+/* Stripe Checkout へ進む（サーバーでセッションを作成し、Stripeの決済ページへ遷移する） */
+async function startCheckout(number,phone){
+  try{
+    const r=await api('/api/orders/checkout',{method:'POST',headers:memberToken?mHead():{},body:JSON.stringify({number,phone})});
+    location.href=r.url;
+  }catch(e){
+    const el=$('#payNowMsg')||$('#lkResult')||$('#msg');
+    if(el.id==='msg')msg(e.message); else el.innerHTML=`<div class="err">${esc(e.message)}</div>`;
+  }
+}
+
+/* ---- 注文詳細の表示（お客様向け） ---- */
+function orderHtml(o,allowPay){
+  const items=(o.items||[]).map(it=>`<tr><td>${it.image?`<img class="thumb-s" src="${it.image}" alt="">`:''} ${esc(it.name)}</td><td>${yen(it.unitPrice)}</td><td>${it.qty}</td><td>${yen(it.unitPrice*it.qty)}</td></tr>`).join('');
+  const payLine=o.status==='キャンセル'?'キャンセルされました'
+    :o.paid?`お支払い済み${o.paidAt?`（${fmtDate(o.paidAt)}）`:''}`
+    :(pub.stripeEnabled&&o.payMethod==='stripe')?'お支払いが完了していません'
+    :'お支払い方法は店舗からの案内をお待ちください';
+  return `<div class="card" style="margin-bottom:10px">
+    <b>注文番号 ${esc(o.number)}</b> <span class="mut">${fmtDate(o.createdAt)}</span><br>
+    ステータス：<b>${esc(o.status)}</b>／ ${payLine}<br>
+    配送方法：${esc(o.deliveryMethodName||'―')}／ 配送先：${esc(o.customer.prefecture||'')} ${esc(o.customer.address||'')}
+    ${o.shipMemo?`<br>発送メモ：${esc(o.shipMemo)}`:''}
+    <table><tr><th>商品</th><th>価格</th><th>数量</th><th>小計</th></tr>${items}</table>
+    <p style="text-align:right">商品小計：${yen(o.subtotal)}<br>送料：${yen(o.shippingFee)}<br><b>総合計：${yen(o.total)}</b></p>
+    ${allowPay&&!o.paid&&pub.stripeEnabled&&o.payMethod==='stripe'&&o.status!=='キャンセル'?`<button class="btn primary" onclick="startCheckout('${o.number}','${esc(o.customer.phone)}')">カードで支払う（${yen(o.total)}）</button>`:''}
+  </div>`;
+}
+/* ---- 注文状況の確認 ---- */
+$('#lkBtn').onclick=async()=>{
+  const number=$('#lkNumber').value.trim(), phone=$('#lkPhone').value.trim();
+  if(!number||!phone){$('#lkResult').innerHTML='<div class="err">注文番号と電話番号を入力してください</div>';return;}
+  try{
+    const r=await api('/api/orders/lookup',{method:'POST',headers:memberToken?mHead():{},body:JSON.stringify({number,phone})});
+    $('#lkResult').innerHTML=orderHtml(r.order,true);
+  }catch(e){$('#lkResult').innerHTML=`<div class="err">${esc(e.message)}</div>`;}
+};
+
+/* ---- 会員登録・ログイン ---- */
+$('#regBtn').onclick=async()=>{
+  const body={name:$('#rName').value.trim(),email:$('#rEmail').value.trim(),phone:$('#rPhone').value.trim(),postal:$('#rPostal').value.trim(),prefecture:$('#rPrefecture').value,address:$('#rAddress').value.trim(),password:$('#rPass').value,agreed:$('#rAgree').checked};
+  if(!body.agreed){msg('利用規約とプライバシーポリシーへの同意が必要です');return;}
+  try{
+    const r=await api('/api/member/register',{method:'POST',body:JSON.stringify(body)});
+    memberToken=r.token; localStorage.setItem('memberToken',memberToken); myMember=r.member;
+    msg('会員登録が完了しました',1); show('mypage');
+  }catch(e){msg(e.message);}
+};
+$('#loginBtn').onclick=async()=>{
+  try{
+    const r=await api('/api/member/login',{method:'POST',body:JSON.stringify({email:$('#lEmail').value.trim(),password:$('#lPass').value})});
+    memberToken=r.token; localStorage.setItem('memberToken',memberToken); myMember=r.member;
+    msg('ログインしました',1); show('mypage');
+  }catch(e){msg(e.message);}
+};
+$('#logoutBtn').onclick=()=>{
+  memberToken=''; myMember=null; localStorage.removeItem('memberToken');
+  msg('ログアウトしました',1); show('list');
+};
+
+/* ---- マイページ ---- */
+async function loadMypage(){
+  if(!memberToken){show('auth');return;}
+  try{
+    const r=await api('/api/member/me',{headers:mHead()});
+    myMember=r.member;
+    $('#myInfo').innerHTML=`<div class="card">${esc(r.member.name)} 様（${esc(r.member.email)}）</div>`;
+    $('#myProfile').innerHTML=`
+      <label>氏名</label><input id="pName" value="${esc(r.member.name)}">
+      <label>電話番号</label><input id="pPhone" value="${esc(r.member.phone)}">
+      <label>郵便番号</label><input id="pPostal" value="${esc(r.member.postal||'')}">
+      <label>都道府県</label><select id="pPrefecture"><option value="">選択してください</option>${pub.prefectures.map(p=>`<option ${p===r.member.prefecture?'selected':''}>${p}</option>`).join('')}</select>
+      <label>住所</label><input id="pAddress" value="${esc(r.member.address||'')}">
+      <button class="btn primary" id="pSave">登録情報を保存</button>`;
+    $('#pSave').onclick=async()=>{
+      try{
+        const rr=await api('/api/member/profile',{method:'PUT',headers:mHead(),body:JSON.stringify({name:$('#pName').value.trim(),phone:$('#pPhone').value.trim(),postal:$('#pPostal').value.trim(),prefecture:$('#pPrefecture').value,address:$('#pAddress').value.trim()})});
+        myMember=rr.member; msg('登録情報を保存しました',1);
+      }catch(e){msg(e.message);}
+    };
+    $('#myOrders').innerHTML=r.orders.length?r.orders.map(o=>orderHtml(o,true)).join(''):'<p class="mut">注文履歴はまだありません。</p>';
+  }catch(e){
+    memberToken=''; localStorage.removeItem('memberToken'); show('auth');
+  }
+}
+
+/* ---- 店舗管理 ---- */
+let adminData=null;
+async function initAdmin(){
+  $('#adminBody').classList.add('hidden');
+  $('#adminMenuBtn').classList.add('hidden');
+  if(adminToken){
+    try{ await loadAdmin(); return; }catch(e){ adminToken=''; sessionStorage.removeItem('adminToken'); }
+  }
+  try{
+    const st=await api('/api/admin/state');
+    $('#adminAuth').innerHTML=`<div class="card">
+      <h3>${st.passwordSet?'管理ログイン':'管理パスワードの初回設定'}</h3>
+      ${st.passwordSet?'':'<p class="mut">店舗管理用のパスワードを設定してください。パスワードは誰にも送らないでください。</p>'}
+      <label>パスワード（4文字以上）</label><input id="adminPw" type="password">
+      <button class="btn primary" id="adminAuthBtn">${st.passwordSet?'ログイン':'設定してログイン'}</button>
+    </div>`;
+    $('#adminAuthBtn').onclick=async()=>{
+      try{
+        const r=await api(st.passwordSet?'/api/admin/login':'/api/admin/setup',{method:'POST',body:JSON.stringify({password:$('#adminPw').value})});
+        adminToken=r.token; sessionStorage.setItem('adminToken',adminToken);
+        $('#adminAuth').innerHTML='';
+        await loadAdmin();
+      }catch(e){msg(e.message);}
+    };
+  }catch(e){msg(e.message);}
+}
+async function loadAdmin(){
+  adminData=await api('/api/admin/overview',{headers:aHead()});
+  $('#adminAuth').innerHTML='';
+  $('#adminBody').classList.remove('hidden');
+  $('#adminMenuBtn').classList.remove('hidden');
+  renderAdminProducts();
+  renderAdminOrders();
+  renderAdminHistory();
+  renderAdminMembers();
+  renderAdminSettings();
+  loadStripeStatus();
+  showAdminSec('aSecProducts');
+}
+function showAdminSec(id){
+  document.querySelectorAll('#adminBody>div').forEach(s=>s.classList.add('hidden'));
+  $('#'+id).classList.remove('hidden');
+  document.querySelectorAll('#adminNav button[data-t]').forEach(b=>b.classList.toggle('on',b.dataset.t===id));
+}
+document.querySelectorAll('#adminNav button[data-t]').forEach(b=>b.onclick=()=>{showAdminSec(b.dataset.t);closeAdminDrawer();window.scrollTo(0,0);});
+$('#adminBack').onclick=()=>{closeAdminDrawer();show('list');};
+function doAdminLogout(){adminToken='';sessionStorage.removeItem('adminToken');location.hash='';closeAdminDrawer();$('#adminMenuBtn').classList.add('hidden');show('list');}
+$('#adminLogout2').onclick=doAdminLogout;
+
+/* 商品管理 */
+function renderAdminProducts(){
+  const box=$('#aProducts');
+  if(!adminData.products.length){box.innerHTML='<p class="mut">商品はまだ登録されていません。</p>';return;}
+  box.innerHTML=adminData.products.map(p=>`<div class="card" style="margin-bottom:8px">
+    <div class="row" style="justify-content:space-between">
+      <div>${p.image?`<img class="thumb-s" src="${p.image}" alt="">`:''} <b>${esc(p.name)}</b> <span class="mut">${esc(p.category||'')}</span>
+      <br>${p.salePrice!=null?`<span class="oldprice">${yen(p.price)}</span><span class="saleprice">${yen(p.salePrice)}</span>`:yen(p.price)}
+      ／ 在庫 ${p.stock} 点${p.soldOut?'（売り切れ）':''} ／ ${p.active?'公開中':'停止'}${p.newBadge?' ／ 新着':''}${p.noSmallDelivery?' ／ 小型配送不可':''}</div>
+      <div class="row">
+        <button class="btn" onclick="editProduct('${p.id}')">編集</button>
+        <button class="btn" onclick="delProduct('${p.id}')">削除</button>
+      </div>
+    </div>
+    <div class="row" style="margin-top:6px">
+      <input type="file" id="pi-${p.id}" accept="image/jpeg,image/png" style="width:auto;flex:1">
+      <button class="btn" onclick="setProductImage('${p.id}')">画像を設定（切り取り）</button>
+      <button class="btn" onclick="delProductImage('${p.id}')">画像を削除</button>
+    </div>
+  </div>`).join('');
+}
+window.editProduct=id=>{
+  const p=adminData.products.find(x=>x.id===id); if(!p)return;
+  $('#aProductEdit').classList.remove('hidden');
+  $('#eName').value=p.name; $('#eCat').value=p.category||''; $('#ePrice').value=p.price;
+  $('#eSalePrice').value=p.salePrice==null?'':p.salePrice; $('#eStock').value=p.stock;
+  $('#eCondition').value=p.condition||''; $('#eDesc').value=p.description||'';
+  $('#eNewBadge').checked=!!p.newBadge; $('#eNoSmall').checked=!!p.noSmallDelivery;
+  $('#eActive').value=p.active?'1':'0'; $('#eImageUrl').value='';
+  $('#eSave').onclick=async()=>{
+    try{
+      const body={name:$('#eName').value.trim(),category:$('#eCat').value.trim(),price:Number($('#ePrice').value||0),salePrice:$('#eSalePrice').value===''?'':Number($('#eSalePrice').value),stock:Number($('#eStock').value||0),condition:$('#eCondition').value,description:$('#eDesc').value,newBadge:$('#eNewBadge').checked,noSmallDelivery:$('#eNoSmall').checked,active:$('#eActive').value==='1'};
+      const url=$('#eImageUrl').value.trim(); if(url)body.imageUrl=url;
+      await api('/api/admin/products/'+id,{method:'PUT',headers:aHead(),body:JSON.stringify(body)});
+      $('#aProductEdit').classList.add('hidden');
+      msg('商品を更新しました',1); loadAdmin(); loadPublic();
+    }catch(e){msg(e.message);}
+  };
+  $('#eCancel').onclick=()=>$('#aProductEdit').classList.add('hidden');
+  window.scrollTo(0,document.body.scrollHeight);
+};
+window.delProduct=async id=>{
+  const p=adminData.products.find(x=>x.id===id);
+  if(!confirm(`「${p?p.name:''}」を削除しますか？\n商品（画像も含む）が削除されます。元に戻せません。`))return;
+  try{await api('/api/admin/products/'+id,{method:'DELETE',headers:aHead()});msg('商品を削除しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}
+};
+async function uploadProductImageData(productId,data){await api(`/api/admin/products/${productId}/image`,{method:'POST',headers:aHead(),body:JSON.stringify({data})});}
+window.setProductImage=async pid=>{
+  const inp=$('#pi-'+pid); if(!inp||!inp.files.length){msg('画像ファイルを選んでください');return;}
+  const data=await openCropEditor(inp.files[0]);
+  if(!data){msg('画像の設定をキャンセルしました');return;}
+  try{await uploadProductImageData(pid,data);msg('画像を設定しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}
+};
+window.delProductImage=async pid=>{
+  try{await api(`/api/admin/products/${pid}/image`,{method:'DELETE',headers:aHead()});msg('画像を削除しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}
+};
+$('#aAddProduct').onclick=async()=>{
+  const name=$('#aName').value.trim();
+  if(!name){msg('商品名を入力してください');return;}
+  const body={name,category:$('#aCat').value.trim(),price:Number($('#aPrice').value||0),salePrice:$('#aSalePrice').value===''?'':Number($('#aSalePrice').value),stock:Number($('#aStock').value||0),condition:$('#aCondition').value,description:$('#aDesc').value,newBadge:$('#aNewBadge').checked,noSmallDelivery:$('#aNoSmall').checked};
+  const url=$('#aImageUrl').value.trim(); if(url)body.imageUrl=url;
+  try{
+    const r=await api('/api/admin/products',{method:'POST',headers:aHead(),body:JSON.stringify(body)});
+    const file=$('#aImage').files[0];
+    if(file&&!url){
+      const data=await openCropEditor(file);
+      if(data)await uploadProductImageData(r.product.id,data);
+    }
+    $('#aName').value='';$('#aCat').value='';$('#aPrice').value='';$('#aSalePrice').value='';$('#aStock').value=1;$('#aCondition').value='';$('#aDesc').value='';$('#aNewBadge').checked=false;$('#aNoSmall').checked=false;$('#aImage').value='';$('#aImageUrl').value='';
+    msg('商品を登録しました',1); loadAdmin(); loadPublic();
+  }catch(e){msg(e.message);}
+};
+
+/* 注文管理 */
+function adminOrderCardHtml(o,interactive){
+  const items=(o.items||[]).map(it=>`<tr><td>${it.image?`<img class="thumb-s" src="${it.image}" alt="">`:''} ${esc(it.name)}</td><td>${yen(it.unitPrice)}</td><td>${it.qty}</td><td>${yen(it.unitPrice*it.qty)}</td></tr>`).join('');
+  const payLine=o.paid?`お支払い済み${o.paidAt?`（${fmtDate(o.paidAt)}）`:''}`:(o.payMethod==='stripe'?'未払い（オンライン決済）':'未払い（注文のみ・店舗案内）');
+  return `<div class="card" style="margin-bottom:10px">
+    <b>${esc(o.number)}</b> <span class="mut">${fmtDate(o.createdAt)}</span> ／ <b>${esc(o.status)}</b> ／ ${payLine}<br>
+    お客様：${esc(o.customer.name)}（${esc(o.customer.phone)}${o.customer.email?`／${esc(o.customer.email)}`:''}）<br>
+    配送先：〒${esc(o.customer.postal||'')} ${esc(o.customer.prefecture||'')} ${esc(o.customer.address||'')}<br>
+    配送方法：${esc(o.deliveryMethodName||'―')}
+    ${o.customer.note?`<br>備考：${esc(o.customer.note)}`:''}
+    <table><tr><th>商品</th><th>価格</th><th>数量</th><th>小計</th></tr>${items}</table>
+    <p style="text-align:right">商品小計：${yen(o.subtotal)}<br>送料：${yen(o.shippingFee)}<br><b>総合計：${yen(o.total)}</b></p>
+    ${interactive?`<div class="row">
+      <select id="ost-${o.id}" style="width:auto">${adminData.statuses.map(s=>`<option ${s===o.status?'selected':''}>${s}</option>`).join('')}</select>
+      <input id="omemo-${o.id}" placeholder="発送メモ（追跡番号など任意）" value="${esc(o.shipMemo||'')}" style="flex:1;min-width:180px">
+      <button class="btn primary" onclick="saveOrderStatus('${o.id}')">ステータスを保存</button>
+    </div>`:`<p class="mut">発送メモ：${esc(o.shipMemo||'―')}</p>`}
+  </div>`;
+}
+window.saveOrderStatus=async id=>{
+  try{
+    await api('/api/admin/orders/'+id+'/status',{method:'POST',headers:aHead(),body:JSON.stringify({status:$('#ost-'+id).value,shipMemo:$('#omemo-'+id).value})});
+    msg('注文ステータスを更新しました',1); loadAdmin(); loadPublic();
+  }catch(e){msg(e.message);}
+};
+function renderAdminOrders(){
+  const fsel=$('#aOrderFilter');
+  const cur=fsel.value;
+  fsel.innerHTML='<option value="">すべて</option>'+adminData.statuses.filter(s=>s!=='完了').map(s=>`<option>${s}</option>`).join('');
+  fsel.value=[...fsel.options].some(o=>o.value===cur)?cur:'';
+  const list=adminData.orders.filter(o=>o.status!=='完了'&&(!fsel.value||o.status===fsel.value));
+  $('#aOrders').innerHTML=list.length?list.map(o=>adminOrderCardHtml(o,true)).join(''):'<p class="mut">注文はありません。</p>';
+}
+$('#aOrderFilter').onchange=renderAdminOrders;
+function renderAdminHistory(){
+  const list=adminData.orders.filter(o=>o.status==='完了');
+  $('#aHistory').innerHTML=list.length?list.map(o=>adminOrderCardHtml(o,false)).join(''):'<p class="mut">完了した注文はまだありません。</p>';
+}
+function renderAdminMembers(){
+  const box=$('#aMembers');
+  if(!adminData.members.length){box.innerHTML='<p class="mut">会員はまだいません。</p>';return;}
+  box.innerHTML='<table><tr><th>氏名</th><th>メール</th><th>電話</th><th>住所</th><th>注文件数</th><th>登録日</th></tr>'+
+    adminData.members.map(m=>`<tr><td>${esc(m.name)}</td><td>${esc(m.email)}</td><td>${esc(m.phone)}</td><td>〒${esc(m.postal||'')} ${esc(m.prefecture||'')} ${esc(m.address||'')}</td><td>${m.orderCount}</td><td>${fmtDate(m.createdAt)}</td></tr>`).join('')+'</table>';
+}
+
+/* 店舗情報・送料設定＋配送方法＋Stripe設定 */
+function renderAdminSettings(){
+  const s=adminData.settings;
+  $('#sName').value=s.shopName; $('#sAddress').value=s.address; $('#sHours').value=s.hours;
+  $('#sLegal').value=s.legal; $('#sShipFrom').value=s.shipFrom;
+  $('#sOrigin').innerHTML=adminData.prefectures.map(p=>`<option ${p===s.originPrefecture?'selected':''}>${p}</option>`).join('');
+  $('#sFreeTh').value=s.freeShippingThreshold;
+  renderDmList();
+}
+$('#sSave').onclick=async()=>{
+  try{
+    await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddress').value,hours:$('#sHours').value,legal:$('#sLegal').value,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0)})});
+    msg('設定を保存しました',1); loadAdmin(); loadPublic();
+  }catch(e){msg(e.message);}
+};
+/* 配送方法の編集リスト：地域別はエリア別送料表（11エリア）を持つ */
+function dmTableInputsHtml(d){
+  return `<div class="row">${adminData.areas.map(a=>`<div style="flex:1;min-width:100px"><label>${a}への送料（円）</label><input type="number" min="0" data-dm-table="${d.id}" data-area="${a}" value="${d.table?Number(d.table[a]||0):0}"></div>`).join('')}</div>`;
+}
+function renderDmList(){
+  const box=$('#dmList');
+  const typeLabel={regional:'地域別',flat:'全国一律',free:'無料'};
+  box.innerHTML=adminData.deliveryMethods.map(d=>`<div class="card" style="margin-bottom:8px">
+    <div class="row" style="justify-content:space-between"><b>${esc(d.name)}</b><span class="mut">${typeLabel[d.type]||d.type}${d.small?'／小型配送':''}／${d.active?'有効':'無効'}</span></div>
+    <label>名前</label><input id="dmn-${d.id}" value="${esc(d.name)}">
+    <div class="row">
+      <div style="flex:1"><label>種類</label><select id="dmt-${d.id}"><option value="regional" ${d.type==='regional'?'selected':''}>地域別</option><option value="flat" ${d.type==='flat'?'selected':''}>全国一律</option><option value="free" ${d.type==='free'?'selected':''}>無料</option></select></div>
+      <div style="flex:1"><label>全国一律の金額（円）</label><input id="dmf-${d.id}" type="number" min="0" value="${d.flatFee||0}"></div>
+    </div>
+    <div id="dmtable-${d.id}" class="${d.type==='regional'?'':'hidden'}">
+      ${dmTableInputsHtml(d)}
+      <button class="btn" onclick="fillDmDefaults('${d.id}')">発送元（${esc(adminData.settings.originPrefecture)}）に合わせて送料の初期値を入れる</button>
+      <span class="mut">※押した時だけ上の表に目安の初期値が入ります。保存するまで反映されません。</span>
+    </div>
+    <div class="row">
+      <label style="margin:0"><input type="checkbox" id="dma-${d.id}" style="width:auto" ${d.active?'checked':''}> 有効</label>
+      <label style="margin:0"><input type="checkbox" id="dms-${d.id}" style="width:auto" ${d.small?'checked':''}> 小型配送として扱う</label>
+      <button class="btn primary" onclick="saveDm('${d.id}')">保存</button>
+      <button class="btn" onclick="delDm('${d.id}')">削除</button>
+    </div>
+  </div>`).join('')||'<p class="mut">配送方法がありません。</p>';
+  adminData.deliveryMethods.forEach(d=>{
+    $('#dmt-'+d.id).onchange=()=>$('#dmtable-'+d.id).classList.toggle('hidden',$('#dmt-'+d.id).value!=='regional');
+  });
+}
+window.fillDmDefaults=async id=>{
+  try{
+    const r=await api('/api/admin/shipping-defaults',{headers:aHead()});
+    document.querySelectorAll(`[data-dm-table="${id}"]`).forEach(inp=>{inp.value=r.table[inp.dataset.area]??inp.value;});
+    msg(`発送元（${r.originArea}）に合わせた送料の目安を入力しました。内容を確認して「保存」を押してください`,1);
+  }catch(e){msg(e.message);}
+};
+window.saveDm=async id=>{
+  try{
+    const body={name:$('#dmn-'+id).value.trim(),type:$('#dmt-'+id).value,flatFee:Number($('#dmf-'+id).value||0),active:$('#dma-'+id).checked,small:$('#dms-'+id).checked};
+    if(body.type==='regional'){
+      const table={};
+      document.querySelectorAll(`[data-dm-table="${id}"]`).forEach(inp=>{table[inp.dataset.area]=Number(inp.value||0);});
+      body.table=table;
+    }
+    await api('/api/admin/delivery-methods/'+id,{method:'PUT',headers:aHead(),body:JSON.stringify(body)});
+    msg('配送方法を保存しました',1); loadAdmin(); loadPublic();
+  }catch(e){msg(e.message);}
+};
+window.delDm=async id=>{
+  const d=adminData.deliveryMethods.find(x=>x.id===id);
+  if(!confirm(`配送方法「${d?d.name:''}」を削除しますか？`))return;
+  try{await api('/api/admin/delivery-methods/'+id,{method:'DELETE',headers:aHead()});msg('配送方法を削除しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}
+};
+$('#dmAdd').onclick=async()=>{
+  const name=$('#dmNewName').value.trim();
+  if(!name){msg('配送方法の名前を入力してください');return;}
+  try{
+    await api('/api/admin/delivery-methods',{method:'POST',headers:aHead(),body:JSON.stringify({name,type:$('#dmNewType').value,flatFee:Number($('#dmNewFee').value||0),small:$('#dmNewSmall').checked,active:true})});
+    $('#dmNewName').value=''; $('#dmNewFee').value=0; $('#dmNewSmall').checked=false;
+    msg('配送方法を追加しました',1); loadAdmin(); loadPublic();
+  }catch(e){msg(e.message);}
+};
+/* Stripe設定：キーは再表示しない。状態（設定有無・出所・末尾4文字・有効無効）だけを表示する */
+async function loadStripeStatus(){
+  try{
+    const r=await api('/api/admin/stripe',{headers:aHead()});
+    const st=r.stripe;
+    $('#stripeStatus').innerHTML=
+      `現在の状態：${st.active?'<b>オンライン決済が使えます</b>':'<b>注文のみモード</b>（決済は使えません）'}<br>`+
+      (st.configured?`キー：設定済み（${st.source==='admin'?'管理画面で保存':'環境変数'}／末尾4文字：${esc(st.last4||'')}）`:'キー：未設定')+
+      `<br>Stripe決済：${st.enabled?'有効':'無効'}`;
+    $('#stripeEnabledFlag').checked=st.enabled;
+  }catch(e){ $('#stripeStatus').textContent='Stripe設定の読み込みに失敗しました'; }
+}
+$('#stripeSave').onclick=async()=>{
+  try{
+    const body={enabled:$('#stripeEnabledFlag').checked};
+    const key=$('#stripeKey').value.trim();
+    if(key)body.secretKey=key;
+    await api('/api/admin/stripe',{method:'PUT',headers:aHead(),body:JSON.stringify(body)});
+    $('#stripeKey').value='';
+    msg('Stripe設定を保存しました',1); loadStripeStatus(); loadPublic();
+  }catch(e){msg(e.message);}
+};
+$('#stripeTest').onclick=async()=>{
+  const box=$('#stripeTestResult'); box.innerHTML='<p class="mut">接続を確認しています…</p>';
+  try{
+    const body={};
+    const key=$('#stripeKey').value.trim();
+    if(key)body.secretKey=key;
+    const r=await api('/api/admin/stripe/test',{method:'POST',headers:aHead(),body:JSON.stringify(body)});
+    box.innerHTML=`<div class="ok">接続できました。アカウント：${esc(r.displayName||r.accountId||'')}（${r.livemode?'本番モード':'テストモード'}）</div>`;
+  }catch(e){ box.innerHTML=`<div class="err">${esc(e.message)}</div>`; }
+};
+$('#stripeClear').onclick=async()=>{
+  if(!confirm('保存されているStripeキーを削除しますか？\n環境変数のキーが無い場合、オンライン決済は使えなくなります（注文のみモードになります）。'))return;
+  try{
+    await api('/api/admin/stripe',{method:'PUT',headers:aHead(),body:JSON.stringify({clearKey:true})});
+    msg('Stripeキーを削除しました',1); loadStripeStatus(); loadPublic();
+  }catch(e){msg(e.message);}
+};
+/* セキュリティ：パスワード変更・譲渡用リセット */
+$('#pwChange').onclick=async()=>{
+  try{
+    await api('/api/admin/change-password',{method:'POST',headers:aHead(),body:JSON.stringify({currentPassword:$('#pwCur').value,newPassword:$('#pwNew').value})});
+    $('#pwCur').value=''; $('#pwNew').value='';
+    msg('管理パスワードを変更しました',1);
+  }catch(e){msg(e.message);}
+};
+$('#trBtn').onclick=async()=>{
+  const wipe=$('#trWipe').checked;
+  if(!confirm(wipe
+    ? '譲渡用リセットを実行します。\n管理パスワード・店舗情報・Stripeキーを初期化し、商品・注文・会員・画像のデータをすべて消去します。元に戻せません。実行しますか？'
+    : '譲渡用リセットを実行します。\n管理パスワード・店舗情報・Stripeキーを初期化します（データは保持されます）。実行しますか？'))return;
+  try{
+    await api('/api/admin/transfer-reset',{method:'POST',headers:aHead(),body:JSON.stringify({currentPassword:$('#trPw').value,wipeData:wipe})});
+    alert('リセットが完了しました。次に開いた方が新しい管理パスワードを設定できます。');
+    doAdminLogout();
+  }catch(e){msg(e.message);}
+};
+
+/* 商品画像の切り取り調整：枠はお客様側リスト表示と同じ16:9。
+   切り取り結果は Canvas で 960×540 の JPEG を生成してアップロードする。
+   「全体を表示」モードでは写真全体を余白付きで 16:9 に収める。 */
+const CROP_RATIO=16/9, CROP_OUT_W=960, CROP_OUT_H=540;
+let cropState=null;
+function cropBaseScale(){const st=cropState,iw=st.img.naturalWidth,ih=st.img.naturalHeight;
+  return st.mode==='crop'?Math.max(st.fw/iw,st.fh/ih):Math.min(st.fw/iw,st.fh/ih);}
+function cropClamp(){const st=cropState,w=st.img.naturalWidth*st.ds,h=st.img.naturalHeight*st.ds;
+  if(st.mode==='crop'){st.x=Math.min(0,Math.max(st.fw-w,st.x));st.y=Math.min(0,Math.max(st.fh-h,st.y));}
+  else{st.x=(st.fw-w)/2;st.y=(st.fh-h)/2;}}
+function cropResetView(){const st=cropState;st.ds=cropBaseScale()*st.zoom;
+  st.x=(st.fw-st.img.naturalWidth*st.ds)/2;st.y=(st.fh-st.img.naturalHeight*st.ds)/2;cropClamp();cropRender();}
+function cropRender(){const st=cropState;if(!st)return;const im=$('#cropImg');
+  im.style.width=(st.img.naturalWidth*st.ds)+'px';im.style.height=(st.img.naturalHeight*st.ds)+'px';
+  im.style.left=st.x+'px';im.style.top=st.y+'px';
+  $('#cropFrame').style.background=st.mode==='fit'?st.bg:'#eee';}
+function cropClose(result){const st=cropState;if(!st||st.done)return;st.done=true;
+  $('#cropWrap').classList.add('hidden');URL.revokeObjectURL(st.url);
+  const r=st.resolve;cropState=null;r(result);}
+function openCropEditor(file){
+  return new Promise(resolve=>{
+    const url=URL.createObjectURL(file);
+    const img=new Image();
+    img.onload=()=>{
+      $('#cropWrap').classList.remove('hidden');
+      const frame=$('#cropFrame');
+      const fw=frame.clientWidth, fh=Math.round(fw/CROP_RATIO);
+      frame.style.height=fh+'px';
+      $('#cropImg').src=url;
+      document.querySelectorAll('#cropModeSeg button').forEach(b=>b.classList.toggle('on',b.dataset.cm==='crop'));
+      document.querySelectorAll('#cropBgBtns button').forEach(b=>b.classList.toggle('on',b.dataset.bg==='#ffffff'));
+      $('#cropZoom').value=100;
+      $('#cropZoomRow').classList.remove('hidden');$('#cropBgRow').classList.add('hidden');
+      $('#cropHint').textContent='画像をドラッグして位置を調整し、スライダーで拡大・縮小できます。枠（16:9）が商品リストでの表示範囲です。';
+      cropState={img,url,fw,fh,mode:'crop',bg:'#ffffff',zoom:1,ds:1,x:0,y:0,resolve,done:false};
+      cropResetView();
+    };
+    img.onerror=()=>{URL.revokeObjectURL(url);resolve(null);};
+    img.src=url;
+  });
+}
+document.querySelectorAll('#cropModeSeg button').forEach(b=>b.onclick=()=>{
+  if(!cropState)return;
+  cropState.mode=b.dataset.cm;cropState.zoom=1;$('#cropZoom').value=100;
+  document.querySelectorAll('#cropModeSeg button').forEach(x=>x.classList.toggle('on',x===b));
+  const fit=cropState.mode==='fit';
+  $('#cropZoomRow').classList.toggle('hidden',fit);
+  $('#cropBgRow').classList.toggle('hidden',!fit);
+  $('#cropHint').textContent=fit
+    ? '写真全体を枠（16:9）に収めて表示します。余白の色を選べます。'
+    : '画像をドラッグして位置を調整し、スライダーで拡大・縮小できます。枠（16:9）が商品リストでの表示範囲です。';
+  cropResetView();
+});
+document.querySelectorAll('#cropBgBtns button').forEach(b=>b.onclick=()=>{
+  if(!cropState)return;cropState.bg=b.dataset.bg;
+  document.querySelectorAll('#cropBgBtns button').forEach(x=>x.classList.toggle('on',x===b));
+  cropRender();
+});
+$('#cropZoom').addEventListener('input',()=>{
+  const st=cropState;if(!st||st.mode!=='crop')return;
+  const z=Number($('#cropZoom').value)/100;
+  const cx=(st.fw/2-st.x)/st.ds, cy=(st.fh/2-st.y)/st.ds;
+  st.zoom=z;st.ds=cropBaseScale()*z;
+  st.x=st.fw/2-cx*st.ds;st.y=st.fh/2-cy*st.ds;
+  cropClamp();cropRender();
+});
+(()=>{const frame=$('#cropFrame');let drag=null;
+  frame.addEventListener('pointerdown',e=>{
+    if(!cropState||cropState.mode!=='crop')return;
+    drag={px:e.clientX,py:e.clientY,ox:cropState.x,oy:cropState.y};
+    frame.setPointerCapture(e.pointerId);e.preventDefault();
+  });
+  frame.addEventListener('pointermove',e=>{
+    if(!drag||!cropState)return;
+    cropState.x=drag.ox+(e.clientX-drag.px);cropState.y=drag.oy+(e.clientY-drag.py);
+    cropClamp();cropRender();
+  });
+  const end=()=>{drag=null;};
+  frame.addEventListener('pointerup',end);frame.addEventListener('pointercancel',end);
+})();
+$('#cropCancel').onclick=()=>cropClose(null);
+$('#cropOk').onclick=()=>{
+  const st=cropState;if(!st)return;
+  const cv=document.createElement('canvas');cv.width=CROP_OUT_W;cv.height=CROP_OUT_H;
+  const ctx=cv.getContext('2d');
+  const iw=st.img.naturalWidth, ih=st.img.naturalHeight;
+  if(st.mode==='fit'){
+    ctx.fillStyle=st.bg;ctx.fillRect(0,0,CROP_OUT_W,CROP_OUT_H);
+    const s=Math.min(CROP_OUT_W/iw,CROP_OUT_H/ih), w=iw*s, h=ih*s;
+    ctx.drawImage(st.img,(CROP_OUT_W-w)/2,(CROP_OUT_H-h)/2,w,h);
+  }else{
+    ctx.fillStyle='#ffffff';ctx.fillRect(0,0,CROP_OUT_W,CROP_OUT_H);
+    const sw=st.fw/st.ds, sh=st.fh/st.ds, sx=-st.x/st.ds, sy=-st.y/st.ds;
+    ctx.drawImage(st.img,sx,sy,sw,sh,0,0,CROP_OUT_W,CROP_OUT_H);
+  }
+  cropClose(cv.toDataURL('image/jpeg',0.9));
+};
+
+/* ---- 起動 ---- */
+async function handleStripeReturn(){
+  const qs=new URLSearchParams(location.search);
+  if(!qs.has('paid'))return;
+  const number=qs.get('number')||'';
+  history.replaceState(null,'',location.pathname+location.hash);
+  if(qs.get('paid')==='1'&&number){
+    const sid=qs.get('session_id')||'';
+    try{
+      const r=await api('/api/orders/verify-payment',{method:'POST',body:JSON.stringify({number,sessionId:sid})});
+      if(r.paid){
+        show('lookup');
+        $('#lkNumber').value=number;
+        $('#lkResult').innerHTML='<div class="ok">お支払いが完了しました。ありがとうございました。</div>'+orderHtml(r.order,false);
+        loadPublic();
+        return;
+      }
+    }catch(e){/* 検証に失敗した場合は通常表示へ */}
+    msg('お支払い状況を確認できませんでした。「注文状況の確認」からご確認ください');
+  }else{
+    msg('決済がキャンセルされました。注文は未払いのまま残っています。「注文状況の確認」からお支払いを再開できます');
+  }
+}
+loadPublic().then(async ()=>{
+  const hadPaid=new URLSearchParams(location.search).has('paid');
+  await handleStripeReturn();
+  if(location.hash==='#shop-admin')show('admin');
+  else if(!hadPaid)show('list');
+});
+window.addEventListener('hashchange',()=>{ if(location.hash==='#shop-admin') show('admin'); });
+</script>
+</body>
+</html>
