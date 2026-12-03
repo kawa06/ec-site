@@ -137,6 +137,8 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
   </div>
   <nav id="custNav">
     <button data-view="list">商品リスト</button>
+    <button data-view="auctions">オークション</button>
+    <button data-view="notices">お知らせ</button>
     <button data-view="cart">カート <span id="cartCount"></span></button>
     <button data-view="lookup">注文状況の確認</button>
     <button data-view="mypage" id="mypageBtn">マイページ</button>
@@ -155,6 +157,8 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
   </div>
   <nav id="adminNav">
     <button data-t="aSecProducts">商品管理</button>
+    <button data-t="aSecAuctions">オークション</button>
+    <button data-t="aSecNotices">お知らせ</button>
     <button data-t="aSecOrders">注文一覧</button>
     <button data-t="aSecHistory">履歴</button>
     <button data-t="aSecMembers">お客様一覧</button>
@@ -169,6 +173,7 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
 
   <!-- 商品リスト -->
   <section id="view-list">
+    <div id="noticeArea"></div>
     <div class="listHead"><h2>商品リスト</h2><button id="menuBtn" class="burger custBurger" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
     <div class="row">
       <div style="flex:2;min-width:180px"><input id="q" placeholder="商品名で検索"></div>
@@ -186,6 +191,50 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
     <div class="listHead"><h2>商品詳細</h2><button class="burger custBurger" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
     <p><button class="btn" id="detailBack">← 商品リストに戻る</button></p>
     <div id="detailArea"></div>
+  </section>
+
+  <!-- オークション一覧 -->
+  <section id="view-auctions" class="hidden">
+    <div class="listHead"><h2>オークション</h2><button class="burger custBurger" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
+    <p style="margin:0 0 6px"><button class="btn backToList">← 商品リストに戻る</button></p>
+    <div id="auctionList"></div>
+  </section>
+
+  <!-- オークション詳細 -->
+  <section id="view-auction" class="hidden">
+    <div class="listHead"><h2>オークション詳細</h2><button class="burger custBurger" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
+    <p><button class="btn" id="auctionBack">← オークション一覧に戻る</button></p>
+    <div id="auctionDetail"></div>
+  </section>
+
+  <!-- お知らせ -->
+  <section id="view-notices" class="hidden">
+    <div class="listHead"><h2>お知らせ</h2><button class="burger custBurger" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
+    <p style="margin:0 0 6px"><button class="btn backToList">← 商品リストに戻る</button></p>
+    <div id="noticeList"></div>
+  </section>
+
+  <!-- オークション落札分の購入手続き -->
+  <section id="view-prize" class="hidden">
+    <div class="listHead"><h2>落札分の購入手続き</h2><button class="burger custBurger" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
+    <p style="margin:0 0 6px"><button class="btn" id="prizeBack">← マイページに戻る</button></p>
+    <div id="prizeInfo"></div>
+    <h3>お届け先・ご注文者情報</h3>
+    <div class="card">
+      <label>お名前 *</label><input id="zName">
+      <label>メールアドレス</label><input id="zEmail">
+      <label>電話番号 *</label><input id="zPhone">
+      <label>郵便番号 *</label><input id="zPostal" placeholder="例：100-0001">
+      <label>都道府県 *</label><select id="zPrefecture"><option value="">選択してください</option></select>
+      <label>住所 *</label><input id="zAddress">
+      <label>配送方法 *</label>
+      <div id="zMethodArea"></div>
+      <label>備考</label><textarea id="zNote" rows="2"></textarea>
+      <div id="prizeSummary"></div>
+      <p class="mut" id="prizePayNote"></p>
+      <button class="btn primary" id="prizeSubmit" style="width:100%">この内容で注文する</button>
+      <div id="prizeResult"></div>
+    </div>
   </section>
 
   <!-- カート・注文 -->
@@ -257,6 +306,8 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
     <div class="card" id="myProfile"></div>
     <h3>注文履歴</h3>
     <div id="myOrders"></div>
+    <h3>オークション</h3>
+    <div id="myAuctions"></div>
     <p><button class="btn" id="logoutBtn">ログアウト</button></p>
     <h3>退会</h3>
     <div class="card">
@@ -422,6 +473,60 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
           </div>
         </div>
       </div>
+      <div id="aSecAuctions">
+        <h3>オークションを出品</h3>
+        <div class="card">
+          <label>タイトル</label><input id="auTitle">
+          <label>説明（任意）</label><textarea id="auDesc" rows="3"></textarea>
+          <div class="row"><div style="flex:1"><label>開始価格（円）</label><input id="auStartPrice" type="number" min="1" value="1000"></div><div style="flex:1"><label>即決価格（円・0=即決なし）</label><input id="auBuyNow" type="number" min="0" value="0"></div><div style="flex:1"><label>入札単位（円）</label><input id="auIncrement" type="number" min="1" value="100"></div></div>
+          <label>開始日時</label><input id="auStartsAt" type="datetime-local">
+          <label>終了日時の指定方法</label>
+          <div class="row">
+            <label style="margin:0"><input type="radio" name="auEndMode" value="datetime" style="width:auto" checked> 日時で指定</label>
+            <label style="margin:0"><input type="radio" name="auEndMode" value="days" style="width:auto"> 日数で指定（開始から）</label>
+          </div>
+          <div id="auEndDatetimeWrap"><label>終了日時</label><input id="auEndsAt" type="datetime-local"></div>
+          <div id="auEndDaysWrap" class="hidden"><label>開催日数（日）</label><input id="auEndDays" type="number" min="1" value="3"></div>
+          <label>画像（JPEG/PNG・任意。選ぶと切り取り調整が開きます）</label><input id="auImage" type="file" accept="image/jpeg,image/png">
+          <label>画像URLから読み込む（任意・入力した場合はファイルより優先されます）</label><input id="auImageUrl" placeholder="https://example.com/item.jpg">
+          <button class="btn primary" id="auAdd">出品する</button>
+        </div>
+        <h3>出品一覧</h3>
+        <div id="aAuctions"></div>
+        <div id="aAuctionEdit" class="hidden">
+          <h3>出品を編集</h3>
+          <div class="card">
+            <label>タイトル</label><input id="eauTitle">
+            <label>説明（任意）</label><textarea id="eauDesc" rows="3"></textarea>
+            <div class="row"><div style="flex:1"><label>開始価格（円）</label><input id="eauStartPrice" type="number" min="1"></div><div style="flex:1"><label>即決価格（円・0=即決なし）</label><input id="eauBuyNow" type="number" min="0"></div><div style="flex:1"><label>入札単位（円）</label><input id="eauIncrement" type="number" min="1"></div></div>
+            <label>開始日時</label><input id="eauStartsAt" type="datetime-local">
+            <label>終了日時</label><input id="eauEndsAt" type="datetime-local">
+            <p class="mut">入札が入った出品は、開始価格・即決価格・入札単位・開始日時は変更できません（終了日時は延長のみ可能）。</p>
+            <label>画像URLから読み込む（任意・入力すると現在の画像と差し替えます）</label><input id="eauImageUrl" placeholder="https://example.com/item.jpg">
+            <div class="row"><button class="btn primary" id="eauSave">変更を保存</button><button class="btn" id="eauCancel">キャンセル</button></div>
+          </div>
+        </div>
+      </div>
+      <div id="aSecNotices">
+        <h3>お知らせを作成</h3>
+        <div class="card">
+          <label>タイトル</label><input id="nTitle">
+          <label>本文</label><textarea id="nBody" rows="5"></textarea>
+          <label><input type="checkbox" id="nPublished" style="width:auto" checked> 公開する</label>
+          <button class="btn primary" id="nAdd">お知らせを作成</button>
+        </div>
+        <h3>お知らせ一覧</h3>
+        <div id="aNotices"></div>
+        <div id="aNoticeEdit" class="hidden">
+          <h3>お知らせを編集</h3>
+          <div class="card">
+            <label>タイトル</label><input id="enTitle">
+            <label>本文</label><textarea id="enBody" rows="5"></textarea>
+            <label><input type="checkbox" id="enPublished" style="width:auto"> 公開する</label>
+            <div class="row"><button class="btn primary" id="enSave">変更を保存</button><button class="btn" id="enCancel">キャンセル</button></div>
+          </div>
+        </div>
+      </div>
       <div id="aSecOrders">
         <h3>注文一覧</h3>
         <div class="row"><label style="margin:0">ステータスで絞り込み</label><select id="aOrderFilter" style="width:auto"><option value="">すべて</option></select></div>
@@ -550,6 +655,8 @@ function show(view){
   if(view==='cart')renderCart();
   if(view==='mypage')loadMypage();
   if(view==='admin')initAdmin();
+  if(view==='auctions')loadAuctions();
+  if(view==='notices')renderNoticesPage();
 }
 document.querySelectorAll('#custNav button[data-view]').forEach(b=>b.onclick=()=>show(b.dataset.view));
 $('#shopTitle').onclick=()=>show('list');
@@ -606,7 +713,9 @@ async function loadPublic(){
   const prefOpts='<option value="">選択してください</option>'+pub.prefectures.map(p=>`<option>${p}</option>`).join('');
   $('#cPrefecture').innerHTML=prefOpts;
   $('#rPrefecture').innerHTML=prefOpts;
+  $('#zPrefecture').innerHTML=prefOpts;
   buildAreaMap();
+  renderNoticeArea();
   $('#payNote').textContent=pub.stripeEnabled
     ? 'お支払いは、ご注文の確定後にそのままクレジットカード決済（Stripe）のページへ進みます。'
     : 'この店舗ではオンライン決済を行っていません。ご注文後、お支払い方法は店舗からの案内をお待ちください。';
@@ -688,6 +797,231 @@ function showDetail(id){
   };
 }
 $('#detailBack').onclick=()=>show('list');
+
+/* ---- お知らせ ---- */
+function fmtDay(s){return s?new Date(s).toLocaleDateString('ja-JP'):'';}
+/* 商品リスト上部のお知らせ欄：公開中のお知らせの最新3件（タイトルをタップでお知らせページへ） */
+function renderNoticeArea(){
+  const area=$('#noticeArea'); if(!area||!pub)return;
+  const list=pub.notices||[];
+  if(!list.length){area.innerHTML='';return;}
+  area.innerHTML=`<div class="card" style="margin-top:14px">
+    <b>お知らせ</b>
+    ${list.slice(0,3).map(n=>`<div style="margin-top:6px"><span class="mut">${fmtDay(n.createdAt)}</span> <a href="#" data-notice="${n.id}">${esc(n.title)}</a></div>`).join('')}
+    ${list.length>3?'<div style="margin-top:6px"><a href="#" data-notice-all="1">すべてのお知らせを見る</a></div>':''}
+  </div>`;
+  area.querySelectorAll('[data-notice],[data-notice-all]').forEach(a=>a.onclick=e=>{e.preventDefault();show('notices');});
+}
+/* お知らせページ：公開中のお知らせを新しい順に、タイトルをタップすると本文が開く */
+function renderNoticesPage(){
+  const box=$('#noticeList'); if(!box||!pub)return;
+  const list=pub.notices||[];
+  if(!list.length){box.innerHTML='<p class="mut">お知らせはまだありません。</p>';return;}
+  box.innerHTML=list.map(n=>`<div class="card" style="margin-bottom:8px">
+    <div style="cursor:pointer" data-ntoggle="${n.id}"><span class="mut">${fmtDay(n.createdAt)}</span> <b>${esc(n.title)}</b></div>
+    <div class="hidden" id="nbody-${n.id}" style="white-space:pre-wrap;margin-top:8px">${esc(n.body||'')}</div>
+  </div>`).join('');
+  box.querySelectorAll('[data-ntoggle]').forEach(d=>d.onclick=()=>{const b=$('#nbody-'+d.dataset.ntoggle);if(b)b.classList.toggle('hidden');});
+}
+
+/* ---- オークション ---- */
+let auctionsCache=[];
+let currentAuctionId=null;
+function durText(ms){
+  if(ms<=0)return '0秒';
+  const s=Math.floor(ms/1000), d=Math.floor(s/86400), h=Math.floor(s%86400/3600), m=Math.floor(s%3600/60), sec=s%60;
+  if(d>0)return `${d}日${h}時間`;
+  if(h>0)return `${h}時間${m}分`;
+  if(m>0)return `${m}分${sec}秒`;
+  return `${sec}秒`;
+}
+function auctionRemainText(a){
+  const now=Date.now();
+  if(a.status==='開催前')return `開始まで あと${durText(new Date(a.startsAt).getTime()-now)}`;
+  if(a.status==='開催中')return `残り ${durText(new Date(a.endsAt).getTime()-now)}`;
+  return '終了しました';
+}
+function auctionStatusBadge(a){
+  if(a.status==='開催中')return '<span class="badge newb">開催中</span>';
+  if(a.status==='開催前')return '<span class="badge">開催前</span>';
+  if(a.status==='落札')return '<span class="badge sale">落札</span>';
+  if(a.status==='手続き完了')return '<span class="badge sale">手続き完了</span>';
+  return '<span class="badge stop">終了</span>';
+}
+async function loadAuctions(){
+  const box=$('#auctionList');
+  try{
+    const r=await api('/api/auctions');
+    auctionsCache=r.auctions;
+    if(!auctionsCache.length){box.innerHTML='<p class="mut">現在、オークションの出品はありません。</p>';return;}
+    box.innerHTML='';
+    auctionsCache.forEach(a=>{
+      const d=document.createElement('div'); d.className='card'; d.style.marginBottom='10px';
+      d.innerHTML=`${a.image?`<img class="thumb" src="${a.image}" alt="">`:''}
+        ${auctionStatusBadge(a)}
+        <div class="cname"><b>${esc(a.title)}</b></div>
+        <div class="price">現在 ${yen(a.currentPrice)}</div>
+        <div class="sub">入札 ${a.bidCount} 件 ／ <span data-remain="${a.id}">${auctionRemainText(a)}</span>${a.buyNowPrice>0?` ／ 即決 ${yen(a.buyNowPrice)}`:''}</div>
+        <div class="row"><button class="btn primary" data-detail="${a.id}">詳細・入札する</button></div>`;
+      d.querySelector('[data-detail]').onclick=()=>showAuctionDetail(a.id);
+      const img=d.querySelector('img.thumb'); if(img)img.onclick=()=>showAuctionDetail(a.id);
+      box.appendChild(d);
+    });
+  }catch(e){box.innerHTML=`<div class="err">${esc(e.message)}</div>`;}
+}
+async function showAuctionDetail(id){
+  currentAuctionId=id;
+  show('auction');
+  await refreshAuctionDetail();
+}
+async function refreshAuctionDetail(){
+  const id=currentAuctionId; if(!id)return;
+  const box=$('#auctionDetail');
+  try{
+    const r=await api('/api/auctions/'+id);
+    const a=r.auction;
+    const top=a.bids&&a.bids.length?a.bids[0]:null;
+    const minBid=a.bidCount===0?a.startPrice:a.currentPrice+a.increment;
+    const live=a.status==='開催中';
+    const canBuyNow=live&&a.buyNowPrice>0&&a.currentPrice<a.buyNowPrice;
+    const bidsHtml=a.bids&&a.bids.length
+      ? `<table><tr><th>入札者</th><th>金額</th><th>日時</th></tr>${a.bids.map(b=>`<tr><td>${esc(b.name)}</td><td>${yen(b.amount)}</td><td>${fmtDate(b.at)}</td></tr>`).join('')}</table>`
+      : '<p class="mut">まだ入札がありません。</p>';
+    let actionHtml='';
+    if(live){
+      if(memberToken){
+        actionHtml=`<div class="card" style="background:#faf8f3">
+          <label>入札額（${yen(minBid)} 以上・${yen(a.increment)} 単位）</label>
+          <div class="row"><input type="number" id="bidAmount" min="${minBid}" step="${a.increment}" value="${minBid}" style="flex:1">
+          <button class="btn primary" id="bidBtn">入札する</button></div>
+          <p class="mut" style="margin:4px 0 0">終了5分前に入札があると、終了時刻が自動で5分延長されます。</p>
+          ${canBuyNow?`<p style="margin:10px 0 0"><button class="btn green" id="buyNowBtn">即決 ${yen(a.buyNowPrice)} で落札する</button></p>`:''}
+        </div>`;
+      }else{
+        actionHtml=`<div class="card" style="background:#faf8f3"><p style="margin:0">入札には会員ログインが必要です。</p><p style="margin:8px 0 0"><button class="btn primary" onclick="show('auth')">会員登録／ログインへ</button></p></div>`;
+      }
+    }else if(a.status==='開催前'){
+      actionHtml=`<p class="mut">この出品は ${fmtDate(a.startsAt)} から開始します。</p>`;
+    }else{
+      actionHtml=`<p><b>このオークションは終了しました。</b>${a.winner?`<br>落札者：${esc(a.winner)} 様 ／ 落札額：${yen(a.currentPrice)}`:''}</p>`;
+    }
+    box.innerHTML=`<div class="card">
+      ${a.image?`<img class="detail" src="${a.image}" alt="">`:''}
+      ${auctionStatusBadge(a)}
+      <h2 style="margin-top:4px">${esc(a.title)}</h2>
+      ${a.description?`<p style="white-space:pre-wrap">${esc(a.description)}</p>`:''}
+      <div class="price" style="font-size:26px">現在 ${yen(a.currentPrice)}</div>
+      <p>入札 ${a.bidCount} 件${top?` ／ 最高額入札者：${esc(a.topBidder||'')} 様`:''}<br>
+      開始価格：${yen(a.startPrice)}${a.buyNowPrice>0?` ／ 即決価格：${yen(a.buyNowPrice)}`:''} ／ 入札単位：${yen(a.increment)}<br>
+      開始：${fmtDate(a.startsAt)} ／ 終了：${fmtDate(a.endsAt)}<br>
+      <b data-remain-detail>${auctionRemainText(a)}</b></p>
+      ${actionHtml}
+      <h3>入札履歴</h3>
+      ${bidsHtml}
+    </div>`;
+    const bidBtn=$('#bidBtn');
+    if(bidBtn)bidBtn.onclick=async()=>{
+      const amount=Number($('#bidAmount').value);
+      if(!amount){msg('入札額を入力してください');return;}
+      try{
+        await api('/api/member/auctions/'+id+'/bid',{method:'POST',headers:mHead(),body:JSON.stringify({amount})});
+        msg('入札しました',1);
+        refreshAuctionDetail();
+      }catch(e){msg(e.message);refreshAuctionDetail();}
+    };
+    const bnBtn=$('#buyNowBtn');
+    if(bnBtn)bnBtn.onclick=async()=>{
+      if(!confirm(`即決価格 ${yen(a.buyNowPrice)} で落札しますか？`))return;
+      try{
+        await api('/api/member/auctions/'+id+'/buy-now',{method:'POST',headers:mHead(),body:JSON.stringify({})});
+        msg('落札しました！マイページから購入手続きにお進みください',1);
+        refreshAuctionDetail();
+      }catch(e){msg(e.message);refreshAuctionDetail();}
+    };
+  }catch(e){box.innerHTML=`<div class="err">${esc(e.message)}</div>`;}
+}
+$('#auctionBack').onclick=()=>show('auctions');
+/* オークション画面を開いている間は定期的に最新化する（残り時間・現在価格の追従） */
+setInterval(()=>{
+  if(!$('#view-auctions').classList.contains('hidden'))loadAuctions();
+  if(!$('#view-auction').classList.contains('hidden')&&currentAuctionId)refreshAuctionDetail();
+},20000);
+
+/* ---- オークション落札分の購入手続き（通常の注文フローをそのまま使う専用画面） ---- */
+let prizeEntry=null;
+function openPrizeCheckout(entry){
+  prizeEntry=entry;
+  $('#prizeInfo').innerHTML=`<div class="card">
+    ${entry.image?`<img class="thumb" src="${entry.image}" alt="">`:''}
+    <div class="cname"><b>${esc(entry.prizeName||entry.title)}</b></div>
+    <div class="price">落札額 ${yen(entry.prizePrice)}</div>
+    ${entry.prizeExpiresAt?`<p class="mut" style="margin:4px 0 0">購入期限：${fmtDate(entry.prizeExpiresAt)} までにお手続きください。</p>`:''}
+  </div>`;
+  $('#prizeResult').innerHTML='';
+  // 会員情報でプリフィル
+  if(myMember){
+    $('#zName').value=myMember.name||''; $('#zEmail').value=myMember.email||''; $('#zPhone').value=myMember.phone||'';
+    $('#zPostal').value=myMember.postal||''; $('#zAddress').value=myMember.address||'';
+    if(myMember.prefecture)$('#zPrefecture').value=myMember.prefecture;
+  }
+  $('#prizePayNote').textContent=pub.stripeEnabled
+    ? 'お支払いは、ご注文の確定後にそのままクレジットカード決済（Stripe）のページへ進みます。'
+    : 'この店舗ではオンライン決済を行っていません。ご注文後、お支払い方法は店舗からの案内をお待ちください。';
+  renderPrizeMethods();
+  show('prize');
+}
+function renderPrizeMethods(){
+  const area=$('#zMethodArea'); if(!area||!pub)return;
+  area.innerHTML=pub.deliveryMethods.map(d=>`<label style="display:block;font-weight:400;margin:4px 0"><input type="radio" name="zMethod" value="${d.id}" style="width:auto"> ${esc(d.name)} <span class="mut">${d.type==='regional'?'（地域別送料）':d.type==='flat'?`（全国一律 ${yen(d.flatFee)}）`:'（無料）'}${d.small?'・小型配送':''}</span></label>`).join('')||'<p class="mut">利用できる配送方法がありません。</p>';
+  const first=area.querySelector('input[name="zMethod"]'); if(first)first.checked=true;
+  area.querySelectorAll('input[name="zMethod"]').forEach(r=>r.onchange=updatePrizeSummary);
+  updatePrizeSummary();
+}
+function selectedPrizeMethod(){
+  const r=document.querySelector('input[name="zMethod"]:checked');
+  return r?pub.deliveryMethods.find(d=>d.id===r.value)||null:null;
+}
+function updatePrizeSummary(){
+  const box=$('#prizeSummary'); if(!box||!prizeEntry)return;
+  const subtotal=prizeEntry.prizePrice||0;
+  const method=selectedPrizeMethod();
+  const ship=method?clientShipping(method,subtotal,$('#zPrefecture').value):null;
+  let shipText;
+  if(!method)shipText='配送方法を選択してください';
+  else if(ship===null)shipText='都道府県を選択すると確定します';
+  else shipText=yen(ship)+(pub.freeShippingThreshold>0&&subtotal>=pub.freeShippingThreshold?'（送料無料の条件を満たしています）':'');
+  box.innerHTML=`<div class="card" style="background:#faf8f3">落札額：${yen(subtotal)}<br>送料：${shipText}<br><b>総合計：${ship===null?'―':yen(subtotal+ship)}</b></div>`;
+}
+$('#zPrefecture').addEventListener('change',updatePrizeSummary);
+attachZipFill('zPostal','zPrefecture','zAddress');
+$('#prizeBack').onclick=()=>show('mypage');
+$('#prizeSubmit').onclick=async()=>{
+  if(!prizeEntry)return;
+  const customer={name:$('#zName').value.trim(),email:$('#zEmail').value.trim(),phone:$('#zPhone').value.trim(),postal:$('#zPostal').value.trim(),prefecture:$('#zPrefecture').value,address:$('#zAddress').value.trim(),note:$('#zNote').value.trim()};
+  if(!customer.name||!customer.phone||!customer.address){msg('お名前・電話番号・住所は必須です');return;}
+  if(!customer.prefecture){msg('都道府県を選択してください');return;}
+  const method=selectedPrizeMethod();
+  if(!method){msg('配送方法を選択してください');return;}
+  const btn=$('#prizeSubmit'); btn.disabled=true;
+  try{
+    const r=await api('/api/orders',{method:'POST',headers:mHead(),body:JSON.stringify({items:[{productId:prizeEntry.prizeProductId,qty:1}],customer,deliveryMethodId:method.id})});
+    const o=r.order;
+    if(r.checkoutUrl){
+      $('#prizeResult').innerHTML=`<div class="ok">ご注文を受け付けました。注文番号：<b>${o.number}</b><br>そのままカード決済のページへ移動します…</div>`;
+      location.href=r.checkoutUrl;
+      return;
+    }
+    let html=`<div class="ok">ご注文を受け付けました。注文番号：<b>${o.number}</b><br>配送方法：${esc(o.deliveryMethodName)}<br>総合計：${yen(o.total)}（送料 ${yen(o.shippingFee)} 込み）</div>`;
+    if(r.stripeEnabled){
+      html+=(r.checkoutError?`<div class="err">${esc(r.checkoutError)}</div>`:'')
+        +`<p>お支払いはまだ完了していません。下のボタンからカード決済にお進みください。</p><button class="btn primary" onclick="startCheckout('${o.number}','${esc(o.customer.phone)}')">カードで支払う（${yen(o.total)}）</button>`;
+    }else{
+      html+=`<p>お支払い方法は、店舗からの案内をお待ちください。</p>`;
+    }
+    $('#prizeResult').innerHTML=html;
+    btn.disabled=true;
+  }catch(e){msg(e.message);btn.disabled=false;}
+};
 
 /* ---- カート ---- */
 function saveCart(){try{localStorage.setItem('ecCart',JSON.stringify(cart));}catch(e){}}
@@ -978,12 +1312,43 @@ async function loadMypage(){
     attachZipFill('pPostal','pPrefecture','pAddress');
     resetWithdrawForm();
     $('#myOrders').innerHTML=r.orders.length?r.orders.map(o=>orderHtml(o,true)).join(''):'<p class="mut">注文履歴はまだありません。</p>';
+    loadMyAuctions();
   }catch(e){
     // 401（セッション無効）のときだけトークンを破棄する。通信エラーやサーバー再起動中の一時的な
     // 失敗でトークンを消すと、セッション自体は有効なのに「すぐログアウトされる」状態になるため
     if(e.status===401){ memberToken=''; localStorage.removeItem('memberToken'); show('auth'); }
     else{ msg('通信エラーが発生しました。時間をおいて再度お試しください'); show('list'); }
   }
+}
+
+/* マイページのオークション欄：自分の入札・落札状況と、落札分の購入手続きへの導線 */
+async function loadMyAuctions(){
+  const box=$('#myAuctions'); if(!box)return;
+  try{
+    const r=await api('/api/member/auctions',{headers:mHead()});
+    if(!r.auctions.length){box.innerHTML='<p class="mut">入札したオークションはまだありません。</p>';return;}
+    box.innerHTML='';
+    r.auctions.forEach(e=>{
+      const d=document.createElement('div'); d.className='card'; d.style.marginBottom='8px';
+      let state='';
+      if(e.winner&&e.orderNumber)state=`<span class="badge sale">落札・購入手続き完了</span> 注文番号：${esc(e.orderNumber)}`;
+      else if(e.winner)state='<span class="badge sale">落札しました</span>';
+      else if(e.status==='開催中'&&e.leading)state='<span class="badge newb">リード中（最高額）</span>';
+      else if(e.status==='開催中')state='<span class="badge">入札中（上回られました）</span>';
+      else if(e.status==='開催前')state='<span class="badge">開催前</span>';
+      else state='<span class="badge stop">終了</span>';
+      d.innerHTML=`${e.image?`<img class="thumb-s" src="${e.image}" alt="">`:''} <b>${esc(e.title)}</b><br>
+        ${state}<br>
+        現在価格：${yen(e.currentPrice)} ／ あなたの最高入札額：${e.myMaxBid!=null?yen(e.myMaxBid):'―'} ／ 入札 ${e.bidCount} 件<br>
+        <span class="mut">終了：${fmtDate(e.endsAt)}</span>
+        ${e.winner&&!e.orderNumber?`<div class="row" style="margin-top:6px"><button class="btn primary" data-prize="${e.id}">購入手続きへ（落札額 ${yen(e.prizePrice||e.currentPrice)}）</button></div>${e.prizeExpiresAt?`<p class="mut" style="margin:4px 0 0">購入期限：${fmtDate(e.prizeExpiresAt)}</p>`:''}`:''}
+        <div class="row" style="margin-top:6px"><button class="btn" data-goto="${e.id}">出品ページを見る</button></div>`;
+      const pb=d.querySelector('[data-prize]');
+      if(pb)pb.onclick=()=>openPrizeCheckout(e);
+      d.querySelector('[data-goto]').onclick=()=>showAuctionDetail(e.id);
+      box.appendChild(d);
+    });
+  }catch(err){box.innerHTML=`<div class="err">${esc(err.message)}</div>`;}
 }
 
 /* ---- 店舗管理 ---- */
@@ -1023,6 +1388,8 @@ async function loadAdmin(){
   renderAdminMembers();
   renderAdminSettings();
   loadStripeStatus();
+  loadAdminAuctions();
+  loadAdminNotices();
   showAdminSec('aSecProducts');
 }
 function showAdminSec(id){
@@ -1043,7 +1410,7 @@ function renderAdminProducts(){
     <div class="row" style="justify-content:space-between">
       <div>${p.image?`<img class="thumb-s" src="${p.image}" alt="">`:''} <b>${esc(p.name)}</b> <span class="mut">${esc(p.category||'')}</span>
       <br>${p.salePrice!=null?`<span class="oldprice">${yen(p.price)}</span><span class="saleprice">${yen(p.salePrice)}</span>`:yen(p.price)}
-      ／ 在庫 ${p.stock} 点${p.soldOut?'（売り切れ）':''} ／ ${p.active?'公開中':'停止'}${p.newBadge?' ／ 新着':''}${p.noSmallDelivery?' ／ 小型配送不可':''}</div>
+      ／ 在庫 ${p.stock} 点${p.soldOut?'（売り切れ）':''} ／ ${p.active?'公開中':'停止'}${p.newBadge?' ／ 新着':''}${p.noSmallDelivery?' ／ 小型配送不可':''}${p.prizeFor?' ／ オークション落札分（落札者専用・非公開）':''}</div>
       <div class="row">
         <button class="btn" onclick="editProduct('${p.id}')">編集</button>
         <button class="btn" onclick="delProduct('${p.id}')">削除</button>
@@ -1326,6 +1693,177 @@ $('#trBtn').onclick=async()=>{
     alert('リセットが完了しました。次に開いた方が新しい管理パスワードを設定できます。');
     doAdminLogout();
   }catch(e){msg(e.message);}
+};
+
+/* ---- オークション管理 ---- */
+let adminAuctions=[];
+function toLocalInput(iso){
+  if(!iso)return '';
+  const d=new Date(iso); if(isNaN(d.getTime()))return '';
+  const pad=n=>String(n).padStart(2,'0');
+  return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+function fromLocalInput(v){const d=new Date(v);return isNaN(d.getTime())?null:d.toISOString();}
+async function loadAdminAuctions(){
+  try{
+    const r=await api('/api/admin/auctions',{headers:aHead()});
+    adminAuctions=r.auctions;
+    renderAdminAuctions();
+  }catch(e){ $('#aAuctions').innerHTML=`<div class="err">${esc(e.message)}</div>`; }
+}
+function renderAdminAuctions(){
+  // 出品フォームの日時初期値（未入力のときだけ）：開始＝今、終了＝3日後
+  if(!$('#auStartsAt').value)$('#auStartsAt').value=toLocalInput(new Date().toISOString());
+  if(!$('#auEndsAt').value)$('#auEndsAt').value=toLocalInput(new Date(Date.now()+3*24*3600*1000).toISOString());
+  const box=$('#aAuctions');
+  if(!adminAuctions.length){box.innerHTML='<p class="mut">出品はまだありません。</p>';return;}
+  box.innerHTML=adminAuctions.map(a=>{
+    const bids=(a.bids||[]).length
+      ? `<table><tr><th>入札者</th><th>金額</th><th>日時</th></tr>${[...a.bids].reverse().map(b=>`<tr><td>${esc(b.name)}</td><td>${yen(b.amount)}</td><td>${fmtDate(b.at)}</td></tr>`).join('')}</table>`
+      : '<p class="mut" style="margin:4px 0">入札はまだありません。</p>';
+    return `<div class="card" style="margin-bottom:10px">
+      <div class="row" style="justify-content:space-between">
+        <div>${a.image?`<img class="thumb-s" src="${a.image}" alt="">`:''} <b>${esc(a.title)}</b> ${auctionStatusBadge(a)}<br>
+        現在価格：<b>${yen(a.currentPrice)}</b> ／ 入札 ${a.bidCount} 件${a.topBidderName?` ／ 最高額入札者：${esc(a.topBidderName)} 様`:''}<br>
+        <span class="mut">開始価格 ${yen(a.startPrice)}${a.buyNowPrice>0?` ／ 即決 ${yen(a.buyNowPrice)}`:''} ／ 入札単位 ${yen(a.increment)}<br>
+        開始：${fmtDate(a.startsAt)} ／ 終了：${fmtDate(a.endsAt)}${a.finalizedAt?`<br>確定：${fmtDate(a.finalizedAt)}${a.winnerName?` ／ 落札者：${esc(a.winnerName)} 様（${yen(a.currentPrice)}）`:' ／ 落札者なし（不落札）'}${a.orderNumber?` ／ 落札分注文：${esc(a.orderNumber)}`:''}`:''}</span></div>
+        <div class="row">
+          <button class="btn" onclick="editAuction('${a.id}')" ${a.finalizedAt?'disabled':''}>編集</button>
+          <button class="btn" onclick="delAuction('${a.id}')">削除</button>
+        </div>
+      </div>
+      ${bids}
+      <div class="row" style="margin-top:6px">
+        <input type="file" id="ai-${a.id}" accept="image/jpeg,image/png" style="width:auto;flex:1">
+        <button class="btn" onclick="setAuctionImage('${a.id}')">画像を設定（切り取り）</button>
+        <button class="btn" onclick="delAuctionImage('${a.id}')">画像を削除</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+document.querySelectorAll('input[name="auEndMode"]').forEach(r=>r.onchange=()=>{
+  const days=document.querySelector('input[name="auEndMode"]:checked').value==='days';
+  $('#auEndDatetimeWrap').classList.toggle('hidden',days);
+  $('#auEndDaysWrap').classList.toggle('hidden',!days);
+});
+$('#auAdd').onclick=async()=>{
+  const title=$('#auTitle').value.trim();
+  if(!title){msg('タイトルを入力してください');return;}
+  const startsAt=fromLocalInput($('#auStartsAt').value);
+  if(!startsAt){msg('開始日時を入力してください');return;}
+  const daysMode=document.querySelector('input[name="auEndMode"]:checked').value==='days';
+  let endsAt;
+  if(daysMode){
+    const days=Math.max(1,parseInt($('#auEndDays').value)||0);
+    if(!days){msg('開催日数を入力してください');return;}
+    endsAt=new Date(new Date(startsAt).getTime()+days*24*3600*1000).toISOString();
+  }else{
+    endsAt=fromLocalInput($('#auEndsAt').value);
+    if(!endsAt){msg('終了日時を入力してください');return;}
+  }
+  const body={title,description:$('#auDesc').value,startPrice:Number($('#auStartPrice').value||0),buyNowPrice:Number($('#auBuyNow').value||0),increment:Number($('#auIncrement').value||100),startsAt,endsAt};
+  const url=$('#auImageUrl').value.trim(); if(url)body.imageUrl=url;
+  try{
+    const r=await api('/api/admin/auctions',{method:'POST',headers:aHead(),body:JSON.stringify(body)});
+    const file=$('#auImage').files[0];
+    if(file&&!url){
+      const data=await openCropEditor(file);
+      if(data)await api(`/api/admin/auctions/${r.auction.id}/image`,{method:'POST',headers:aHead(),body:JSON.stringify({data})});
+    }
+    $('#auTitle').value='';$('#auDesc').value='';$('#auImage').value='';$('#auImageUrl').value='';
+    msg('出品しました',1); loadAdminAuctions();
+  }catch(e){msg(e.message);}
+};
+window.editAuction=id=>{
+  const a=adminAuctions.find(x=>x.id===id); if(!a)return;
+  $('#aAuctionEdit').classList.remove('hidden');
+  $('#eauTitle').value=a.title; $('#eauDesc').value=a.description||'';
+  $('#eauStartPrice').value=a.startPrice; $('#eauBuyNow').value=a.buyNowPrice||0; $('#eauIncrement').value=a.increment||100;
+  $('#eauStartsAt').value=toLocalInput(a.startsAt); $('#eauEndsAt').value=toLocalInput(a.endsAt);
+  $('#eauImageUrl').value='';
+  $('#eauSave').onclick=async()=>{
+    try{
+      const body={title:$('#eauTitle').value.trim(),description:$('#eauDesc').value,startPrice:Number($('#eauStartPrice').value||0),buyNowPrice:Number($('#eauBuyNow').value||0),increment:Number($('#eauIncrement').value||100),startsAt:fromLocalInput($('#eauStartsAt').value),endsAt:fromLocalInput($('#eauEndsAt').value)};
+      const url=$('#eauImageUrl').value.trim(); if(url)body.imageUrl=url;
+      await api('/api/admin/auctions/'+id,{method:'PUT',headers:aHead(),body:JSON.stringify(body)});
+      $('#aAuctionEdit').classList.add('hidden');
+      msg('出品を更新しました',1); loadAdminAuctions();
+    }catch(e){msg(e.message);}
+  };
+  $('#eauCancel').onclick=()=>$('#aAuctionEdit').classList.add('hidden');
+  window.scrollTo(0,document.body.scrollHeight);
+};
+window.delAuction=async id=>{
+  const a=adminAuctions.find(x=>x.id===id);
+  if(!confirm(`出品「${a?a.title:''}」を削除しますか？\n元に戻せません。`))return;
+  try{await api('/api/admin/auctions/'+id,{method:'DELETE',headers:aHead()});msg('出品を削除しました',1);loadAdminAuctions();}catch(e){msg(e.message);}
+};
+window.setAuctionImage=async aid=>{
+  const inp=$('#ai-'+aid); if(!inp||!inp.files.length){msg('画像ファイルを選んでください');return;}
+  const data=await openCropEditor(inp.files[0]);
+  if(!data){msg('画像の設定をキャンセルしました');return;}
+  try{await api(`/api/admin/auctions/${aid}/image`,{method:'POST',headers:aHead(),body:JSON.stringify({data})});msg('画像を設定しました',1);loadAdminAuctions();}catch(e){msg(e.message);}
+};
+window.delAuctionImage=async aid=>{
+  try{await api(`/api/admin/auctions/${aid}/image`,{method:'DELETE',headers:aHead()});msg('画像を削除しました',1);loadAdminAuctions();}catch(e){msg(e.message);}
+};
+
+/* ---- お知らせ管理 ---- */
+let adminNotices=[];
+async function loadAdminNotices(){
+  try{
+    const r=await api('/api/admin/notices',{headers:aHead()});
+    adminNotices=r.notices;
+    renderAdminNotices();
+  }catch(e){ $('#aNotices').innerHTML=`<div class="err">${esc(e.message)}</div>`; }
+}
+function renderAdminNotices(){
+  const box=$('#aNotices');
+  if(!adminNotices.length){box.innerHTML='<p class="mut">お知らせはまだありません。</p>';return;}
+  box.innerHTML=adminNotices.map(n=>`<div class="card" style="margin-bottom:8px">
+    <div class="row" style="justify-content:space-between">
+      <div><b>${esc(n.title)}</b> ${n.published?'<span class="badge newb">公開中</span>':'<span class="badge stop">非公開</span>'}
+      <br><span class="mut">作成：${fmtDate(n.createdAt)} ／ 更新：${fmtDate(n.updatedAt)}</span>
+      <div style="white-space:pre-wrap;margin-top:4px">${esc(n.body||'')}</div></div>
+      <div class="row">
+        <button class="btn" onclick="toggleNotice('${n.id}')">${n.published?'非公開にする':'公開する'}</button>
+        <button class="btn" onclick="editNotice('${n.id}')">編集</button>
+        <button class="btn" onclick="delNotice('${n.id}')">削除</button>
+      </div>
+    </div>
+  </div>`).join('');
+}
+$('#nAdd').onclick=async()=>{
+  const title=$('#nTitle').value.trim();
+  if(!title){msg('タイトルを入力してください');return;}
+  try{
+    await api('/api/admin/notices',{method:'POST',headers:aHead(),body:JSON.stringify({title,body:$('#nBody').value,published:$('#nPublished').checked})});
+    $('#nTitle').value=''; $('#nBody').value='';
+    msg('お知らせを作成しました',1); loadAdminNotices(); loadPublic();
+  }catch(e){msg(e.message);}
+};
+window.toggleNotice=async id=>{
+  const n=adminNotices.find(x=>x.id===id); if(!n)return;
+  try{await api('/api/admin/notices/'+id,{method:'PUT',headers:aHead(),body:JSON.stringify({published:!n.published})});loadAdminNotices();loadPublic();}catch(e){msg(e.message);}
+};
+window.editNotice=id=>{
+  const n=adminNotices.find(x=>x.id===id); if(!n)return;
+  $('#aNoticeEdit').classList.remove('hidden');
+  $('#enTitle').value=n.title; $('#enBody').value=n.body||''; $('#enPublished').checked=!!n.published;
+  $('#enSave').onclick=async()=>{
+    try{
+      await api('/api/admin/notices/'+id,{method:'PUT',headers:aHead(),body:JSON.stringify({title:$('#enTitle').value.trim(),body:$('#enBody').value,published:$('#enPublished').checked})});
+      $('#aNoticeEdit').classList.add('hidden');
+      msg('お知らせを更新しました',1); loadAdminNotices(); loadPublic();
+    }catch(e){msg(e.message);}
+  };
+  $('#enCancel').onclick=()=>$('#aNoticeEdit').classList.add('hidden');
+  window.scrollTo(0,document.body.scrollHeight);
+};
+window.delNotice=async id=>{
+  const n=adminNotices.find(x=>x.id===id);
+  if(!confirm(`お知らせ「${n?n.title:''}」を削除しますか？`))return;
+  try{await api('/api/admin/notices/'+id,{method:'DELETE',headers:aHead()});msg('お知らせを削除しました',1);loadAdminNotices();loadPublic();}catch(e){msg(e.message);}
 };
 
 /* 商品画像の切り取り調整：枠はお客様側リスト表示と同じ16:9。
