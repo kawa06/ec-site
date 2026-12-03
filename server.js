@@ -159,7 +159,7 @@ function defaultDB() {
       stripePaymentsEnabled: true, // 管理画面で切り替える Stripe決済の有効／無効
       adminPassHash: null, orderSeq: 0,
     },
-    products: [], orders: [], members: [], sessions: [],
+    products: [], orders: [], members: [], sessions: [], auctions: [], notices: [],
   };
 }
 let db;
@@ -186,6 +186,8 @@ function loadDB() {
     if (!Array.isArray(db.orders)) db.orders = [];
     if (!Array.isArray(db.members)) db.members = [];
     if (!Array.isArray(db.sessions)) db.sessions = [];
+    if (!Array.isArray(db.auctions)) db.auctions = [];
+    if (!Array.isArray(db.notices)) db.notices = [];
     let migrated = false;
     // セッション有効期限（30日）：期限が無い旧セッションは作成時刻＋30日で補完し、期限切れは破棄する
     const nowMs = Date.now();
@@ -217,6 +219,22 @@ function loadDB() {
       if (o.deliveryMethodName === undefined) { o.deliveryMethodName = ''; migrated = true; }
       if (!o.customer) o.customer = {};
       if (typeof o.customer.prefecture !== 'string') { o.customer.prefecture = ''; migrated = true; }
+    }
+    for (const a of db.auctions) {
+      if (!Array.isArray(a.bids)) { a.bids = []; migrated = true; }
+      if (a.buyNowPrice === undefined) { a.buyNowPrice = 0; migrated = true; }
+      if (!a.increment) { a.increment = 100; migrated = true; }
+      if (a.winnerId === undefined) { a.winnerId = null; migrated = true; }
+      if (a.prizeProductId === undefined) { a.prizeProductId = null; migrated = true; }
+      if (a.orderId === undefined) { a.orderId = null; migrated = true; }
+      if (a.finalizedAt === undefined) { a.finalizedAt = null; migrated = true; }
+      if (a.image === undefined) { a.image = ''; migrated = true; }
+      if (a.description === undefined) { a.description = ''; migrated = true; }
+    }
+    for (const n of db.notices) {
+      if (n.published === undefined) { n.published = false; migrated = true; }
+      if (n.title === undefined) { n.title = ''; migrated = true; }
+      if (n.body === undefined) { n.body = ''; migrated = true; }
     }
     for (const m of db.members) {
       if (typeof m.postal !== 'string') { m.postal = ''; migrated = true; }
@@ -445,6 +463,99 @@ function findCustomerOrder(req, number, phone) {
   return null;
 }
 
+/* ---- オークション ---- */
+/* 現在価格：入札があれば最高入札額（bids は金額の昇順に積まれる）、無ければ開始価格 */
+function auctionCurrentPrice(a) {
+  return a.bids && a.bids.length ? yen(a.bids[a.bids.length - 1].amount) : yen(a.startPrice);
+}
+function auctionTopBid(a) {
+  return a.bids && a.bids.length ? a.bids[a.bids.length - 1] : null;
+}
+/* ステータスは時刻と確定フラグから導出する（DBには状態を持たない） */
+function auctionStatus(a) {
+  if (a.finalizedAt) return a.orderId ? '手続き完了' : (a.winnerId ? '落札' : '終了');
+  const now = Date.now();
+  if (now < new Date(a.startsAt).getTime()) return '開催前';
+  if (now < new Date(a.endsAt).getTime()) return '開催中';
+  return '終了';
+}
+/* 終了時刻を過ぎたオークションを確定する（遅延確定方式：読み込まれるタイミングで呼ぶ）。
+   落札者がいれば、その会員専用の非公開商品（落札分）を作成して購入手続きに進めるようにする */
+function finalizeAuction(a) {
+  if (a.finalizedAt) return false;
+  if (Date.now() < new Date(a.endsAt).getTime()) return false;
+  a.finalizedAt = new Date().toISOString();
+  const top = auctionTopBid(a);
+  a.winnerId = top ? top.memberId : null;
+  if (top) {
+    const prod = {
+      id: uid(), name: a.title + '（落札分）', category: '', price: yen(top.amount), salePrice: null, stock: 1,
+      condition: '', description: a.description || '', newBadge: false, noSmallDelivery: false, active: true,
+      image: a.image || '', createdAt: new Date().toISOString(),
+      prizeFor: a.id, prizeWinnerId: top.memberId, // 落札者専用の非公開商品（通常の商品一覧には出さない）
+    };
+    db.products.push(prod);
+    a.prizeProductId = prod.id;
+    // 購入期限は確定から7日間（表示用。期限切れの自動処理はしない）
+    a.prizeExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+  }
+  return true;
+}
+function finalizeAuctions() {
+  let changed = false;
+  for (const a of db.auctions) if (finalizeAuction(a)) changed = true;
+  if (changed) saveDB();
+  return changed;
+}
+/* 入札者名のマスク（先頭1文字＋伏せ字）。お客様向け表現でのみ使う */
+function maskName(name) {
+  const s = String(name || '');
+  return s ? s.charAt(0) + '***' : '';
+}
+/* お客様向けのオークション表現（入札者名はマスク済み。会員IDなど内部情報は含めない） */
+function auctionPublic(a, detail) {
+  const top = auctionTopBid(a);
+  const out = {
+    id: a.id, title: a.title, description: a.description || '', image: a.image || '',
+    startPrice: yen(a.startPrice), buyNowPrice: yen(a.buyNowPrice), increment: yen(a.increment) || 100,
+    startsAt: a.startsAt, endsAt: a.endsAt, status: auctionStatus(a),
+    currentPrice: auctionCurrentPrice(a), bidCount: a.bids ? a.bids.length : 0,
+    topBidder: top ? maskName(top.name) : null,
+    finalizedAt: a.finalizedAt || null,
+    winner: a.finalizedAt && a.winnerId ? maskName((db.members.find((m) => m.id === a.winnerId) || {}).name || (top ? top.name : '')) : null,
+  };
+  if (detail) {
+    out.bids = [...(a.bids || [])].reverse().map((b) => ({ amount: yen(b.amount), at: b.at, name: maskName(b.name) }));
+  }
+  return out;
+}
+/* 入札の実行（通常入札／即決共通）。エラー時は理由文字列、成功時は null を返す。
+   呼び出し前に finalizeAuctions() で終了済みを確定しておくこと */
+function placeBid(a, m, amount) {
+  const now = Date.now();
+  if (a.finalizedAt) return 'このオークションは終了しています';
+  if (now < new Date(a.startsAt).getTime()) return 'まだ開始していません';
+  if (now >= new Date(a.endsAt).getTime()) return 'このオークションは終了しています';
+  if (!Number.isInteger(amount) || amount <= 0) return '入札額は整数（円）で入力してください';
+  const top = auctionTopBid(a);
+  if (top && top.memberId === m.id) return 'あなたが現在の最高額入札者です。追加の入札はできません';
+  // 即決価格以上の入札は、即決価格で即落札にする
+  if (yen(a.buyNowPrice) > 0 && amount >= yen(a.buyNowPrice)) {
+    a.bids.push({ memberId: m.id, name: m.name, amount: yen(a.buyNowPrice), at: new Date().toISOString() });
+    a.endsAt = new Date().toISOString();
+    finalizeAuction(a);
+    return null;
+  }
+  const min = top ? yen(top.amount) + (yen(a.increment) || 100) : yen(a.startPrice);
+  if (amount < min) return `入札額は ${min.toLocaleString('ja-JP')} 円以上で入力してください`;
+  a.bids.push({ memberId: m.id, name: m.name, amount, at: new Date().toISOString() });
+  // 自動延長：終了5分前以内に入札があったら、終了時刻を「今から5分後」に延ばす
+  if (new Date(a.endsAt).getTime() - Date.now() < 5 * 60 * 1000) {
+    a.endsAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+  }
+  return null;
+}
+
 const routes = [];
 function route(method, pattern, handler) {
   const keys = [];
@@ -463,8 +574,12 @@ route('GET', '/api/public', async (req, res) => {
     prefectures: PREFECTURES,
     areas: AREAS,
     stripeEnabled: stripeEnabled(),
-    products: db.products.filter((p) => p.active).map(publicProduct),
-    categories: [...new Set(db.products.map((p) => p.category).filter(Boolean))],
+    // 落札者専用の非公開商品（prizeFor 付き）は通常の商品一覧・カテゴリに出さない
+    products: db.products.filter((p) => p.active && !p.prizeFor).map(publicProduct),
+    categories: [...new Set(db.products.filter((p) => !p.prizeFor).map((p) => p.category).filter(Boolean))],
+    notices: db.notices.filter((n) => n.published)
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+      .map((n) => ({ id: n.id, title: n.title, body: n.body, createdAt: n.createdAt, updatedAt: n.updatedAt })),
   });
 });
 route('POST', '/api/member/register', async (req, res) => {
@@ -531,6 +646,10 @@ route('POST', '/api/member/withdraw', async (req, res) => {
   if (!verifyPassword(b.password || '', m.passHash)) return send(res, 401, { ok: false, error: 'パスワードが違います' });
   const inProgress = db.orders.some((o) => o.memberId === m.id && o.status !== '完了' && o.status !== 'キャンセル');
   if (inProgress) return send(res, 400, { ok: false, error: '進行中の注文があるため退会できません。注文が完了した後に再度お試しください' });
+  // 開催中オークションで最高額入札者になっている場合も退会できない（落札・入札履歴の整合を保つため）
+  finalizeAuctions();
+  const leadingLive = db.auctions.some((a) => !a.finalizedAt && auctionTopBid(a) && auctionTopBid(a).memberId === m.id);
+  if (leadingLive) return send(res, 400, { ok: false, error: '開催中のオークションで最高額入札者になっているため退会できません。オークション終了後に再度お試しください' });
   // 過去の注文の個人情報を匿名化する（注文番号・商品・金額などの取引記録は残す）
   for (const o of db.orders) {
     if (o.memberId !== m.id) continue;
@@ -546,6 +665,81 @@ route('POST', '/api/member/withdraw', async (req, res) => {
   db.sessions = db.sessions.filter((s) => !(s.kind === 'member' && s.ownerId === m.id));
   saveDB();
   send(res, 200, { ok: true });
+});
+
+/* ---- オークション（お客様・会員） ---- */
+route('GET', '/api/auctions', async (req, res) => {
+  finalizeAuctions();
+  const rank = { '開催中': 0, '開催前': 1 };
+  const list = [...db.auctions].sort((a, b) => {
+    const ra = rank[auctionStatus(a)] !== undefined ? rank[auctionStatus(a)] : 2;
+    const rb = rank[auctionStatus(b)] !== undefined ? rank[auctionStatus(b)] : 2;
+    if (ra !== rb) return ra - rb;
+    if (ra === 0) return String(a.endsAt).localeCompare(String(b.endsAt));
+    if (ra === 1) return String(a.startsAt).localeCompare(String(b.startsAt));
+    return String(b.finalizedAt || b.endsAt).localeCompare(String(a.finalizedAt || a.endsAt));
+  });
+  send(res, 200, { ok: true, auctions: list.map((a) => auctionPublic(a, false)) });
+});
+route('GET', '/api/auctions/:id', async (req, res, p) => {
+  finalizeAuctions();
+  const a = db.auctions.find((x) => x.id === p.id);
+  if (!a) return send(res, 404, { ok: false, error: 'オークションが見つかりません' });
+  send(res, 200, { ok: true, auction: auctionPublic(a, true) });
+});
+route('POST', '/api/member/auctions/:id/bid', async (req, res, p) => {
+  const m = needMember(req, res);
+  if (!m) return;
+  finalizeAuctions();
+  const a = db.auctions.find((x) => x.id === p.id);
+  if (!a) return send(res, 404, { ok: false, error: 'オークションが見つかりません' });
+  const b = await readBody(req);
+  const err = placeBid(a, m, Number(b.amount));
+  if (err) return send(res, 400, { ok: false, error: err });
+  saveDB();
+  send(res, 200, { ok: true, auction: auctionPublic(a, true) });
+});
+route('POST', '/api/member/auctions/:id/buy-now', async (req, res, p) => {
+  const m = needMember(req, res);
+  if (!m) return;
+  finalizeAuctions();
+  const a = db.auctions.find((x) => x.id === p.id);
+  if (!a) return send(res, 404, { ok: false, error: 'オークションが見つかりません' });
+  if (!(yen(a.buyNowPrice) > 0)) return send(res, 400, { ok: false, error: 'この出品に即決価格は設定されていません' });
+  if (auctionCurrentPrice(a) >= yen(a.buyNowPrice) && a.bids.length) return send(res, 400, { ok: false, error: '現在価格が即決価格に達しているため、即決はできません' });
+  const err = placeBid(a, m, yen(a.buyNowPrice));
+  if (err) return send(res, 400, { ok: false, error: err });
+  saveDB();
+  send(res, 200, { ok: true, auction: auctionPublic(a, true) });
+});
+/* マイページ用：自分の入札・落札一覧。落札分は購入手続き（通常注文フロー）への導線情報を含む */
+route('GET', '/api/member/auctions', async (req, res) => {
+  const m = needMember(req, res);
+  if (!m) return;
+  finalizeAuctions();
+  const list = db.auctions
+    .filter((a) => a.winnerId === m.id || (a.bids || []).some((b) => b.memberId === m.id))
+    .map((a) => {
+      const myBids = (a.bids || []).filter((b) => b.memberId === m.id);
+      const top = auctionTopBid(a);
+      const order = a.orderId ? db.orders.find((o) => o.id === a.orderId) : null;
+      const prod = a.prizeProductId ? db.products.find((x) => x.id === a.prizeProductId) : null;
+      return {
+        id: a.id, title: a.title, image: a.image || '', status: auctionStatus(a),
+        startsAt: a.startsAt, endsAt: a.endsAt, finalizedAt: a.finalizedAt || null,
+        currentPrice: auctionCurrentPrice(a), bidCount: a.bids ? a.bids.length : 0,
+        myMaxBid: myBids.length ? Math.max(...myBids.map((b) => yen(b.amount))) : null,
+        leading: !!top && top.memberId === m.id && !a.finalizedAt,
+        winner: a.winnerId === m.id,
+        prizeProductId: a.prizeProductId || null,
+        prizePrice: prod ? effectivePrice(prod) : null,
+        prizeName: prod ? prod.name : null,
+        prizeExpiresAt: a.prizeExpiresAt || null,
+        orderId: a.orderId || null, orderNumber: order ? order.number : null,
+      };
+    })
+    .sort((a, b) => String(b.endsAt).localeCompare(String(a.endsAt)));
+  send(res, 200, { ok: true, auctions: list });
 });
 
 /* ---- 注文 ---- */
@@ -583,6 +777,13 @@ route('POST', '/api/orders', async (req, res) => {
   if (!method || !method.active) return send(res, 400, { ok: false, error: '配送方法を選択してください' });
   const err = validateOrderItems(b.items || []);
   if (err) return send(res, 400, { ok: false, error: err });
+  // オークション落札者専用の非公開商品は、落札した会員本人（ログイン中）だけが注文できる
+  for (const it of b.items || []) {
+    const p = db.products.find((x) => x.id === it.productId);
+    if (p && p.prizeFor && (!m || m.id !== p.prizeWinnerId)) {
+      return send(res, 400, { ok: false, error: 'この商品はオークション落札者専用のため購入できません' });
+    }
+  }
   // 小型配送不可の商品が含まれる注文では、小型扱いの配送方法は選べない
   if (method.small) {
     const hasNoSmall = b.items.some((it) => { const p = db.products.find((x) => x.id === it.productId); return p && p.noSmallDelivery; });
@@ -608,6 +809,14 @@ route('POST', '/api/orders', async (req, res) => {
   // 注文のみモードでは注文確定時点で在庫を減らす。Stripeモードでは支払い完了時に減らす
   if (!stripeEnabled()) deductStock(order);
   db.orders.push(order); saveDB();
+  // オークション落札分の注文なら、オークション側に注文IDを記録して「手続き完了」にする
+  for (const it of items) {
+    const p = db.products.find((x) => x.id === it.productId);
+    if (p && p.prizeFor) {
+      const a = db.auctions.find((x) => x.id === p.prizeFor);
+      if (a && !a.orderId) { a.orderId = order.id; saveDB(); }
+    }
+  }
   const resp = { ok: true, number: order.number, order: orderPublic(order), stripeEnabled: stripeEnabled() };
   // Stripe有効時は、注文確定と同時に Checkout セッションを作成して決済URLを返す
   // （画面側はこのURLへ自動で遷移し、お客様がボタンを押す必要はない）。
@@ -742,6 +951,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.settings.freeShippingThreshold = 0;
   if (wipe) {
     db.products = []; db.orders = []; db.members = [];
+    db.auctions = []; db.notices = [];
     db.settings.orderSeq = 0;
     db.settings.deliveryMethods = defaultDeliveryMethods();
     db.sessions = [];
@@ -940,6 +1150,178 @@ route('DELETE', '/api/admin/delivery-methods/:id', async (req, res, p) => {
   saveDB();
   send(res, 200, { ok: true });
 });
+/* ---- オークション管理 ---- */
+/* 管理向けのオークション表現（入札者名は実名で出す） */
+function auctionAdmin(a) {
+  const top = auctionTopBid(a);
+  const winner = a.winnerId ? db.members.find((m) => m.id === a.winnerId) : null;
+  const order = a.orderId ? db.orders.find((o) => o.id === a.orderId) : null;
+  return {
+    ...a,
+    status: auctionStatus(a),
+    currentPrice: auctionCurrentPrice(a),
+    bidCount: a.bids ? a.bids.length : 0,
+    topBidderName: top ? top.name : null,
+    winnerName: winner ? winner.name : (top && a.winnerId ? top.name : null),
+    orderNumber: order ? order.number : null,
+  };
+}
+function auctionFromBody(b, base) {
+  const a = base;
+  if (b.title !== undefined) a.title = String(b.title).trim();
+  if (b.description !== undefined) a.description = String(b.description);
+  if (b.startPrice !== undefined) a.startPrice = Math.max(0, yen(b.startPrice));
+  if (b.buyNowPrice !== undefined) a.buyNowPrice = Math.max(0, yen(b.buyNowPrice));
+  if (b.increment !== undefined) a.increment = Math.max(1, yen(b.increment) || 100);
+  if (b.startsAt !== undefined) a.startsAt = new Date(b.startsAt).toISOString();
+  if (b.endsAt !== undefined) a.endsAt = new Date(b.endsAt).toISOString();
+  return a;
+}
+function validateAuction(a, isNew) {
+  if (!a.title) return 'タイトルが必要です';
+  if (!(yen(a.startPrice) >= 1)) return '開始価格は1円以上で設定してください';
+  if (yen(a.buyNowPrice) > 0 && yen(a.buyNowPrice) <= yen(a.startPrice)) return '即決価格は開始価格より高く設定してください（0＝即決なし）';
+  if (isNaN(new Date(a.startsAt).getTime()) || isNaN(new Date(a.endsAt).getTime())) return '開始日時・終了日時が不正です';
+  if (new Date(a.endsAt).getTime() <= new Date(a.startsAt).getTime()) return '終了日時は開始日時より後に設定してください';
+  return null;
+}
+route('GET', '/api/admin/auctions', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  finalizeAuctions();
+  const list = [...db.auctions].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).map(auctionAdmin);
+  send(res, 200, { ok: true, auctions: list });
+});
+route('POST', '/api/admin/auctions', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  const a = auctionFromBody(b, {
+    id: uid(), title: '', description: '', image: imageUrlOrEmpty(b.image),
+    startPrice: 0, buyNowPrice: 0, increment: 100,
+    startsAt: new Date().toISOString(), endsAt: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString(),
+    bids: [], winnerId: null, prizeProductId: null, orderId: null, finalizedAt: null,
+    createdAt: new Date().toISOString(),
+  });
+  const err = validateAuction(a, true);
+  if (err) return send(res, 400, { ok: false, error: err });
+  if (b.imageUrl) {
+    try { a.image = await fetchImageToUploads(b.imageUrl, 'auction-' + a.id); }
+    catch (e) { return send(res, 400, { ok: false, error: '画像URLから読み込めませんでした：' + e.message }); }
+  }
+  db.auctions.push(a); saveDB();
+  send(res, 200, { ok: true, auction: auctionAdmin(a) });
+});
+route('PUT', '/api/admin/auctions/:id', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  finalizeAuctions();
+  const a = db.auctions.find((x) => x.id === p.id);
+  if (!a) return send(res, 404, { ok: false, error: 'オークションが見つかりません' });
+  if (a.finalizedAt) return send(res, 400, { ok: false, error: '終了したオークションは編集できません' });
+  const b = await readBody(req);
+  // 入札が入った出品は、価格条件と開始日時の変更を禁止する（入札者との公平性のため）。終了日時の延長と文言の修正は可
+  if (a.bids.length) {
+    if (b.startPrice !== undefined && yen(b.startPrice) !== yen(a.startPrice)) return send(res, 400, { ok: false, error: '入札がある出品の開始価格は変更できません' });
+    if (b.buyNowPrice !== undefined && yen(b.buyNowPrice) !== yen(a.buyNowPrice)) return send(res, 400, { ok: false, error: '入札がある出品の即決価格は変更できません' });
+    if (b.increment !== undefined && yen(b.increment) !== yen(a.increment)) return send(res, 400, { ok: false, error: '入札がある出品の入札単位は変更できません' });
+    if (b.startsAt !== undefined && new Date(b.startsAt).getTime() !== new Date(a.startsAt).getTime()) return send(res, 400, { ok: false, error: '入札がある出品の開始日時は変更できません' });
+    if (b.endsAt !== undefined && new Date(b.endsAt).getTime() < new Date(a.endsAt).getTime()) return send(res, 400, { ok: false, error: '入札がある出品の終了日時は延長のみ可能です' });
+  }
+  auctionFromBody(b, a);
+  const err = validateAuction(a, false);
+  if (err) return send(res, 400, { ok: false, error: err });
+  if (b.image !== undefined) { const v = imageUrlOrEmpty(b.image); if (a.image && a.image !== v) deleteUploadFile(a.image); a.image = v; }
+  if (b.imageUrl) {
+    try {
+      const v = await fetchImageToUploads(b.imageUrl, 'auction-' + a.id);
+      if (a.image && a.image !== v) deleteUploadFile(a.image);
+      a.image = v;
+    } catch (e) { return send(res, 400, { ok: false, error: '画像URLから読み込めませんでした：' + e.message }); }
+  }
+  saveDB();
+  send(res, 200, { ok: true, auction: auctionAdmin(a) });
+});
+route('DELETE', '/api/admin/auctions/:id', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  finalizeAuctions();
+  const a = db.auctions.find((x) => x.id === p.id);
+  if (!a) return send(res, 404, { ok: false, error: 'オークションが見つかりません' });
+  // 安全側：入札がある開催中（未確定）の出品と、落札分の注文が作られた出品は削除できない
+  if (a.bids.length && !a.finalizedAt) return send(res, 400, { ok: false, error: '入札がある開催中の出品は削除できません（終了後に削除してください）' });
+  if (a.orderId) return send(res, 400, { ok: false, error: '落札分の注文が作成されているため削除できません' });
+  // 未注文の落札分商品が残っていれば一緒に削除する
+  if (a.prizeProductId) {
+    const prod = db.products.find((x) => x.id === a.prizeProductId);
+    if (prod) { deleteUploadFile(prod.image && prod.image !== a.image ? prod.image : ''); db.products = db.products.filter((x) => x.id !== prod.id); }
+  }
+  deleteUploadFile(a.image);
+  db.auctions = db.auctions.filter((x) => x.id !== p.id);
+  saveDB();
+  send(res, 200, { ok: true });
+});
+/* オークション画像のアップロード（商品画像と同じ base64＋切り取り方式） */
+route('POST', '/api/admin/auctions/:id/image', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const a = db.auctions.find((x) => x.id === p.id);
+  if (!a) return send(res, 404, { ok: false, error: 'オークションが見つかりません' });
+  const b = await readBody(req);
+  const m = /^data:image\/(jpeg|png);base64,(.+)$/.exec(b.data || '');
+  if (!m) return send(res, 400, { ok: false, error: 'JPEG/PNG画像が必要です' });
+  const ext = m[1] === 'jpeg' ? 'jpg' : 'png';
+  const fname = `auction-${a.id}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${ext}`;
+  fs.writeFileSync(path.join(UPLOAD_DIR, fname), Buffer.from(m[2], 'base64'));
+  deleteUploadFile(a.image);
+  a.image = '/uploads/' + fname;
+  saveDB();
+  send(res, 200, { ok: true, url: a.image, auction: auctionAdmin(a) });
+});
+route('DELETE', '/api/admin/auctions/:id/image', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const a = db.auctions.find((x) => x.id === p.id);
+  if (!a) return send(res, 404, { ok: false, error: 'オークションが見つかりません' });
+  deleteUploadFile(a.image);
+  a.image = '';
+  saveDB();
+  send(res, 200, { ok: true, auction: auctionAdmin(a) });
+});
+
+/* ---- お知らせ管理（買取サイトと共通仕様） ---- */
+function noticeFromBody(b, base) {
+  const n = base;
+  if (b.title !== undefined) n.title = String(b.title).trim();
+  if (b.body !== undefined) n.body = String(b.body);
+  if (b.published !== undefined) n.published = !!b.published;
+  return n;
+}
+route('GET', '/api/admin/notices', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const list = [...db.notices].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  send(res, 200, { ok: true, notices: list });
+});
+route('POST', '/api/admin/notices', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  if (!b.title || !String(b.title).trim()) return send(res, 400, { ok: false, error: 'タイトルが必要です' });
+  const n = noticeFromBody(b, { id: uid(), title: '', body: '', published: false, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+  db.notices.push(n); saveDB();
+  send(res, 200, { ok: true, notice: n });
+});
+route('PUT', '/api/admin/notices/:id', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const n = db.notices.find((x) => x.id === p.id);
+  if (!n) return send(res, 404, { ok: false, error: 'お知らせが見つかりません' });
+  const b = await readBody(req);
+  if (b.title !== undefined && !String(b.title).trim()) return send(res, 400, { ok: false, error: 'タイトルが必要です' });
+  noticeFromBody(b, n);
+  n.updatedAt = new Date().toISOString();
+  saveDB();
+  send(res, 200, { ok: true, notice: n });
+});
+route('DELETE', '/api/admin/notices/:id', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  db.notices = db.notices.filter((x) => x.id !== p.id);
+  saveDB();
+  send(res, 200, { ok: true });
+});
+
 /* ---- Stripe 設定（管理画面） ----
    キーはDBにのみ保持し、レスポンスには設定有無・出所・末尾4文字だけを出す（キー自体は絶対に返さない） */
 function stripeStatusView() {
