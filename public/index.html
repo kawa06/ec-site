@@ -428,7 +428,7 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
       <p>2. ご注文はお申し込みであり、当店が注文を受け付け、本サイト上で注文番号を発行した時点で、当店とお客様との間に売買契約が成立します。ただし、在庫状況の誤り等により商品をご用意できない場合は、第7条に従いご連絡のうえ、注文を取り消させていただくことがあります。</p>
       <p>3. 未成年のお客様は、保護者の同意を得たうえでご注文ください。</p>
       <h3>第4条（価格・在庫・商品の状態）</h3>
-      <p>1. 商品の価格は、本サイトの商品ページに表示する金額（消費税込み）とします。セール価格が表示されている場合は、その価格が適用されます。</p>
+      <p>1. 商品の価格は、本サイトの商品ページに表示する金額<span class="lgTax">（消費税込み）</span>とします。セール価格が表示されている場合は、その価格が適用されます。</p>
       <p>2. トレーディングカード等の商品には中古品が含まれます。商品の状態は商品ページの「状態」欄に記載しますが、微細な傷・擦れ等について感じ方には個人差があることをご了承ください。</p>
       <p>3. 在庫数はできる限り正確に表示しますが、表示と実在庫に差異が生じた場合は、当店からご連絡のうえ、注文の取消しまたは数量の調整をお願いすることがあります。</p>
       <h3>第5条（お支払い）</h3>
@@ -531,7 +531,7 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
         <div class="card">
           <label>商品名</label><input id="aName">
           <label>カテゴリ</label><input id="aCat" placeholder="例：ポケモン">
-          <div class="row"><div style="flex:1"><label>価格（円）</label><input id="aPrice" type="number" min="0"></div><div style="flex:1"><label>セール価格（円・任意）</label><input id="aSalePrice" type="number" min="0"></div></div>
+          <div class="row"><div style="flex:1"><label>価格（円）<span class="taxNote"></span></label><input id="aPrice" type="number" min="0"></div><div style="flex:1"><label>セール価格（円・任意）</label><input id="aSalePrice" type="number" min="0"></div></div>
           <div class="row"><div style="flex:1"><label>在庫数</label><input id="aStock" type="number" min="0" value="1"></div><div style="flex:1"><label>状態（任意）</label><input id="aCondition" placeholder="例：美品／PSA10"></div></div>
           <label>説明（任意）</label><textarea id="aDesc" rows="3"></textarea>
           <label><input type="checkbox" id="aNewBadge" style="width:auto"> 新着バッジを付ける</label>
@@ -547,7 +547,7 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
           <div class="card">
             <label>商品名</label><input id="eName">
             <label>カテゴリ</label><input id="eCat">
-            <div class="row"><div style="flex:1"><label>価格（円）</label><input id="ePrice" type="number" min="0"></div><div style="flex:1"><label>セール価格（円・空欄=セールなし）</label><input id="eSalePrice" type="number" min="0"></div></div>
+            <div class="row"><div style="flex:1"><label>価格（円）<span class="taxNote"></span></label><input id="ePrice" type="number" min="0"></div><div style="flex:1"><label>セール価格（円・空欄=セールなし）</label><input id="eSalePrice" type="number" min="0"></div></div>
             <div class="row"><div style="flex:1"><label>在庫数</label><input id="eStock" type="number" min="0"></div><div style="flex:1"><label>状態（任意）</label><input id="eCondition"></div></div>
             <label>説明（任意）</label><textarea id="eDesc" rows="3"></textarea>
             <label><input type="checkbox" id="eNewBadge" style="width:auto"> 新着バッジを付ける</label>
@@ -563,7 +563,7 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
         <div class="card">
           <label>タイトル</label><input id="auTitle">
           <label>説明（任意）</label><textarea id="auDesc" rows="3"></textarea>
-          <div class="row"><div style="flex:1"><label>開始価格（円）</label><input id="auStartPrice" type="number" min="1" value="1000"></div><div style="flex:1"><label>即決価格（円・0=即決なし）</label><input id="auBuyNow" type="number" min="0" value="0"></div><div style="flex:1"><label>入札単位（円）</label><input id="auIncrement" type="number" min="1" value="100"></div></div>
+          <div class="row"><div style="flex:1"><label>開始価格（円）<span class="taxNote"></span></label><input id="auStartPrice" type="number" min="1" value="1000"></div><div style="flex:1"><label>即決価格（円・0=即決なし）</label><input id="auBuyNow" type="number" min="0" value="0"></div><div style="flex:1"><label>入札単位（円）</label><input id="auIncrement" type="number" min="1" value="100"></div></div>
           <label>開始日時</label><input id="auStartsAt" type="datetime-local">
           <label>終了日時の指定方法</label>
           <div class="row">
@@ -583,7 +583,7 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
           <div class="card">
             <label>タイトル</label><input id="eauTitle">
             <label>説明（任意）</label><textarea id="eauDesc" rows="3"></textarea>
-            <div class="row"><div style="flex:1"><label>開始価格（円）</label><input id="eauStartPrice" type="number" min="1"></div><div style="flex:1"><label>即決価格（円・0=即決なし）</label><input id="eauBuyNow" type="number" min="0"></div><div style="flex:1"><label>入札単位（円）</label><input id="eauIncrement" type="number" min="1"></div></div>
+            <div class="row"><div style="flex:1"><label>開始価格（円）<span class="taxNote"></span></label><input id="eauStartPrice" type="number" min="1"></div><div style="flex:1"><label>即決価格（円・0=即決なし）</label><input id="eauBuyNow" type="number" min="0"></div><div style="flex:1"><label>入札単位（円）</label><input id="eauIncrement" type="number" min="1"></div></div>
             <label>開始日時</label><input id="eauStartsAt" type="datetime-local">
             <label>終了日時</label><input id="eauEndsAt" type="datetime-local">
             <p class="mut">入札が入った出品は、開始価格・即決価格・入札単位・開始日時は変更できません（終了日時は延長のみ可能）。</p>
@@ -633,6 +633,8 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
           <div class="row" style="align-items:center"><span id="sIconPreview"></span><input id="sIconFile" type="file" accept="image/jpeg,image/png" style="flex:1"></div>
           <div class="row"><button type="button" class="btn" id="sIconSet">アイコンを設定（切り取り）</button><button type="button" class="btn hidden" id="sIconDel">アイコンを削除</button></div>
           <p class="mut">JPEG/PNG。画像を選んで「アイコンを設定」を押すと、正方形の切り取り調整が開きます。</p>
+          <label>価格表示（消費税）</label><select id="sTaxMode"><option value="incl">消費税込み（デフォルト）</option><option value="excl">消費税別（注文時に消費税10%を加算）</option></select>
+          <p class="mut">税別にすると、登録価格は税抜として扱われ、お客様画面に「税別」と表示され、注文合計に消費税10%（商品小計＋送料に対して切り捨て）が加わります。過去の注文は変わりません。</p>
           <label>所在地</label><input id="sAddress">
           <label>電話番号（任意・領収書に表示されます）</label><input id="sPhone">
           <label>営業時間</label><input id="sHours">
@@ -737,6 +739,11 @@ try{cart=JSON.parse(localStorage.getItem('ecCart')||'{}')||{};}catch(e){cart={};
 let memberToken=localStorage.getItem('memberToken')||'';
 let adminToken=localStorage.getItem('adminToken')||'';
 const yen=n=>'¥'+Number(n||0).toLocaleString('ja-JP');
+/* 価格表示（消費税）：デフォルトは税込みで従来どおり何も付けない。税別設定のときだけ（税別）表示と消費税行を出す */
+const taxExcl=()=>!!(pub&&pub.shop&&pub.shop.taxMode==='excl');
+const taxTag=()=>taxExcl()?'<span class="mut" style="font-size:11px">（税別）</span>':'';
+const taxFor=(base,mode)=>mode==='excl'?Math.floor(Math.max(0,Number(base)||0)/10):0;
+const orderTaxLine=o=>o&&o.taxMode==='excl'?`消費税（10%）：${yen(o.taxAmount||0)}<br>`:'';
 function msg(t,ok){$('#msg').innerHTML=t?`<div class="${ok?'ok':'err'}">${t}</div>`:'';window.scrollTo(0,0);}
 async function api(path,opts={}){const r=await fetch(path,{headers:{'Content-Type':'application/json',...(opts.headers||{})},...opts});const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(j.error||('HTTP '+r.status));e.status=r.status;throw e;}return j;}
 const mHead=()=>({Authorization:'Bearer '+memberToken});
@@ -800,6 +807,7 @@ function renderLegal(){
   const s=pub.shop;
   const vals={lgName:s.name,lgAddr:s.address,lgHours:s.hours,lgShip:s.shipFrom,lgLegal:s.legal};
   for(const [cls,v] of Object.entries(vals))document.querySelectorAll('.'+cls).forEach(el=>el.textContent=v||(cls==='lgLegal'?'':unset));
+  document.querySelectorAll('.lgTax').forEach(el=>el.textContent=s.taxMode==='excl'?'（消費税別。注文時に商品小計と送料の合計へ消費税10%を加えます）':'（消費税込み）');
 }
 /* 店舗アイコンをお客様画面の店名の左に表示する。未設定なら要素自体を作らず、
    店名のみの従来レイアウトのまま（余白も生じない） */
@@ -845,8 +853,8 @@ function badgesHtml(p){
   return h;
 }
 function priceHtml(p){
-  if(p.salePrice!=null)return `<span class="oldprice">${yen(p.price)}</span><span class="saleprice">${yen(p.salePrice)}</span>`;
-  return yen(p.price);
+  if(p.salePrice!=null)return `<span class="oldprice">${yen(p.price)}</span><span class="saleprice">${yen(p.salePrice)}</span>${taxTag()}`;
+  return yen(p.price)+taxTag();
 }
 function stockHtml(p){
   if(p.soldOut)return '<span class="stockout">売り切れ</span>';
@@ -878,7 +886,7 @@ function renderProducts(){
   else list=[...list].sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)));
   list.forEach(p=>{
     const d=document.createElement('div'); d.className='card'+(p.soldOut?' soldout':'');
-    d.innerHTML=`<div class="thumbWrap">${p.image?`<img class="thumb" loading="lazy" src="${p.image}" alt="">`:`<div class="thumbNone">${esc((p.name||'').slice(0,1))}</div>`}<div class="badgeRow">${badgesHtml(p)}</div><span class="pricePill">${yen(p.effectivePrice!=null?p.effectivePrice:p.price)}</span></div>
+    d.innerHTML=`<div class="thumbWrap">${p.image?`<img class="thumb" loading="lazy" src="${p.image}" alt="">`:`<div class="thumbNone">${esc((p.name||'').slice(0,1))}</div>`}<div class="badgeRow">${badgesHtml(p)}</div><span class="pricePill">${yen(p.effectivePrice!=null?p.effectivePrice:p.price)}${taxExcl()?" 税別":""}</span></div>
       <div class="cname">${esc(p.name)} <span class="mut">${esc(p.category||'')}</span></div>
       <div class="price">${priceHtml(p)}</div>
       <div class="sub">${stockHtml(p)}${p.condition?` <span class="mut">状態：${esc(p.condition)}</span>`:''}</div>
@@ -987,9 +995,9 @@ async function loadAuctions(){
     box.innerHTML='';
     auctionsCache.forEach(a=>{
       const d=document.createElement('div'); d.className='card'; d.style.marginBottom='10px';
-      d.innerHTML=`<div class="thumbWrap">${a.image?`<img class="thumb" loading="lazy" src="${a.image}" alt="">`:`<div class="thumbNone">${esc((a.title||'').slice(0,1))}</div>`}<div class="badgeRow">${auctionStatusBadge(a)}</div><span class="pricePill">現在 ${yen(a.currentPrice)}</span></div>
+      d.innerHTML=`<div class="thumbWrap">${a.image?`<img class="thumb" loading="lazy" src="${a.image}" alt="">`:`<div class="thumbNone">${esc((a.title||'').slice(0,1))}</div>`}<div class="badgeRow">${auctionStatusBadge(a)}</div><span class="pricePill">現在 ${yen(a.currentPrice)}${taxExcl()?" 税別":""}</span></div>
         <div class="cname"><b>${esc(a.title)}</b></div>
-        <div class="price">現在 ${yen(a.currentPrice)}</div>
+        <div class="price">現在 ${yen(a.currentPrice)}${taxTag()}</div>
         <div class="sub">入札 ${a.bidCount} 件 ／ <span data-remain="${a.id}">${auctionRemainText(a)}</span>${a.buyNowPrice>0?` ／ 即決 ${yen(a.buyNowPrice)}`:''}</div>
         <div class="row"><button class="btn primary" data-detail="${a.id}">詳細・入札する</button></div>`;
       d.querySelector('[data-detail]').onclick=()=>showAuctionDetail(a.id);
@@ -1039,7 +1047,7 @@ async function refreshAuctionDetail(){
       ${auctionStatusBadge(a)}
       <h2 style="margin-top:4px">${esc(a.title)}</h2>
       ${a.description?`<p style="white-space:pre-wrap">${esc(a.description)}</p>`:''}
-      <div class="price" style="font-size:26px">現在 ${yen(a.currentPrice)}</div>
+      <div class="price" style="font-size:26px">現在 ${yen(a.currentPrice)}${taxTag()}</div>${taxExcl()?'<p class="mut">表示価格は消費税別です。落札後の購入手続きで、落札額と送料の合計に消費税10%が加わります。</p>':''}
       <p>入札 ${a.bidCount} 件${top?` ／ 最高額入札者：${esc(a.topBidder||'')} 様`:''}<br>
       開始価格：${yen(a.startPrice)}${a.buyNowPrice>0?` ／ 即決価格：${yen(a.buyNowPrice)}`:''} ／ 入札単位：${yen(a.increment)}<br>
       開始：${fmtDate(a.startsAt)} ／ 終了：${fmtDate(a.endsAt)}<br>
@@ -1083,7 +1091,7 @@ function openPrizeCheckout(entry){
   $('#prizeInfo').innerHTML=`<div class="card">
     ${entry.image?`<img class="thumb" src="${entry.image}" alt="">`:''}
     <div class="cname"><b>${esc(entry.prizeName||entry.title)}</b></div>
-    <div class="price">落札額 ${yen(entry.prizePrice)}</div>
+    <div class="price">落札額 ${yen(entry.prizePrice)}${taxTag()}</div>
     ${entry.prizeExpiresAt?`<p class="mut" style="margin:4px 0 0">購入期限：${fmtDate(entry.prizeExpiresAt)} までにお手続きください。</p>`:''}
   </div>`;
   $('#prizeResult').innerHTML='';
@@ -1119,7 +1127,8 @@ function updatePrizeSummary(){
   if(!method)shipText='配送方法を選択してください';
   else if(ship===null)shipText='都道府県を選択すると確定します';
   else shipText=yen(ship)+(pub.freeShippingThreshold>0&&subtotal>=pub.freeShippingThreshold?'（送料無料の条件を満たしています）':'');
-  box.innerHTML=`<div class="card" style="background:#faf8f3">落札額：${yen(subtotal)}<br>送料：${shipText}<br><b>総合計：${ship===null?'―':yen(subtotal+ship)}</b></div>`;
+  const tax=ship===null?0:taxFor(subtotal+ship,pub.shop&&pub.shop.taxMode);
+  box.innerHTML=`<div class="card" style="background:#faf8f3">落札額：${yen(subtotal)}${taxExcl()?'（税別）':''}<br>送料：${shipText}<br>${taxExcl()&&ship!==null?`消費税（10%）：${yen(tax)}<br>`:''}<b>総合計：${ship===null?'―':yen(subtotal+ship+tax)}</b></div>`;
 }
 $('#zPrefecture').addEventListener('change',updatePrizeSummary);
 attachZipFill('zPostal','zPrefecture','zAddress');
@@ -1224,7 +1233,8 @@ function updateOrderSummary(){
   if(!method)shipText='配送方法を選択してください';
   else if(ship===null)shipText='都道府県を選択すると確定します';
   else shipText=yen(ship)+(pub.freeShippingThreshold>0&&subtotal>=pub.freeShippingThreshold?'（送料無料の条件を満たしています）':'');
-  box.innerHTML=`<div class="card" style="background:#faf8f3">商品小計：${yen(subtotal)}<br>送料：${shipText}<br><b>総合計：${ship===null?'―':yen(subtotal+ship)}</b></div>`;
+  const tax=ship===null?0:taxFor(subtotal+ship,pub.shop&&pub.shop.taxMode);
+  box.innerHTML=`<div class="card" style="background:#faf8f3">商品小計：${yen(subtotal)}${taxExcl()?'（税別）':''}<br>送料：${shipText}<br>${taxExcl()&&ship!==null?`消費税（10%）：${yen(tax)}<br>`:''}<b>総合計：${ship===null?'―':yen(subtotal+ship+tax)}</b></div>`;
 }
 function renderCart(){
   const area=$('#cartArea');
@@ -1238,8 +1248,8 @@ function renderCart(){
     <td><input type="number" min="1" max="${e.product.stock}" value="${e.qty}" style="width:76px" data-qty="${e.product.id}"></td>
     <td>${yen(line)}</td><td><button class="btn" data-del="${e.product.id}">削除</button></td></tr>`;
   }).join('');
-  area.innerHTML=`<table><tr><th>商品</th><th>価格</th><th>数量</th><th>小計</th><th></th></tr>${rows}</table>
-    <p style="text-align:right">商品小計：${yen(subtotal)}<br><span class="mut">送料は配送方法と都道府県で変わります。下の注文フォームで選ぶと、送料と総合計が表示されます。</span></p>`;
+  area.innerHTML=`<table><tr><th>商品</th><th>価格${taxExcl()?'（税別）':''}</th><th>数量</th><th>小計</th><th></th></tr>${rows}</table>
+    <p style="text-align:right">商品小計：${yen(subtotal)}${taxExcl()?'（税別）':''}<br><span class="mut">送料は配送方法と都道府県で変わります。下の注文フォームで選ぶと、送料${taxExcl()?'と消費税':''}と総合計が表示されます。</span></p>`;
   area.querySelectorAll('[data-qty]').forEach(inp=>inp.onchange=()=>{
     const p=pub.products.find(x=>x.id===inp.dataset.qty);
     let v=Math.max(1,parseInt(inp.value)||1);
@@ -1389,7 +1399,7 @@ function orderHtml(o,allowPay){
     ${trackingLineHtml(o)}
     ${o.shipMemo?`<br>発送メモ：${esc(o.shipMemo)}`:''}
     <table><tr><th>商品</th><th>価格</th><th>数量</th><th>小計</th></tr>${items}</table>
-    <p style="text-align:right">商品小計：${yen(o.subtotal)}<br>送料：${yen(o.shippingFee)}<br><b>総合計：${yen(o.total)}</b></p>
+    <p style="text-align:right">商品小計：${yen(o.subtotal)}${o.taxMode==='excl'?'（税別）':''}<br>送料：${yen(o.shippingFee)}<br>${orderTaxLine(o)}<b>総合計：${yen(o.total)}</b></p>
     ${allowPay&&!o.paid&&pub.stripeEnabled&&o.payMethod==='stripe'&&o.status!=='キャンセル'?`<button class="btn primary" onclick="startCheckout('${o.number}','${esc(o.customer.phone)}')">カードで支払う（${yen(o.total)}）</button>`:''}
   </div>`;
 }
@@ -1640,7 +1650,7 @@ function adminOrderCardHtml(o,interactive){
     配送方法：${esc(o.deliveryMethodName||'―')}
     ${o.customer.note?`<br>備考：${esc(o.customer.note)}`:''}
     <table><tr><th>商品</th><th>価格</th><th>数量</th><th>小計</th></tr>${items}</table>
-    <p style="text-align:right">商品小計：${yen(o.subtotal)}<br>送料：${yen(o.shippingFee)}<br><b>総合計：${yen(o.total)}</b></p>
+    <p style="text-align:right">商品小計：${yen(o.subtotal)}${o.taxMode==='excl'?'（税別）':''}<br>送料：${yen(o.shippingFee)}<br>${orderTaxLine(o)}<b>総合計：${yen(o.total)}</b></p>
     ${interactive?`<div class="row">
       <select id="ost-${o.id}" style="width:auto">${adminData.statuses.map(s=>`<option ${s===o.status?'selected':''}>${s}</option>`).join('')}</select>
       <input id="omemo-${o.id}" placeholder="発送メモ（任意）" value="${esc(o.shipMemo||'')}" style="flex:1;min-width:180px">
@@ -1669,8 +1679,10 @@ window.printReceipt=id=>{
   // 発行日は印刷日ではなく、支払い完了日（無い場合は注文日）を使う
   const issueSrc=o.paidAt||o.createdAt;
   const issueDate=issueSrc?new Date(issueSrc).toLocaleDateString('ja-JP',{year:'numeric',month:'long',day:'numeric'}):'';
-  // 消費税の内訳：税込価格の内消費税額（税率10%として計算）
-  const tax=Math.floor(Number(o.total||0)*10/110);
+  // 消費税の内訳：税込み注文は税込額の内消費税、税別注文は注文に記録された税額を使う
+  const taxExclOrder=o.taxMode==='excl';
+  const tax=taxExclOrder?Number(o.taxAmount||0):Math.floor(Number(o.total||0)*10/110);
+  const taxBase=Number(o.subtotal||0)+Number(o.shippingFee||0);
   const payLabel=o.payMethod==='stripe'?'クレジットカード払い':'銀行振込等';
   const itemRows=(o.items||[]).map(it=>`<tr><td>${esc(it.name)}</td><td class="r-num">${it.qty}</td><td class="r-num">${yen(it.unitPrice)}</td><td class="r-num">${yen(it.unitPrice*it.qty)}</td></tr>`).join('');
   $('#receiptPrint').innerHTML=`<div class="receipt">
@@ -1683,9 +1695,10 @@ window.printReceipt=id=>{
       <tr><th>品目</th><th class="r-num">数量</th><th class="r-num">単価</th><th class="r-num">金額</th></tr>
       ${itemRows}
       <tr><td colspan="3">送料（${esc(o.deliveryMethodName||'配送')}）</td><td class="r-num">${yen(o.shippingFee)}</td></tr>
+      ${taxExclOrder?`<tr><td colspan="3">消費税（10%）</td><td class="r-num">${yen(tax)}</td></tr>`:''}
       <tr class="r-total"><td colspan="3">合計（税込）</td><td class="r-num">${yen(o.total)}</td></tr>
     </table>
-    <p class="r-note">内訳：10%対象 ${yen(o.total)}（内消費税 ${yen(tax)}）<br>お支払い方法：${payLabel}</p>
+    <p class="r-note">内訳：10%対象 ${yen(taxExclOrder?taxBase:o.total)}（${taxExclOrder?'消費税':'内消費税'} ${yen(tax)}）<br>お支払い方法：${payLabel}</p>
     <div class="r-issuer">
       <div class="r-shop">${esc(s.shopName||'カードショップ')}</div>
       ${s.address?`<div>${esc(s.address)}</div>`:''}
@@ -1729,7 +1742,14 @@ function renderAdminSettings(){
   $('#sLegal').value=s.legal; $('#sShipFrom').value=s.shipFrom;
   $('#sOrigin').innerHTML=adminData.prefectures.map(p=>`<option ${p===s.originPrefecture?'selected':''}>${p}</option>`).join('');
   $('#sFreeTh').value=s.freeShippingThreshold;
+  $('#sTaxMode').value=s.taxMode==='excl'?'excl':'incl';
+  updateTaxNotes();
   renderDmList();
+}
+/* 価格入力欄の税表示メモ：現在の価格表示設定（税込み／税別）に合わせて入力ミスを防ぐ */
+function updateTaxNotes(){
+  const excl=adminData&&adminData.settings&&adminData.settings.taxMode==='excl';
+  document.querySelectorAll('.taxNote').forEach(el=>el.textContent=excl?'（税別で入力）':'（税込で入力）');
 }
 /* 店舗アイコン：管理画面でのプレビュー表示と設定・削除。
    未設定のときはお客様画面に何も出さず、店名のみの従来表示になる */
@@ -1755,7 +1775,7 @@ $('#sIconDel').onclick=async()=>{
 };
 $('#sSave').onclick=async()=>{
   try{
-    await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddress').value,hours:$('#sHours').value,phone:$('#sPhone').value.trim(),invoiceNumber:$('#sInvoice').value.trim(),legal:$('#sLegal').value,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0)})});
+    await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddress').value,hours:$('#sHours').value,phone:$('#sPhone').value.trim(),invoiceNumber:$('#sInvoice').value.trim(),legal:$('#sLegal').value,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0),taxMode:$('#sTaxMode').value})});
     msg('設定を保存しました',1); loadAdmin(); loadPublic();
   }catch(e){msg(e.message);}
 };
