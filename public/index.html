@@ -119,10 +119,61 @@ img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px
 .receipt .r-issuer{margin-top:34px;margin-left:auto;width:fit-content;min-width:260px;font-size:13px;line-height:1.8}
 .receipt .r-issuer .r-shop{font-size:17px;font-weight:800}
 @page{size:A4 portrait;margin:15mm}
+/* 印刷は3種類（領収書A4／商品バーコードラベルA4／店頭レシート80mm）を body のクラスで切り替える。
+   クラスが無いときは従来どおり領収書だけを出す（領収書印刷の従来動作を壊さない） */
+@page register80{size:80mm auto;margin:4mm}
+@page labelA4{size:A4 portrait;margin:15mm}
+@page labelQL29{size:62mm 29mm;margin:0}
+@page labelQL100{size:62mm 100mm;margin:0}
+#labelPrint,#registerReceiptPrint{display:none}
+#registerReceiptPrint{page:register80}
+#labelPrint{page:labelA4}
+#labelPrint.ql29{page:labelQL29}
+#labelPrint.ql100{page:labelQL100}
 @media print{
-  body>*:not(#receiptPrint){display:none!important}
-  #receiptPrint{display:block!important}
+  body>*{display:none!important}
+  body.print-labels #labelPrint{display:block!important}
+  body.print-register #registerReceiptPrint{display:block!important}
+  body:not(.print-labels):not(.print-register) #receiptPrint{display:block!important}
 }
+/* 商品バーコードラベル（A4に3列／Brother QL 62mm連続。商品名・価格・バーコード・番号）。
+   バーコードはベクターSVG（クワイエットゾーン込み）で、印刷時にぼやけない */
+.labelSheet{display:grid;grid-template-columns:repeat(3,1fr);gap:4mm}
+.barcodeLabel{border:1px dashed #999;padding:3mm 2mm;text-align:center;color:#000;break-inside:avoid;page-break-inside:avoid;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.barcodeLabel svg,.editBarcode svg,.memberCardBarcode svg{shape-rendering:crispEdges}
+/* Brother QL 62×29mm：1枚＝1ページ。商品名2行＋価格＋バーコード＋番号が29mmに収まる寸法 */
+.labelSheet.ql29{display:block}
+.labelSheet.ql29 .barcodeLabel{width:62mm;height:29mm;border:none;padding:1.2mm 3mm;overflow:hidden;line-height:1.15;page-break-after:always;break-after:page}
+.labelSheet.ql29 .barcodeLabel:last-child{page-break-after:auto;break-after:auto}
+.labelSheet.ql29 .blName{font-size:9pt;min-height:0;line-height:1.15}
+.labelSheet.ql29 .blPrice{font-size:11pt;margin:0.3mm 0}
+.labelSheet.ql29 .barcodeLabel svg{height:7.5mm}
+.labelSheet.ql29 .blNumber{font-size:8.5pt;margin-top:0.3mm}
+/* Brother QL 62×100mm：1枚＝1ページ。大きく読みやすく */
+.labelSheet.ql100{display:block}
+.labelSheet.ql100 .barcodeLabel{width:62mm;height:100mm;border:none;padding:5mm 4mm;overflow:hidden;page-break-after:always;break-after:page}
+.labelSheet.ql100 .barcodeLabel:last-child{page-break-after:auto;break-after:auto}
+.labelSheet.ql100 .blName{font-size:14pt;-webkit-line-clamp:3;min-height:0}
+.labelSheet.ql100 .blPrice{font-size:20pt;margin:3mm 0}
+.labelSheet.ql100 .barcodeLabel svg{height:24mm}
+.labelSheet.ql100 .blNumber{font-size:13pt;margin-top:2mm}
+.barcodeLabel .blName{font-size:11pt;font-weight:700;line-height:1.3;min-height:2.6em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.barcodeLabel .blPrice{font-size:14pt;font-weight:800;margin:1mm 0}
+.barcodeLabel .blPrice .blTax{font-size:9pt;font-weight:400}
+.barcodeLabel svg{display:block;width:100%;height:14mm}
+.barcodeLabel .blNumber{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11pt;font-weight:700;letter-spacing:.18em;margin-top:1mm}
+/* 店頭レシート（80mm幅想定。A4で印刷しても中央に同じ幅で出る） */
+.regReceipt{width:72mm;margin:0 auto;color:#000;font-size:12px;line-height:1.6;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.regReceipt .rrShop{text-align:center;font-size:16px;font-weight:800}
+.regReceipt .rrShop img{width:12mm;height:12mm;border-radius:50%;object-fit:cover;display:block;margin:0 auto 2mm}
+.regReceipt .rrTitle{text-align:center;letter-spacing:.4em;font-weight:700;margin:2mm 0}
+.regReceipt .rrMeta{text-align:center;font-size:11px}
+.regReceipt table{width:100%;border-collapse:collapse;margin:2mm 0}
+.regReceipt td{padding:1mm 0;vertical-align:top}
+.regReceipt td.rrNum{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.regReceipt .rrSep{border-top:1px dashed #000;margin:2mm 0}
+.regReceipt .rrTotal{font-size:18px;font-weight:800;text-align:right}
+.regReceipt .rrNote{font-size:11px;text-align:center;margin-top:3mm}
 h2{margin:18px 0 8px}h3{margin:14px 0 6px}
 footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-size:13px}
 
@@ -209,6 +260,46 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
 .sortRow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .sortRow select{width:auto;margin:0;padding:8px;font-size:14px;min-height:40px}
 .stockok{color:var(--ok)} .stocklow{color:var(--warn)} .stockout{color:var(--mut)}
+/* 会員証（マイページ）：白地のカードに店名・氏名・Code 128バーコード・会員番号。
+   バーコードはスマホ画面から店頭リーダーで読めるよう横幅いっぱいに大きく出す */
+.memberCard{background:#fff;border:1px solid var(--line);border-radius:8px;padding:16px;margin:0 0 12px;text-align:center}
+.memberCardShop{display:flex;align-items:center;justify-content:center;gap:8px;font-size:17px;font-weight:800;color:var(--ink)}
+.memberCardShop img{width:36px;height:36px;border-radius:50%;object-fit:cover;border:1px solid var(--line);background:#fff}
+.memberCardLabel{font-size:12px;color:var(--mut);letter-spacing:.2em;margin-top:2px}
+.memberCardName{font-size:17px;font-weight:700;color:var(--ink);margin:10px 0 4px}
+.memberCardBarcode{background:#fff;padding:8px 4px 2px}
+.memberCardBarcode svg{display:block;width:100%;max-width:440px;height:88px;margin:0 auto}
+.memberCardNumber{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:20px;font-weight:700;letter-spacing:.18em;color:var(--ink);font-variant-numeric:tabular-nums;margin-top:2px}
+.memberCardNote{font-size:12px;color:var(--mut);margin:6px 0 0}
+/* お客様一覧の会員番号検索で完全一致した行の強調 */
+tr.memberExact td{background:var(--acc-soft)}
+/* 店舗限定ポイント（マイページ残高・履歴／管理画面の会員詳細） */
+.pointCard{background:#fff;border:1px solid var(--line);border-radius:8px;padding:16px;margin:0 0 12px}
+.pointBalance{font-size:28px;font-weight:800;color:var(--ink);font-variant-numeric:tabular-nums}
+.pointBalance small{font-size:14px;font-weight:700;color:var(--ink-sub)}
+.pointHistory{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+.pointHistory th,.pointHistory td{border-bottom:1px solid var(--line);padding:6px 4px;text-align:left;vertical-align:top}
+.pointPlus{color:var(--ok);font-weight:700}.pointMinus{color:var(--acc);font-weight:700}
+/* 統一スキャン欄（店舗管理の上部に常時表示。商品=店頭レジへ／会員=会員詳細・ポイントへ） */
+.scanCard{border:2px solid var(--ink);border-radius:8px;padding:12px;margin:0 0 14px;background:#fff}
+.scanCard label{font-weight:800}
+.scanCard input{font-size:18px;height:52px;margin:6px 0 0}
+.scanNote{min-height:1.4em;margin:6px 0 0}
+/* 商品バーコード表示（管理の商品一覧・編集フォーム。お客様画面には出さない） */
+.productBarcode{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:700;letter-spacing:.12em}
+.editBarcode{background:#fff;border:1px solid var(--line);border-radius:8px;padding:10px;text-align:center;margin:6px 0}
+.editBarcode svg{display:block;width:100%;max-width:360px;height:72px;margin:0 auto}
+.editBarcode .productBarcode{font-size:18px}
+/* 店頭レジ（支払い画面）：明細・合計・会計ボタン */
+.regLines{width:100%;border-collapse:collapse;font-size:15px}
+.regLines th,.regLines td{border-bottom:1px solid var(--line);padding:8px 4px;text-align:left;vertical-align:middle}
+.regLines td.regNum,.regLines th.regNum{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.regLines input.regQty{width:72px;margin:0;text-align:right}
+.regLines tr.regOver td{background:var(--acc-soft)}
+.regTotalBox{text-align:right;margin:10px 0;font-variant-numeric:tabular-nums}
+.regGrandTotal{font-size:30px;font-weight:800;color:var(--ink)}
+.regCheckoutBtn{width:100%;min-height:60px;font-size:20px}
+.regMemberBox{background:var(--bg-sub);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:0 0 10px}
 </style>
 </head>
 <body>
@@ -241,6 +332,7 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
   </div>
   <nav id="adminNav">
     <button data-t="aSecProducts">商品管理</button>
+    <button data-t="aSecRegister">店頭レジ</button>
     <button data-t="aSecAuctions">オークション</button>
     <button data-t="aSecNotices">お知らせ</button>
     <button data-t="aSecOrders">注文一覧</button>
@@ -387,6 +479,7 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
     <div class="listHead"><h2>マイページ</h2><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
     <p style="margin:0 0 6px"><button class="btn backToList">← 商品リストに戻る</button></p>
     <div id="myInfo"></div>
+    <div id="myPoints"></div>
     <h3>登録情報の編集</h3>
     <div class="card" id="myProfile"></div>
     <h3>注文履歴</h3>
@@ -396,7 +489,7 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
     <p><button class="btn" id="logoutBtn">ログアウト</button></p>
     <h3>退会</h3>
     <div class="card">
-      <p class="mut" style="margin-top:0">退会すると、登録した個人情報（氏名・メールアドレス・電話番号・住所）は削除され、同じアカウントではログインできなくなります。過去のご注文の記録は、お客様の個人情報を匿名化したうえで、店舗の記録として残ります。進行中のご注文がある場合は退会できません。</p>
+      <p class="mut" style="margin-top:0">退会すると、登録した個人情報（氏名・メールアドレス・電話番号・住所）は削除され、同じアカウントではログインできなくなります。会員番号は廃止され、ポイント残高は失効します。過去のご注文の記録は、お客様の個人情報を匿名化したうえで、店舗の記録として残ります。進行中のご注文がある場合は退会できません。</p>
       <button class="btn danger" id="withdrawOpenBtn">退会する</button>
       <div id="withdrawForm" class="hidden">
         <p><b>本当に退会しますか？</b>この操作は取り消せません。</p>
@@ -526,6 +619,33 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
     <div class="listHead"><h2>店舗管理</h2><button id="adminMenuBtn" class="burger hidden" aria-label="管理メニューを開く"><span></span><span></span><span></span></button></div>
     <div id="adminAuth"></div>
     <div id="adminBody" class="hidden">
+      <!-- 統一スキャン欄：商品バーコード（P…）を読むと店頭レジ（支払い画面）へ自動で移って明細に追加され、
+           会員証（M…）を読むと会員詳細・ポイントが開く（会計中は会員を紐付けて支払い画面に留まる） -->
+      <div class="scanCard">
+        <label for="aScanInput">バーコード読み取り（商品・会員証）</label>
+        <div class="row" style="align-items:center">
+          <input id="aScanInput" placeholder="バーコードを読み取る（商品 P…／会員 M…）" autocomplete="off" style="flex:1;margin:0">
+          <button type="button" class="btn hidden" id="aScanCameraBtn">カメラで読み取る</button>
+        </div>
+        <p class="mut scanNote" id="aScanNote">商品バーコードを読み取ると、店頭レジの支払い画面に自動で移ります。USB／Bluetoothバーコードリーダーはこの欄に入力されます。</p>
+        <div id="aScanCamera" class="hidden"><video id="aScanVideo" playsinline muted style="width:100%;max-width:420px;border-radius:8px;background:#000"></video><p><button type="button" class="btn" id="aScanCameraStop">カメラを止める</button></p></div>
+      </div>
+      <div id="aSecRegister">
+        <h3>店頭レジ（支払い）</h3>
+        <div class="card">
+          <label for="regScanInput">商品バーコードを読み取る（続けて読み取れます。会員証を読むとポイント用に紐付きます）</label>
+          <input id="regScanInput" placeholder="商品 P…／会員 M…" autocomplete="off" style="font-size:18px;height:52px">
+          <p class="mut scanNote" id="regScanNote"></p>
+          <div id="regMember"></div>
+          <div id="regLines"></div>
+          <div id="regTotals" class="regTotalBox"></div>
+          <label>支払い方法（記録のみ）</label>
+          <select id="regPayMethod"><option>現金</option><option>カード</option><option>電子マネー</option><option>QRコード決済</option><option>その他</option></select>
+          <button type="button" class="btn primary regCheckoutBtn" id="regCheckout">会計（レシートを出す）</button>
+          <div class="row" style="margin-top:8px"><button type="button" class="btn" id="regClear">明細をすべて消す</button></div>
+          <div id="regLastSale"></div>
+        </div>
+      </div>
       <div id="aSecProducts">
         <h3>商品を登録</h3>
         <div class="card">
@@ -540,8 +660,20 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
           <label>商品画像（JPEG/PNG・任意。選ぶと切り取り調整が開きます）</label><input id="aImage" type="file" accept="image/jpeg,image/png">
           <label>画像URLから読み込む（任意・入力した場合はファイルより優先されます）</label><input id="aImageUrl" placeholder="https://example.com/product.jpg">
           <button class="btn primary" id="aAddProduct">商品を登録</button>
+          <p class="mut">商品バーコード（P…）は登録時に自動で発行されます。発行後は変更できません。</p>
         </div>
         <h3>登録済み商品</h3>
+        <div class="row" style="align-items:center;margin-bottom:8px">
+          <label style="margin:0">ラベルサイズ</label>
+          <select id="aLabelSize" style="width:auto;margin:0">
+            <option value="a4">A4（3列・複数ラベル）</option>
+            <option value="ql29">Brother QL 62×29mm（連続ラベル・1枚ずつ）</option>
+            <option value="ql100">Brother QL 62×100mm（連続ラベル・1枚ずつ）</option>
+          </select>
+          <button type="button" class="btn" id="aPrintSelectedLabels">選択した商品のバーコードラベルを印刷</button>
+          <button type="button" class="btn" id="aPrintAllLabels">全商品のバーコードラベルを印刷</button>
+        </div>
+        <p class="mut">バーコードはベクター（SVG）で印刷されるため、拡大してもぼやけません。QLを選ぶと62mm幅・1枚ずつ改ページするレイアウトになります（プリンター側でも同じラベルサイズを選んでください）。</p>
         <div id="aProducts"></div>
         <div id="aProductEdit" class="hidden">
           <h3>商品を編集</h3>
@@ -555,6 +687,9 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
             <label><input type="checkbox" id="eNewBadge" style="width:auto"> 新着バッジを付ける</label>
             <label><input type="checkbox" id="eNoSmall" style="width:auto"> 小型配送不可（ネコポス等の小型配送を選べなくします）</label>
             <label>公開状態</label><select id="eActive"><option value="1">公開中</option><option value="0">停止</option></select>
+            <label>商品バーコード（発行済み・変更できません）</label>
+            <div id="eBarcode" class="editBarcode"></div>
+            <div class="row"><button type="button" class="btn" id="ePrintLabel">この商品のバーコードラベルを印刷（上のラベルサイズで）</button></div>
             <label>画像URLから読み込む（任意・入力すると現在の画像と差し替えます）</label><input id="eImageUrl" placeholder="https://example.com/product.jpg">
             <div class="row"><button class="btn primary" id="eSave">変更を保存</button><button class="btn" id="eCancel">キャンセル</button></div>
           </div>
@@ -625,7 +760,16 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
       </div>
       <div id="aSecMembers">
         <h3>お客様一覧</h3>
+        <p class="mut">会員証のバーコードをバーコードリーダーで読み取る（または会員番号を入力する）と、その会員を検索できます。完全一致すると会員詳細とポイント操作が開きます。</p>
+        <div class="row" style="align-items:center">
+          <input id="aMemberSearch" placeholder="会員番号で検索（例：M0000019）" autocomplete="off" style="flex:1;margin:0">
+          <button type="button" class="btn hidden" id="aMemberCameraBtn">カメラで読み取る</button>
+          <button type="button" class="btn" id="aMemberSearchClear">クリア</button>
+        </div>
+        <p class="mut" id="aMemberSearchNote"></p>
+        <div id="aMemberCamera" class="hidden"><video id="aMemberVideo" playsinline muted style="width:100%;max-width:420px;border-radius:8px;background:#000"></video><p><button type="button" class="btn" id="aMemberCameraStop">カメラを止める</button></p></div>
         <div id="aMembers"></div>
+        <div id="aMemberDetail"></div>
       </div>
       <div id="aSecSettings">
         <h3>店舗情報・送料設定</h3>
@@ -637,6 +781,10 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
           <p class="mut">JPEG/PNG。画像を選んで「アイコンを設定」を押すと、正方形の切り取り調整が開きます。</p>
           <label>価格表示（消費税）</label><select id="sTaxMode"><option value="incl">消費税込み（デフォルト）</option><option value="excl">消費税別（注文時に消費税10%を加算）</option></select>
           <p class="mut">全体設定です。商品ごとに「消費税：税込み／税別」を選んだ商品は、そちらが優先されます（未選択の商品はこの全体設定に従います）。税別の商品は登録価格が税抜として扱われ、お客様画面に「税別」と表示されます。注文時は、税別商品の合計と、全体設定が税別の場合の送料を合わせた課税対象額に、消費税10%（切り捨て）が1回だけ加わります。過去の注文は変わりません。</p>
+          <label>店舗限定ポイント</label>
+          <label style="font-weight:400"><input type="checkbox" id="sPointsEnabled" style="width:auto"> ポイントを有効にする（店頭で会員証バーコードを読み取って付与・使用）</label>
+          <div class="row" style="align-items:center"><span>購入金額</span><input id="sPointEarnAmount" type="number" min="1" step="1" style="width:110px;margin:0"><span>円ごとに</span><input id="sPointEarnPoints" type="number" min="1" step="1" style="width:90px;margin:0"><span>ポイント付与（端数切り捨て）</span></div>
+          <p class="mut">店舗でのお買い物専用です。オンライン注文へのポイント付与・使用は行いません。設定の変更は今後の付与にだけ効き、過去の付与・残高は変わりません。有効期限はありません（退会時に失効します）。</p>
           <label>所在地</label><input id="sAddress">
           <label>電話番号（任意・領収書に表示されます）</label><input id="sPhone">
           <label>営業時間</label><input id="sHours">
@@ -732,6 +880,10 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
 </div>
 <!-- 領収書の印刷専用エリア（印刷時にだけ表示され、注文データが差し込まれる） -->
 <div id="receiptPrint"></div>
+<!-- 商品バーコードラベルの印刷専用エリア（A4・3列） -->
+<div id="labelPrint"></div>
+<!-- 店頭レシートの印刷専用エリア（80mm幅想定・A4でも印刷可） -->
+<div id="registerReceiptPrint"></div>
 <script>
 const $=s=>document.querySelector(s);
 let pub=null;
@@ -772,6 +924,159 @@ const mHead=()=>({Authorization:'Bearer '+memberToken});
 const aHead=()=>({Authorization:'Bearer '+adminToken});
 function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 const fmtDate=s=>s?new Date(s).toLocaleString('ja-JP'):'';
+/* CODE128_START */
+/* Code 128（コードセットB）バーコードの自前エンコーダ。外部CDN・ライブラリは使わない。
+   各シンボル値はバー／スペース交互の幅（モジュール数）で表し、合計は11モジュール
+   （ストップのみ13モジュール）。チェックサムは (スタート値 + Σ 位置×値) mod 103 */
+const CODE128_PATTERNS=['212222','222122','222221','121223','121322','131222','122213','122312','132212','221213','221312','231212','112232','122132','122231','113222','123122','123221','223211','221132','221231','213212','223112','312131','311222','321122','321221','312212','322112','322211','212123','212321','232121','111323','131123','131321','112313','132113','132311','211313','231113','231311','112133','112331','132131','113123','113321','133121','313121','211331','231131','213113','213311','213131','311123','311321','331121','312113','312311','332111','314111','221411','431111','111224','111422','121124','121421','141122','141221','112214','112412','122114','122411','142112','142211','241211','221114','413111','241112','134111','111242','121142','121241','114212','124112','124211','411212','421112','421211','212141','214121','412121','111143','111341','131141','114113','114311','411113','411311','113141','114131','311141','411131','211412','211214','211232','2331112'];
+function code128Values(text){
+  const s=String(text||'');
+  if(!s)return null;
+  const data=[];
+  for(const ch of s){
+    const c=ch.charCodeAt(0);
+    if(c<32||c>126)return null; /* コードセットBはASCII 32〜126のみ */
+    data.push(c-32);
+  }
+  let sum=104; /* スタートB */
+  data.forEach((v,i)=>{sum+=(i+1)*v;});
+  return [104,...data,sum%103,106];
+}
+function code128Svg(text){
+  const values=code128Values(text);
+  if(!values)return '';
+  const quiet=10; /* 左右のクワイエットゾーン（各10モジュール） */
+  let x=quiet; let rects='';
+  for(const v of values){
+    const pat=CODE128_PATTERNS[v];
+    for(let i=0;i<pat.length;i++){
+      const w=Number(pat[i]);
+      if(i%2===0)rects+=`<rect x="${x}" y="0" width="${w}" height="56" fill="#000"/>`;
+      x+=w;
+    }
+  }
+  const total=x+quiet;
+  return `<svg viewBox="0 0 ${total} 56" preserveAspectRatio="none" role="img" aria-label="会員番号 ${esc(text)} のバーコード"><rect x="0" y="0" width="${total}" height="56" fill="#fff"/>${rects}</svg>`;
+}
+/* 会員証カード（マイページ）：店名（＋店舗アイコン）・氏名・バーコード・会員番号。
+   会員番号が無い旧データでは従来の氏名・メール表示にフォールバックする */
+function memberCardHtml(member){
+  if(!member||!member.memberNumber)return `<div class="card">${esc(member?member.name:'')} 様（${esc(member?member.email:'')})</div>`;
+  const shop=(typeof pub!=='undefined'&&pub&&pub.shop)?pub.shop:{};
+  const icon=shop.icon?`<img src="${esc(shop.icon)}" alt="">`:'';
+  return `<div class="memberCard">
+    <div class="memberCardShop">${icon}<span>${esc(shop.name||'')}</span></div>
+    <div class="memberCardLabel">会員証</div>
+    <div class="memberCardName">${esc(member.name)} 様</div>
+    <div class="memberCardBarcode">${code128Svg(member.memberNumber)}</div>
+    <div class="memberCardNumber">${esc(member.memberNumber)}</div>
+    <p class="memberCardNote">店頭でこの画面のバーコードをご提示ください</p>
+  </div>`;
+}
+/* CODE128_END */
+/* SCAN_ROUTE_START */
+/* 統一スキャンの振り分け：商品バーコードは P…、会員番号は M…（接頭辞で判定する）。
+   正規化はサーバー側と同じ（空白・ハイフン除去＋大文字化） */
+const normalizeScanCode=q=>String(q||'').replace(/[\s-]/g,'').toUpperCase();
+function scanRoute(code){
+  const c=normalizeScanCode(code);
+  if(c.startsWith('P'))return 'product';
+  if(c.startsWith('M'))return 'member';
+  return 'unknown';
+}
+/* SCAN_ROUTE_END */
+/* REGISTER_LOGIC_START */
+/* 店頭レジの明細と合計（画面表示用。確定時の価格・税・在庫はサーバー側で再計算する）。
+   明細の税区分は読み取り時点の有効区分（商品設定優先・無ければ全体設定）を保持し、
+   合計はオンライン注文と同じ計算（送料なし）：税別明細の合計に消費税10%（切り捨て）を1回だけ加える */
+function registerLineFromProduct(p,siteTaxMode){
+  const taxMode=(p.taxMode==='incl'||p.taxMode==='excl')?p.taxMode:(siteTaxMode==='excl'?'excl':'incl');
+  return {
+    productId:p.id, barcode:p.barcode||'', name:p.name,
+    unitPrice:p.salePrice!=null?Number(p.salePrice):Number(p.price||0),
+    qty:1, stock:Number(p.stock||0), taxMode,
+  };
+}
+/* 同じ商品を続けて読み取ったら数量を増やす（明細は増やさない） */
+function addRegisterLine(lines,p,siteTaxMode){
+  const found=lines.find(l=>l.productId===p.id);
+  if(found){found.qty+=1;return found;}
+  const line=registerLineFromProduct(p,siteTaxMode);
+  lines.push(line);
+  return line;
+}
+function registerTotals(lines){
+  const subtotal=lines.reduce((s,l)=>s+Number(l.unitPrice||0)*Number(l.qty||0),0);
+  const taxableBase=lines.reduce((s,l)=>s+(l.taxMode==='excl'?Number(l.unitPrice||0)*Number(l.qty||0):0),0);
+  const taxAmount=Math.floor(Math.max(0,taxableBase)/10);
+  const hasExcl=lines.some(l=>l.taxMode==='excl');
+  const hasIncl=lines.some(l=>l.taxMode!=='excl');
+  const taxMode=!hasExcl?'incl':(!hasIncl?'excl':'mixed');
+  return {subtotal,taxableBase,taxAmount,total:subtotal+taxAmount,taxMode};
+}
+/* REGISTER_LOGIC_END */
+/* LABEL_HTML_START */
+/* 商品バーコードラベル1枚分（商品名・価格＝セール価格優先・バーコード・番号）。
+   税別商品には（税別）を付ける。バーコードが無い商品は空文字（印刷対象外） */
+function labelHtml(p,siteTaxMode){
+  if(!p||!p.barcode)return '';
+  const price=p.salePrice!=null?Number(p.salePrice):Number(p.price||0);
+  const excl=(p.taxMode==='excl')||((p.taxMode!=='incl')&&siteTaxMode==='excl');
+  return `<div class="barcodeLabel"><div class="blName">${esc(p.name)}</div><div class="blPrice">${yen(price)}${excl?'<span class="blTax">（税別）</span>':''}</div>${code128Svg(p.barcode)}<div class="blNumber">${esc(p.barcode)}</div></div>`;
+}
+/* LABEL_HTML_END */
+/* REGISTER_RECEIPT_START */
+/* 店頭レシート（80mm幅想定）：店名・日時・明細・小計・消費税内訳・合計・支払い方法・
+   会員番号と付与ポイント／残高（会員紐付け時）。points は {granted,balance} または null */
+function registerReceiptHtml(order,shop,points){
+  const o=order||{}; const s=shop||{};
+  const itemRows=(o.items||[]).map(it=>`<tr><td>${esc(it.name)}${it.taxMode==='excl'?'（税別）':''}<br>${yen(it.unitPrice)} × ${it.qty}</td><td class="rrNum">${yen(Number(it.unitPrice||0)*Number(it.qty||0))}</td></tr>`).join('');
+  const taxExclOrder=o.taxMode==='excl'||o.taxMode==='mixed';
+  const taxLines=taxExclOrder
+    ? `<tr><td>税別対象</td><td class="rrNum">${yen(o.taxableBase||0)}</td></tr>${o.taxMode==='mixed'?`<tr><td>税込対象</td><td class="rrNum">${yen(Number(o.subtotal||0)-Number(o.taxableBase||0))}</td></tr>`:''}<tr><td>消費税（10%）</td><td class="rrNum">${yen(o.taxAmount||0)}</td></tr>`
+    : `<tr><td>内消費税（10%）</td><td class="rrNum">${yen(Math.floor(Number(o.total||0)*10/110))}</td></tr>`;
+  const granted=points?Number(points.granted||0):Number(o.pointsGranted||0);
+  const memberLines=o.memberNumber?`<div class="rrSep"></div><div>会員番号：${esc(o.memberNumber)}</div>${granted>0?`<div>付与ポイント：${granted.toLocaleString('ja-JP')}ポイント</div>`:''}${points&&points.balance!=null?`<div>ポイント残高：${Number(points.balance).toLocaleString('ja-JP')}ポイント</div>`:''}`:'';
+  return `<div class="regReceipt">
+    <div class="rrShop">${s.icon?`<img src="${esc(s.icon)}" alt="">`:''}${esc(s.name||'カードショップ')}</div>
+    ${s.address?`<div class="rrMeta">${esc(s.address)}</div>`:''}
+    ${s.phone?`<div class="rrMeta">電話番号：${esc(s.phone)}</div>`:''}
+    <div class="rrTitle">レシート</div>
+    <div class="rrMeta">${fmtDate(o.createdAt)}<br>店頭販売 ${esc(o.number||'')}${o.status==='キャンセル'?'（取消済み）':''}</div>
+    <div class="rrSep"></div>
+    <table>${itemRows}</table>
+    <div class="rrSep"></div>
+    <table>
+      <tr><td>小計</td><td class="rrNum">${yen(o.subtotal||0)}</td></tr>
+      ${taxLines}
+    </table>
+    <div class="rrTotal">合計 ${yen(o.total||0)}</div>
+    <div>支払い方法：${esc(o.paymentMethod||'現金')}</div>
+    ${memberLines}
+    <p class="rrNote">ありがとうございました</p>
+  </div>`;
+}
+/* REGISTER_RECEIPT_END */
+/* 店舗限定ポイントの表示（マイページ／管理画面共通）。オンライン注文は対象外 */
+const pointTypeLabel=t=>({grant:'付与',use:'使用',adjust:'調整',void:'失効'}[t]||t);
+function pointHistoryHtml(history){
+  if(!history||!history.length)return '<p class="mut">ポイント履歴はまだありません。</p>';
+  return '<table class="pointHistory"><tr><th>日時</th><th>種類</th><th>ポイント</th><th>内容</th><th>残高</th></tr>'+
+    history.map(e=>{
+      const detail=[e.purchaseAmount!=null?`購入金額 ${yen(e.purchaseAmount)}`:'',e.memo?esc(e.memo):''].filter(Boolean).join('／');
+      return `<tr><td>${fmtDate(e.createdAt)}</td><td>${pointTypeLabel(e.type)}</td><td class="${e.points>=0?'pointPlus':'pointMinus'}">${e.points>=0?'+':''}${Number(e.points).toLocaleString('ja-JP')}</td><td>${detail||'―'}</td><td>${Number(e.balanceAfter).toLocaleString('ja-JP')}</td></tr>`;
+    }).join('')+'</table>';
+}
+function myPointsHtml(points){
+  if(!points)return '';
+  const st=points.settings||{enabled:true,earnAmount:100,earnPoints:1};
+  const history=points.history||[];
+  if(!st.enabled&&!points.balance&&!history.length)return '';
+  return `<div class="pointCard"><h3 style="margin-top:0">店舗ポイント</h3>
+    <div class="pointBalance">${Number(points.balance||0).toLocaleString('ja-JP')} <small>ポイント</small></div>
+    <p class="mut">${st.enabled?`店頭でのお買い物 ${Number(st.earnAmount).toLocaleString('ja-JP')}円ごとに ${Number(st.earnPoints).toLocaleString('ja-JP')}ポイント付与されます（会員証バーコードをご提示ください）。`:'ポイントの付与・使用は現在休止中です。'}オンライン注文はポイント対象外です。</p>
+    ${pointHistoryHtml(history)}</div>`;
+}
 
 function show(view){
   document.querySelectorAll('main>section').forEach(s=>s.classList.add('hidden'));
@@ -1426,7 +1731,7 @@ function orderHtml(o,allowPay){
   return `<div class="card" style="margin-bottom:10px">
     <b>注文番号 ${esc(o.number)}</b> <span class="mut">${fmtDate(o.createdAt)}</span><br>
     ステータス：<b>${esc(o.status)}</b>／ ${payLine}<br>
-    配送方法：${esc(o.deliveryMethodName||'―')}／ 配送先：${esc(o.customer.prefecture||'')} ${esc(o.customer.address||'')}
+    ${o.channel==='store'?`店頭販売／ 支払い方法：${esc(o.paymentMethod||'現金')}${Number(o.pointsGranted)>0?`／ 付与ポイント：${Number(o.pointsGranted).toLocaleString('ja-JP')}`:''}`:`配送方法：${esc(o.deliveryMethodName||'―')}／ 配送先：${esc(o.customer.prefecture||'')} ${esc(o.customer.address||'')}`}
     ${trackingLineHtml(o)}
     ${o.shipMemo?`<br>発送メモ：${esc(o.shipMemo)}`:''}
     <table><tr><th>商品</th><th>価格</th><th>数量</th><th>小計</th></tr>${items}</table>
@@ -1490,7 +1795,8 @@ async function loadMypage(){
   try{
     const r=await api('/api/member/me',{headers:mHead()});
     myMember=r.member;
-    $('#myInfo').innerHTML=`<div class="card">${esc(r.member.name)} 様（${esc(r.member.email)}）</div>`;
+    $('#myInfo').innerHTML=memberCardHtml(r.member);
+    $('#myPoints').innerHTML=myPointsHtml(r.points);
     $('#myProfile').innerHTML=`
       <label>氏名</label><input id="pName" value="${esc(r.member.name)}">
       <label>電話番号</label><input id="pPhone" value="${esc(r.member.phone)}">
@@ -1501,7 +1807,7 @@ async function loadMypage(){
     $('#pSave').onclick=async()=>{
       try{
         const rr=await api('/api/member/profile',{method:'PUT',headers:mHead(),body:JSON.stringify({name:$('#pName').value.trim(),phone:$('#pPhone').value.trim(),postal:$('#pPostal').value.trim(),prefecture:$('#pPrefecture').value,address:$('#pAddress').value.trim()})});
-        myMember=rr.member; msg('登録情報を保存しました',1);
+        myMember=rr.member; $('#myInfo').innerHTML=memberCardHtml(rr.member); msg('登録情報を保存しました',1);
       }catch(e){msg(e.message);}
     };
     attachZipFill('pPostal','pPrefecture','pAddress');
@@ -1552,7 +1858,7 @@ async function initAdmin(){
   $('#adminBody').classList.add('hidden');
   $('#adminMenuBtn').classList.add('hidden');
   if(adminToken){
-    try{ await loadAdmin(); return; }catch(e){ if(e&&e.status===401){ adminToken=''; localStorage.removeItem('adminToken'); } else { msg('通信エラーが発生しました。ページを再読み込みしてください'); return; } }
+    try{ await loadAdmin(null,true); return; }catch(e){ if(e&&e.status===401){ adminToken=''; localStorage.removeItem('adminToken'); } else { msg('通信エラーが発生しました。ページを再読み込みしてください'); return; } }
   }
   try{
     const st=await api('/api/admin/state');
@@ -1567,12 +1873,15 @@ async function initAdmin(){
         const r=await api(st.passwordSet?'/api/admin/login':'/api/admin/setup',{method:'POST',body:JSON.stringify({password:$('#adminPw').value})});
         adminToken=r.token; localStorage.setItem('adminToken',adminToken);
         $('#adminAuth').innerHTML='';
-        await loadAdmin();
+        await loadAdmin(null,true);
       }catch(e){msg(e.message);}
     };
   }catch(e){msg(e.message);}
 }
-async function loadAdmin(){
+/* keepSec を指定すると再読み込み後もそのセクションを表示する（店頭レジ会計後など）。
+   focusScan は管理画面に入った直後だけ true（スキャン欄にフォーカスしてすぐ読み取れるようにする。
+   保存・削除などの再読み込みではフォーカスを奪わない） */
+async function loadAdmin(keepSec,focusScan){
   adminData=await api('/api/admin/overview',{headers:aHead()});
   $('#adminAuth').innerHTML='';
   $('#adminBody').classList.remove('hidden');
@@ -1582,15 +1891,22 @@ async function loadAdmin(){
   renderAdminHistory();
   renderAdminMembers();
   renderAdminSettings();
+  renderRegister();
   loadStripeStatus();
   loadAdminAuctions();
   loadAdminNotices();
-  showAdminSec('aSecProducts');
+  showAdminSec(keepSec||'aSecProducts');
+  if(focusScan)focusScanInput();
 }
+let currentAdminSec='aSecProducts';
 function showAdminSec(id){
-  document.querySelectorAll('#adminBody>div').forEach(s=>s.classList.add('hidden'));
+  currentAdminSec=id;
+  /* 統一スキャン欄（.scanCard）は常時表示し、セクション（aSec…）だけを切り替える */
+  document.querySelectorAll('#adminBody>div[id^="aSec"]').forEach(s=>s.classList.add('hidden'));
   $('#'+id).classList.remove('hidden');
   document.querySelectorAll('#adminNav button[data-t]').forEach(b=>b.classList.toggle('on',b.dataset.t===id));
+  /* 店頭レジを開いたら読み取り欄にフォーカスする（続けてスキャンできるように） */
+  if(id==='aSecRegister')focusRegisterInput();
 }
 document.querySelectorAll('#adminNav button[data-t]').forEach(b=>b.onclick=()=>{showAdminSec(b.dataset.t);closeAdminDrawer();window.scrollTo(0,0);});
 $('#adminBack').onclick=()=>{closeAdminDrawer();show('list');};
@@ -1598,6 +1914,8 @@ function doAdminLogout(){adminToken='';localStorage.removeItem('adminToken');loc
 $('#adminLogout2').onclick=doAdminLogout;
 
 /* 商品管理 */
+/* バーコードラベル印刷の選択状態（再描画しても保持する） */
+const labelSelectedIds=new Set();
 function renderAdminProducts(){
   const box=$('#aProducts');
   if(!adminData.products.length){box.innerHTML='<p class="mut">商品はまだ登録されていません。</p>';return;}
@@ -1605,8 +1923,11 @@ function renderAdminProducts(){
     <div class="row" style="justify-content:space-between">
       <div>${p.image?`<img class="thumb-s" src="${p.image}" alt="">`:''} <b>${esc(p.name)}</b> <span class="mut">${esc(p.category||'')}</span>
       <br>${p.salePrice!=null?`<span class="oldprice">${yen(p.price)}</span><span class="saleprice">${yen(p.salePrice)}</span>`:yen(p.price)}${itemTaxExcl(p)?'（税別）':''}
-      ／ 在庫 ${p.stock} 点${p.soldOut?'（売り切れ）':''} ／ ${p.active?'公開中':'停止'} ／ 消費税：${p.taxMode==='excl'?'税別':(p.taxMode==='incl'?'税込み':'全体設定に従う')}${p.newBadge?' ／ 新着':''}${p.noSmallDelivery?' ／ 小型配送不可':''}${p.prizeFor?' ／ オークション落札分（落札者専用・非公開）':''}</div>
+      ／ 在庫 ${p.stock} 点${p.soldOut?'（売り切れ）':''} ／ ${p.active?'公開中':'停止'} ／ 消費税：${p.taxMode==='excl'?'税別':(p.taxMode==='incl'?'税込み':'全体設定に従う')}${p.newBadge?' ／ 新着':''}${p.noSmallDelivery?' ／ 小型配送不可':''}${p.prizeFor?' ／ オークション落札分（落札者専用・非公開）':''}
+      <br>商品バーコード：<span class="productBarcode">${esc(p.barcode||'―')}</span></div>
       <div class="row">
+        ${p.prizeFor?'':`<label style="margin:0;font-weight:400"><input type="checkbox" class="labelSel" data-id="${p.id}" style="width:auto" ${labelSelectedIds.has(p.id)?'checked':''}> ラベル</label>
+        <button class="btn" onclick="printProductLabel('${p.id}')">ラベル印刷</button>`}
         <button class="btn" onclick="editProduct('${p.id}')">編集</button>
         <button class="btn" onclick="delProduct('${p.id}')">削除</button>
       </div>
@@ -1617,7 +1938,42 @@ function renderAdminProducts(){
       <button class="btn" onclick="delProductImage('${p.id}')">画像を削除</button>
     </div>
   </div>`).join('');
+  box.querySelectorAll('.labelSel').forEach(cb=>cb.onchange=()=>{if(cb.checked)labelSelectedIds.add(cb.dataset.id);else labelSelectedIds.delete(cb.dataset.id);});
 }
+/* 印刷の種類を body のクラスで切り替える（領収書／ラベル／店頭レシート。印刷後に戻す） */
+function setPrintMode(mode){
+  document.body.classList.remove('print-labels','print-register');
+  if(mode)document.body.classList.add(mode);
+}
+window.addEventListener('afterprint',()=>setPrintMode(''));
+/* 商品バーコードラベルの印刷（A4・3列グリッド。ブラウザ印刷／PDF保存） */
+function printLabels(products){
+  const siteTax=adminData&&adminData.settings?adminData.settings.taxMode:'incl';
+  const labels=(products||[]).map(p=>labelHtml(p,siteTax)).filter(Boolean);
+  if(!labels.length){msg('印刷できる商品がありません（商品を選んでください）');return;}
+  /* ラベルサイズ（A4 3列／Brother QL 62×29mm／62×100mm）で用紙とレイアウトを切り替える */
+  const sizeEl=$('#aLabelSize');
+  const size=sizeEl&&['ql29','ql100'].includes(sizeEl.value)?sizeEl.value:'a4';
+  const area=$('#labelPrint');
+  area.className=size==='a4'?'':size;
+  area.innerHTML=`<div class="labelSheet${size==='a4'?'':' '+size}">${labels.join('')}</div>`;
+  setPrintMode('print-labels');
+  window.print();
+}
+window.printProductLabel=id=>{
+  const p=adminData?adminData.products.find(x=>x.id===id):null;
+  if(p)printLabels([p]);
+};
+$('#aPrintSelectedLabels').onclick=()=>{
+  const list=adminData?adminData.products.filter(p=>!p.prizeFor&&labelSelectedIds.has(p.id)):[];
+  if(!list.length){msg('ラベルを印刷する商品にチェックを付けてください');return;}
+  printLabels(list);
+};
+$('#aPrintAllLabels').onclick=()=>{
+  const list=adminData?adminData.products.filter(p=>!p.prizeFor):[];
+  if(!list.length){msg('商品はまだ登録されていません');return;}
+  printLabels(list);
+};
 window.editProduct=id=>{
   const p=adminData.products.find(x=>x.id===id); if(!p)return;
   $('#aProductEdit').classList.remove('hidden');
@@ -1627,6 +1983,9 @@ window.editProduct=id=>{
   $('#eTaxMode').value=(p.taxMode==='incl'||p.taxMode==='excl')?p.taxMode:''; updateProductTaxNotes();
   $('#eNewBadge').checked=!!p.newBadge; $('#eNoSmall').checked=!!p.noSmallDelivery;
   $('#eActive').value=p.active?'1':'0'; $('#eImageUrl').value='';
+  $('#eBarcode').innerHTML=p.barcode?`${code128Svg(p.barcode)}<div class="productBarcode">${esc(p.barcode)}</div>`:'<span class="mut">未発行</span>';
+  /* ラベルは編集中の商品名・価格で印刷する（バーコード番号は発行済みのものを使う） */
+  $('#ePrintLabel').onclick=()=>printLabels([{name:$('#eName').value.trim()||p.name,price:Number($('#ePrice').value||0),salePrice:$('#eSalePrice').value==='' ? null : Number($('#eSalePrice').value),taxMode:$('#eTaxMode').value,barcode:p.barcode}]);
   $('#eSave').onclick=async()=>{
     try{
       const body={name:$('#eName').value.trim(),category:$('#eCat').value.trim(),price:Number($('#ePrice').value||0),salePrice:$('#eSalePrice').value===''?'':Number($('#eSalePrice').value),stock:Number($('#eStock').value||0),condition:$('#eCondition').value,description:$('#eDesc').value,newBadge:$('#eNewBadge').checked,noSmallDelivery:$('#eNoSmall').checked,taxMode:$('#eTaxMode').value,active:$('#eActive').value==='1'};
@@ -1667,23 +2026,240 @@ $('#aAddProduct').onclick=async()=>{
       if(data)await uploadProductImageData(r.product.id,data);
     }
     $('#aName').value='';$('#aCat').value='';$('#aPrice').value='';$('#aSalePrice').value='';$('#aStock').value=1;$('#aCondition').value='';$('#aDesc').value='';$('#aNewBadge').checked=false;$('#aNoSmall').checked=false;$('#aTaxMode').value='';updateProductTaxNotes();$('#aImage').value='';$('#aImageUrl').value='';
-    msg('商品を登録しました',1); loadAdmin(); loadPublic();
+    msg('商品を登録しました（商品バーコード：'+(r.product&&r.product.barcode?r.product.barcode:'―')+'）',1); loadAdmin(); loadPublic();
+  }catch(e){msg(e.message);}
+};
+
+/* ---- 統一スキャン＋店頭レジ（支払い画面） ----
+   商品バーコード（P…）をどこで読み取っても店頭レジへ自動で移り、明細に追加される
+   （会計中なら明細に足すだけで、リセットしない）。会員証（M…）は、会計中・レジ表示中なら
+   ポイント用に会員を紐付けて支払い画面に留まり、それ以外では会員詳細・ポイントを開く。
+   バーコードリーダーはキーボード入力＋Enterとして届くため、読み取り欄にフォーカスを保つ。
+   他の入力欄で入力中はフォーカスを奪わない（フォーカス移動は読み取り・会計などの操作直後だけ） */
+let registerLines=[];
+let registerMember=null; /* {id,memberNumber,name,pointBalance} */
+let lastRegisterSale=null; /* {order,points} 会計直後のレシート再印刷用 */
+function focusScanInput(){const el=$('#aScanInput');if(el&&adminToken)el.focus();}
+function focusRegisterInput(){const el=$('#regScanInput');if(el&&adminToken&&currentAdminSec==='aSecRegister')el.focus();}
+function scanNote(text){
+  const a=$('#aScanNote'); if(a)a.textContent=text||'';
+  const r=$('#regScanNote'); if(r)r.textContent=text||'';
+}
+function adminSiteTaxMode(){return adminData&&adminData.settings&&adminData.settings.taxMode==='excl'?'excl':'incl';}
+async function handleScan(raw){
+  const code=normalizeScanCode(raw);
+  if(!code)return;
+  const route=scanRoute(code);
+  if(route==='unknown'){
+    scanNote('バーコード「'+code+'」は商品（P…）でも会員（M…）でもありません');
+    if(currentAdminSec==='aSecRegister')focusRegisterInput();else focusScanInput();
+    return;
+  }
+  try{
+    const r=await api('/api/admin/scan?q='+encodeURIComponent(code),{headers:aHead()});
+    if(r.type==='product'){
+      /* 商品を読んだら支払い画面へ自動遷移して明細に追加（会計中はそのまま足す） */
+      const line=addRegisterLine(registerLines,r.product,adminSiteTaxMode());
+      showAdminSec('aSecRegister');
+      renderRegister();
+      scanNote('「'+r.product.name+'」を追加しました（'+line.qty+'点・合計 '+yen(registerTotals(registerLines).total)+'）'+(line.qty>line.stock?' ※在庫（'+line.stock+'点）を超えています。会計前に数量か在庫を直してください':''));
+      focusRegisterInput();
+    }else if(r.type==='member'){
+      if(registerLines.length||currentAdminSec==='aSecRegister'){
+        /* 会計中の会員証はポイント用に紐付けて、支払い画面に留まる */
+        registerMember=r.member;
+        showAdminSec('aSecRegister');
+        renderRegister();
+        scanNote(r.member.name+' 様（'+r.member.memberNumber+'）を紐付けました。会計時にポイントが付きます');
+        focusRegisterInput();
+      }else{
+        showAdminSec('aSecMembers');
+        const input=$('#aMemberSearch'); if(input)input.value=code;
+        renderAdminMembers();
+        openAdminMemberDetail(r.member.id);
+      }
+    }
+  }catch(e){
+    scanNote(e.message);
+    if(currentAdminSec==='aSecRegister')focusRegisterInput();else focusScanInput();
+  }
+}
+/* 読み取り欄：Enterで確定し、欄を空にして次の読み取りに備える（フォーカスは欄に残す） */
+function bindScanInput(el){
+  if(!el)return;
+  el.addEventListener('keydown',e=>{
+    if(e.key!=='Enter')return;
+    e.preventDefault();
+    const value=el.value;
+    el.value='';
+    handleScan(value);
+  });
+}
+bindScanInput($('#aScanInput'));
+bindScanInput($('#regScanInput'));
+/* カメラ読み取り（対応ブラウザのみ。BarcodeDetector が無い環境ではボタンを出さない） */
+(function(){
+  const camBtn=$('#aScanCameraBtn');
+  if(!camBtn||!('BarcodeDetector' in window)||!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)return;
+  camBtn.classList.remove('hidden');
+  let stream=null,timer=null;
+  const stop=()=>{if(timer)clearInterval(timer);timer=null;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('#aScanCamera').classList.add('hidden');};
+  $('#aScanCameraStop').onclick=stop;
+  camBtn.onclick=async()=>{
+    try{
+      stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+      const video=$('#aScanVideo'); video.srcObject=stream; await video.play();
+      $('#aScanCamera').classList.remove('hidden');
+      const detector=new BarcodeDetector({formats:['code_128']});
+      timer=setInterval(async()=>{
+        try{
+          const codes=await detector.detect(video);
+          if(codes&&codes.length){const value=codes[0].rawValue;stop();handleScan(value);}
+        }catch(err){/* フレーム単位の失敗は無視して続行 */}
+      },300);
+    }catch(e){scanNote('カメラを起動できませんでした：'+e.message);stop();}
+  };
+})();
+/* フォーカスが入力欄に無い状態でバーコードリーダーが打鍵した場合の受け口：
+   高速な打鍵（リーダー）だけを集めてEnterで読み取りとして扱う。
+   他の入力欄・選択欄で入力中は一切関与しない（通常の入力を邪魔しない） */
+(function(){
+  let buffer='',lastAt=0;
+  document.addEventListener('keydown',e=>{
+    if(!adminToken||!adminData)return;
+    const adminView=$('#view-admin');
+    if(!adminView||adminView.classList.contains('hidden'))return;
+    const t=e.target;
+    if(t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.tagName==='SELECT'||t.isContentEditable))return;
+    if(e.metaKey||e.ctrlKey||e.altKey)return;
+    const now=Date.now();
+    if(now-lastAt>120)buffer=''; /* 人の打鍵間隔では溜めない（リーダーは高速） */
+    lastAt=now;
+    if(e.key==='Enter'){
+      if(buffer.length>=4){const value=buffer;buffer='';e.preventDefault();handleScan(value);}
+      buffer='';
+      return;
+    }
+    if(e.key&&e.key.length===1)buffer+=e.key;
+  });
+})();
+/* 店頭レジの描画：明細（数量変更・削除）・合計（税内訳）・会員・ポイント付与予定 */
+function renderRegister(){
+  const memberBox=$('#regMember'),linesBox=$('#regLines'),totalsBox=$('#regTotals');
+  if(!memberBox||!linesBox||!totalsBox)return;
+  memberBox.innerHTML=registerMember
+    ? `<div class="regMemberBox">会員：<b>${esc(registerMember.name)} 様</b>（${esc(registerMember.memberNumber)}）／ポイント残高 ${Number(registerMember.pointBalance||0).toLocaleString('ja-JP')}ポイント <button type="button" class="btn" id="regMemberClear">紐付けを外す</button></div>`
+    : '<p class="mut">会員証を読み取ると、会計時にポイントが付きます（任意）。</p>';
+  const clearBtn=$('#regMemberClear');
+  if(clearBtn)clearBtn.onclick=()=>{registerMember=null;renderRegister();focusRegisterInput();};
+  if(!registerLines.length){
+    linesBox.innerHTML='<p class="mut">商品バーコードを読み取ると、ここに明細が追加されます。</p>';
+    totalsBox.innerHTML='';
+  }else{
+    linesBox.innerHTML='<table class="regLines"><tr><th>商品</th><th class="regNum">単価</th><th class="regNum">数量</th><th class="regNum">金額</th><th></th></tr>'+
+      registerLines.map((l,i)=>`<tr${l.qty>l.stock?' class="regOver"':''}><td><b>${esc(l.name)}</b><br><span class="productBarcode">${esc(l.barcode)}</span>${l.taxMode==='excl'?'（税別）':''}<br><span class="mut">在庫 ${l.stock} 点${l.qty>l.stock?'（在庫不足）':''}</span></td><td class="regNum">${yen(l.unitPrice)}</td><td class="regNum"><input class="regQty" type="number" min="1" max="999" step="1" value="${l.qty}" data-reg-qty="${i}"></td><td class="regNum">${yen(l.unitPrice*l.qty)}</td><td><button type="button" class="btn" data-reg-del="${i}">削除</button></td></tr>`).join('')+'</table>';
+    linesBox.querySelectorAll('[data-reg-qty]').forEach(inp=>{
+      inp.addEventListener('change',()=>{
+        const i=Number(inp.dataset.regQty);
+        const qty=parseInt(inp.value,10);
+        if(registerLines[i]&&Number.isInteger(qty)&&qty>=1&&qty<=999)registerLines[i].qty=qty;
+        renderRegister();
+        focusRegisterInput();
+      });
+    });
+    linesBox.querySelectorAll('[data-reg-del]').forEach(btn=>{
+      btn.onclick=()=>{registerLines.splice(Number(btn.dataset.regDel),1);renderRegister();focusRegisterInput();};
+    });
+    const t=registerTotals(registerLines);
+    const taxLine=t.taxMode==='incl'
+      ? `<div>内消費税（10%）：${yen(Math.floor(t.total*10/110))}</div>`
+      : `<div>税別対象：${yen(t.taxableBase)}${t.taxMode==='mixed'?'／税込対象：'+yen(t.subtotal-t.taxableBase):''}</div><div>消費税（10%）：${yen(t.taxAmount)}</div>`;
+    let pointsLine='';
+    if(registerMember&&adminData&&adminData.settings){
+      const st=adminData.settings;
+      if(st.pointsEnabled!==false){
+        const earned=Math.floor(t.total/Math.max(1,st.pointEarnAmount||100))*Math.max(1,st.pointEarnPoints||1);
+        pointsLine=`<div>付与予定ポイント：${earned.toLocaleString('ja-JP')}ポイント</div>`;
+      }else pointsLine='<div>ポイント付与は現在停止中です</div>';
+    }
+    totalsBox.innerHTML=`<div>小計：${yen(t.subtotal)}</div>${taxLine}${pointsLine}<div class="regGrandTotal">合計 ${yen(t.total)}</div>`;
+  }
+  const lastBox=$('#regLastSale');
+  if(lastBox){
+    lastBox.innerHTML=lastRegisterSale
+      ? `<div class="ok">会計が完了しました（${esc(lastRegisterSale.order.number)}・合計 ${yen(lastRegisterSale.order.total)}${lastRegisterSale.points&&lastRegisterSale.points.granted>0?'・'+Number(lastRegisterSale.points.granted).toLocaleString('ja-JP')+'ポイント付与':''}）。<button type="button" class="btn" id="regReprint">レシートを再印刷</button></div>`
+      : '';
+    const rb=$('#regReprint');
+    if(rb)rb.onclick=()=>{printRegisterReceipt(lastRegisterSale.order,lastRegisterSale.points);focusRegisterInput();};
+  }
+}
+$('#regClear').onclick=()=>{
+  if(registerLines.length&&!confirm('明細をすべて消しますか？'))return;
+  registerLines=[];registerMember=null;renderRegister();scanNote('明細を消しました');focusRegisterInput();
+};
+/* 店頭レシートの印刷（80mm幅想定・A4でも可。領収書・ラベルとは印刷クラスで切り替える） */
+function printRegisterReceipt(order,points){
+  const s=adminData?adminData.settings:{};
+  $('#registerReceiptPrint').innerHTML=registerReceiptHtml(order,{name:s.shopName,icon:s.shopIcon,address:s.address,phone:s.phone},points||null);
+  setPrintMode('print-register');
+  window.print();
+}
+window.printRegisterReceiptById=id=>{
+  const o=adminData?adminData.orders.find(x=>x.id===id):null;
+  if(o)printRegisterReceipt(o,null);
+};
+/* 会計：サーバーで在庫・価格・税を確定し、店頭販売として記録してポイントを付与する。
+   成功したらレシートを印刷し、明細を空にして次のお客様の読み取りに備える */
+$('#regCheckout').onclick=async()=>{
+  if(!registerLines.length){scanNote('商品バーコードを読み取ってから会計してください');focusRegisterInput();return;}
+  const btn=$('#regCheckout');
+  btn.disabled=true;
+  try{
+    const r=await api('/api/admin/register/sale',{method:'POST',headers:aHead(),body:JSON.stringify({
+      items:registerLines.map(l=>({barcode:l.barcode,qty:l.qty})),
+      memberNumber:registerMember?registerMember.memberNumber:'',
+      paymentMethod:$('#regPayMethod').value,
+    })});
+    lastRegisterSale={order:r.order,points:r.points};
+    registerLines=[];registerMember=null;
+    await loadAdmin('aSecRegister');
+    renderRegister();
+    scanNote('会計が完了しました（'+r.order.number+'）');
+    printRegisterReceipt(r.order,r.points);
+    focusRegisterInput();
+    loadPublic();
+  }catch(e){
+    scanNote(e.message);
+    focusRegisterInput();
+  }finally{btn.disabled=false;}
+};
+/* 店頭販売の取消（履歴から）：在庫とポイントを戻す */
+window.voidRegisterSale=async id=>{
+  const o=adminData?adminData.orders.find(x=>x.id===id):null;
+  if(!confirm('店頭販売「'+(o?o.number:'')+'」を取り消しますか？\n在庫が戻り、付与したポイントも取り消されます。'))return;
+  try{
+    const r=await api('/api/admin/register/sale/'+id+'/void',{method:'POST',headers:aHead(),body:JSON.stringify({})});
+    if(lastRegisterSale&&lastRegisterSale.order.id===id)lastRegisterSale=null;
+    msg('店頭販売を取り消しました（在庫を戻しました'+(r.pointsReversed>0?'・ポイント'+Number(r.pointsReversed).toLocaleString('ja-JP')+'を取り消しました':'')+'）',1);
+    loadAdmin(currentAdminSec);
+    loadPublic();
   }catch(e){msg(e.message);}
 };
 
 /* 注文管理 */
 function adminOrderCardHtml(o,interactive){
   const items=(o.items||[]).map(it=>`<tr><td>${it.image?`<img class="thumb-s" src="${it.image}" alt="">`:''} ${esc(it.name)}</td><td>${yen(it.unitPrice)}${orderItemTaxExcl(o,it)?'（税別）':''}</td><td>${it.qty}</td><td>${yen(it.unitPrice*it.qty)}${orderItemTaxExcl(o,it)?'（税別）':''}</td></tr>`).join('');
+  const isStore=o.channel==='store';
   const payLine=o.paid?`お支払い済み${o.paidAt?`（${fmtDate(o.paidAt)}）`:''}`:(o.payMethod==='stripe'?'未払い（オンライン決済）':'未払い（注文のみ・店舗案内）');
   return `<div class="card" style="margin-bottom:10px">
-    <b>${esc(o.number)}</b> <span class="mut">${fmtDate(o.createdAt)}</span> ／ <b>${esc(o.status)}</b> ／ ${payLine}<br>
-    お客様：${esc(o.customer.name)}（${esc(o.customer.phone)}${o.customer.email?`／${esc(o.customer.email)}`:''}）<br>
-    配送先：〒${esc(o.customer.postal||'')} ${esc(o.customer.prefecture||'')} ${esc(o.customer.address||'')}<br>
-    配送方法：${esc(o.deliveryMethodName||'―')}
-    ${o.customer.note?`<br>備考：${esc(o.customer.note)}`:''}
+    <b>${esc(o.number)}</b> <span class="mut">${fmtDate(o.createdAt)}</span> ／ <b>${esc(o.status)}</b> ／ ${payLine}${isStore?' ／ <b>店頭販売</b>':''}<br>
+    お客様：${esc(o.customer.name)}${o.customer.phone?`（${esc(o.customer.phone)}${o.customer.email?`／${esc(o.customer.email)}`:''}）`:''}<br>
+    ${isStore?`支払い方法：${esc(o.paymentMethod||'現金')}${o.memberNumber?`／会員番号：${esc(o.memberNumber)}`:''}${Number(o.pointsGranted)>0?`／付与ポイント：${Number(o.pointsGranted).toLocaleString('ja-JP')}`:''}${o.status==='キャンセル'&&o.voidedAt?`／取消：${fmtDate(o.voidedAt)}`:''}`:`配送先：〒${esc(o.customer.postal||'')} ${esc(o.customer.prefecture||'')} ${esc(o.customer.address||'')}<br>
+    配送方法：${esc(o.deliveryMethodName||'―')}`}
+    ${!isStore&&o.customer.note?`<br>備考：${esc(o.customer.note)}`:''}
     <table><tr><th>商品</th><th>価格</th><th>数量</th><th>小計</th></tr>${items}</table>
-    <p style="text-align:right">商品小計：${yen(o.subtotal)}${orderSubtotalTaxSuffix(o)}<br>送料：${yen(o.shippingFee)}${orderShippingTaxSuffix(o)}<br>${orderTaxLine(o)}<b>総合計：${yen(o.total)}</b></p>
-    ${interactive?`<div class="row">
+    <p style="text-align:right">商品小計：${yen(o.subtotal)}${orderSubtotalTaxSuffix(o)}<br>${isStore?'':`送料：${yen(o.shippingFee)}${orderShippingTaxSuffix(o)}<br>`}${orderTaxLine(o)}<b>総合計：${yen(o.total)}</b></p>
+    ${isStore?`<div class="row" style="margin-top:6px"><button class="btn" onclick="printRegisterReceiptById('${o.id}')">レシートを再印刷</button>${o.status!=='キャンセル'?`<button class="btn danger" onclick="voidRegisterSale('${o.id}')">店頭販売を取消</button>`:''}</div>`:interactive?`<div class="row">
       <select id="ost-${o.id}" style="width:auto">${adminData.statuses.map(s=>`<option ${s===o.status?'selected':''}>${s}</option>`).join('')}</select>
       <input id="omemo-${o.id}" placeholder="発送メモ（任意）" value="${esc(o.shipMemo||'')}" style="flex:1;min-width:180px">
       <button class="btn primary" onclick="saveOrderStatus('${o.id}')">ステータスを保存</button>
@@ -1717,7 +2293,7 @@ window.printReceipt=id=>{
   const taxExclOrder=o.taxMode==='excl'||o.taxMode==='mixed';
   const tax=taxExclOrder?Number(o.taxAmount||0):Math.floor(Number(o.total||0)*10/110);
   const taxBase=(o.taxableBase!==undefined&&o.taxableBase!==null)?Number(o.taxableBase):Number(o.subtotal||0)+Number(o.shippingFee||0);
-  const payLabel=o.payMethod==='stripe'?'クレジットカード払い':'銀行振込等';
+  const payLabel=o.channel==='store'?(o.paymentMethod||'現金'):(o.payMethod==='stripe'?'クレジットカード払い':'銀行振込等');
   const itemRows=(o.items||[]).map(it=>`<tr><td>${esc(it.name)}${orderItemTaxExcl(o,it)?'（税別）':''}</td><td class="r-num">${it.qty}</td><td class="r-num">${yen(it.unitPrice)}</td><td class="r-num">${yen(it.unitPrice*it.qty)}</td></tr>`).join('');
   $('#receiptPrint').innerHTML=`<div class="receipt">
     <h1>領収書</h1>
@@ -1728,7 +2304,7 @@ window.printReceipt=id=>{
     <table>
       <tr><th>品目</th><th class="r-num">数量</th><th class="r-num">単価</th><th class="r-num">金額</th></tr>
       ${itemRows}
-      <tr><td colspan="3">送料（${esc(o.deliveryMethodName||'配送')}）${orderShippingTaxSuffix(o)}</td><td class="r-num">${yen(o.shippingFee)}</td></tr>
+      ${o.channel==='store'?'':`<tr><td colspan="3">送料（${esc(o.deliveryMethodName||'配送')}）${orderShippingTaxSuffix(o)}</td><td class="r-num">${yen(o.shippingFee)}</td></tr>`}
       ${taxExclOrder?`<tr><td colspan="3">消費税（10%）</td><td class="r-num">${yen(tax)}</td></tr>`:''}
       <tr class="r-total"><td colspan="3">合計（税込）</td><td class="r-num">${yen(o.total)}</td></tr>
     </table>
@@ -1740,6 +2316,7 @@ window.printReceipt=id=>{
       ${s.invoiceNumber?`<div>登録番号：${esc(s.invoiceNumber)}</div>`:''}
     </div>
   </div>`;
+  setPrintMode('');
   window.print();
 };
 window.saveOrderStatus=async id=>{
@@ -1761,12 +2338,125 @@ function renderAdminHistory(){
   const list=adminData.orders.filter(o=>o.status==='完了');
   $('#aHistory').innerHTML=list.length?list.map(o=>adminOrderCardHtml(o,false)).join(''):'<p class="mut">完了した注文はまだありません。</p>';
 }
+/* 会員番号検索の正規化（サーバー側と同じ：空白・ハイフン除去＋大文字化） */
+const normalizeMemberNumberQuery=q=>String(q||'').replace(/[\s-]/g,'').toUpperCase();
 function renderAdminMembers(){
-  const box=$('#aMembers');
+  const box=$('#aMembers'); if(!box||!adminData)return;
+  const q=normalizeMemberNumberQuery($('#aMemberSearch')?$('#aMemberSearch').value:'');
+  const list=adminData.members.filter(m=>!q||normalizeMemberNumberQuery(m.memberNumber).startsWith(q));
+  const note=$('#aMemberSearchNote');
+  if(note)note.textContent=q?`「${q}」の前方一致：${list.length}件`:'';
   if(!adminData.members.length){box.innerHTML='<p class="mut">会員はまだいません。</p>';return;}
-  box.innerHTML='<table><tr><th>氏名</th><th>メール</th><th>電話</th><th>住所</th><th>注文件数</th><th>登録日</th><th>状態</th></tr>'+
-    adminData.members.map(m=>`<tr><td>${esc(m.name)}</td><td>${esc(m.email)}</td><td>${esc(m.phone)}</td><td>${m.withdrawn?'―':`〒${esc(m.postal||'')} ${esc(m.prefecture||'')} ${esc(m.address||'')}`}</td><td>${m.orderCount}</td><td>${fmtDate(m.createdAt)}</td><td>${m.withdrawn?`退会済み${m.withdrawnAt?`（${fmtDate(m.withdrawnAt)}）`:''}`:'会員'}</td></tr>`).join('')+'</table>';
+  if(!list.length){box.innerHTML='<p class="mut">該当する会員はいません。会員番号をご確認ください。</p>';return;}
+  box.innerHTML='<table><tr><th>会員番号</th><th>氏名</th><th>メール</th><th>電話</th><th>住所</th><th>注文件数</th><th>ポイント</th><th>登録日</th><th>状態</th><th></th></tr>'+
+    list.map(m=>`<tr${q&&normalizeMemberNumberQuery(m.memberNumber)===q?' class="memberExact"':''}><td>${esc(m.memberNumber||'―')}</td><td>${esc(m.name)}</td><td>${esc(m.email)}</td><td>${esc(m.phone)}</td><td>${m.withdrawn?'―':`〒${esc(m.postal||'')} ${esc(m.prefecture||'')} ${esc(m.address||'')}`}</td><td>${m.orderCount}</td><td>${Number(m.pointBalance||0).toLocaleString('ja-JP')}</td><td>${fmtDate(m.createdAt)}</td><td>${m.withdrawn?`退会済み${m.withdrawnAt?`（${fmtDate(m.withdrawnAt)}）`:''}`:'会員'}</td><td><button type="button" class="btn" data-member-detail="${m.id}">詳細・ポイント</button></td></tr>`).join('')+'</table>';
+  box.querySelectorAll('[data-member-detail]').forEach(b=>b.onclick=()=>openAdminMemberDetail(b.dataset.memberDetail));
 }
+/* 会員詳細（ポイント残高・履歴・付与／使用／調整）。バーコード読取の完全一致でも開く */
+let adminMemberDetail=null;
+async function openAdminMemberDetail(id){
+  try{
+    const r=await api('/api/admin/members/'+id+'/points',{headers:aHead()});
+    renderAdminMemberDetail(r);
+    const amt=$('#pmAmount'); if(amt)amt.focus();
+  }catch(e){msg(e.message);}
+}
+function renderAdminMemberDetail(r){
+  adminMemberDetail=r;
+  const m=r.member, st=r.settings||{enabled:true,earnAmount:100,earnPoints:1};
+  const box=$('#aMemberDetail'); if(!box)return;
+  const forms=m.withdrawn?'<p class="mut">退会済みの会員のため、ポイント操作はできません（残高は失効済みです）。</p>':`
+    <h4 style="margin:12px 0 4px">ポイント付与（店頭購入）</h4>
+    ${st.enabled?`<p class="mut" style="margin:0 0 6px">購入金額 ${Number(st.earnAmount).toLocaleString('ja-JP')}円ごとに ${Number(st.earnPoints).toLocaleString('ja-JP')}ポイント（端数切り捨て）</p>
+    <div class="row" style="align-items:center"><label style="margin:0">購入金額（円）</label><input id="pmAmount" type="number" min="1" step="1" style="width:140px;margin:0"><span id="pmPreview" class="mut"></span></div>
+    <label>メモ（任意）</label><input id="pmGrantMemo" placeholder="例：店頭購入">
+    <button type="button" class="btn primary" id="pmGrant">ポイントを付与</button>`
+    :'<p class="mut">ポイント付与・使用は現在停止中です（店舗情報のポイント設定で有効にできます）。</p>'}
+    <h4 style="margin:16px 0 4px">ポイント使用</h4>
+    ${st.enabled?`<div class="row" style="align-items:center"><label style="margin:0">使用ポイント</label><input id="pmUsePoints" type="number" min="1" step="1" style="width:140px;margin:0"></div>
+    <label>メモ（任意）</label><input id="pmUseMemo" placeholder="例：店頭で使用">
+    <button type="button" class="btn" id="pmUse">ポイントを使用</button>`:'<p class="mut">ポイント使用は現在停止中です。</p>'}
+    <h4 style="margin:16px 0 4px">手動調整</h4>
+    <div class="row" style="align-items:center"><label style="margin:0">増減（±）</label><input id="pmAdjustPoints" type="number" step="1" style="width:140px;margin:0"><span class="mut">増やす場合は正、減らす場合は負</span></div>
+    <label>理由（必須）</label><input id="pmAdjustMemo" placeholder="例：付与漏れの訂正">
+    <button type="button" class="btn" id="pmAdjust">調整を記録</button>`;
+  box.innerHTML=`<div class="pointCard"><h3 style="margin-top:0">会員詳細</h3>
+    <div>会員番号：<b>${esc(m.memberNumber||'―')}</b>／${esc(m.name)} 様${m.withdrawn?'（退会済み）':''}</div>
+    <div class="mut">${esc(m.email)}${m.phone?`／${esc(m.phone)}`:''}／注文 ${m.orderCount}件／登録 ${fmtDate(m.createdAt)}</div>
+    <div class="pointBalance" style="margin-top:8px">${Number(r.balance||0).toLocaleString('ja-JP')} <small>ポイント</small></div>
+    ${forms}
+    <h4 style="margin:16px 0 4px">ポイント履歴</h4>
+    ${pointHistoryHtml(r.history)}
+  </div>`;
+  const updatePreview=()=>{
+    const el=$('#pmPreview'); if(!el)return;
+    const amt=Number($('#pmAmount').value||0);
+    const earned=amt>0?Math.floor(amt/st.earnAmount)*st.earnPoints:0;
+    el.textContent=amt>0?(earned>0?`→ ${earned.toLocaleString('ja-JP')}ポイント付与`:'→ 付与対象額に満たないため0ポイント'):'';
+  };
+  const amtEl=$('#pmAmount'); if(amtEl)amtEl.addEventListener('input',updatePreview);
+  const act=async body=>{
+    try{
+      const rr=await api('/api/admin/members/'+m.id+'/points',{method:'POST',headers:aHead(),body:JSON.stringify(body)});
+      const idx=adminData.members.findIndex(x=>x.id===m.id);
+      if(idx>=0)adminData.members[idx]=rr.member;
+      renderAdminMembers();
+      renderAdminMemberDetail(rr);
+      msg('ポイントを記録しました（残高 '+Number(rr.balance).toLocaleString('ja-JP')+'ポイント）',1);
+    }catch(e){msg(e.message);}
+  };
+  const g=$('#pmGrant'); if(g)g.onclick=()=>act({action:'grant',purchaseAmount:Number($('#pmAmount').value||0),memo:$('#pmGrantMemo').value.trim()});
+  const u=$('#pmUse'); if(u)u.onclick=()=>act({action:'use',points:Number($('#pmUsePoints').value||0),memo:$('#pmUseMemo').value.trim()});
+  const a=$('#pmAdjust'); if(a)a.onclick=()=>act({action:'adjust',points:Number($('#pmAdjustPoints').value||0),memo:$('#pmAdjustMemo').value.trim()});
+}
+/* 会員番号検索欄：バーコードリーダー（キーボード入力＋Enter）対応。
+   入力のたびに前方一致で絞り込み、Enterで完全一致した会員の詳細を開く */
+(function(){
+  const input=$('#aMemberSearch'); if(!input)return;
+  input.addEventListener('input',renderAdminMembers);
+  input.addEventListener('keydown',e=>{
+    if(e.key!=='Enter')return;
+    e.preventDefault();
+    const q=normalizeMemberNumberQuery(input.value);
+    /* 商品バーコードをここで読み取った場合も、店頭レジの支払い画面へ自動で移る */
+    if(scanRoute(q)==='product'){input.value='';handleScan(q);return;}
+    const exact=adminData?adminData.members.find(m=>normalizeMemberNumberQuery(m.memberNumber)===q):null;
+    renderAdminMembers();
+    if(exact){openAdminMemberDetail(exact.id);input.select();}
+    else if(q)msg('会員番号「'+q+'」の会員は見つかりませんでした');
+  });
+  const clear=$('#aMemberSearchClear');
+  if(clear)clear.onclick=()=>{input.value='';renderAdminMembers();input.focus();};
+  /* カメラ読取（対応ブラウザのみ。BarcodeDetector が無い環境ではボタンを出さない） */
+  const camBtn=$('#aMemberCameraBtn');
+  if(camBtn&&'BarcodeDetector' in window&&navigator.mediaDevices&&navigator.mediaDevices.getUserMedia){
+    camBtn.classList.remove('hidden');
+    let stream=null,timer=null;
+    const stop=()=>{if(timer)clearInterval(timer);timer=null;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('#aMemberCamera').classList.add('hidden');};
+    $('#aMemberCameraStop').onclick=stop;
+    camBtn.onclick=async()=>{
+      try{
+        stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+        const video=$('#aMemberVideo'); video.srcObject=stream; await video.play();
+        $('#aMemberCamera').classList.remove('hidden');
+        const detector=new BarcodeDetector({formats:['code_128']});
+        timer=setInterval(async()=>{
+          try{
+            const codes=await detector.detect(video);
+            if(codes&&codes.length){
+              const value=normalizeMemberNumberQuery(codes[0].rawValue);
+              stop();
+              if(scanRoute(value)==='product'){handleScan(value);return;}
+              input.value=value; renderAdminMembers();
+              const exact=adminData?adminData.members.find(m=>normalizeMemberNumberQuery(m.memberNumber)===value):null;
+              if(exact)openAdminMemberDetail(exact.id); else msg('会員番号「'+value+'」の会員は見つかりませんでした');
+            }
+          }catch(err){/* フレーム単位の失敗は無視して続行 */}
+        },300);
+      }catch(e){msg('カメラを起動できませんでした：'+e.message);stop();}
+    };
+  }
+})();
 
 /* 店舗情報・送料設定＋配送方法＋Stripe設定 */
 function renderAdminSettings(){
@@ -1777,6 +2467,9 @@ function renderAdminSettings(){
   $('#sOrigin').innerHTML=adminData.prefectures.map(p=>`<option ${p===s.originPrefecture?'selected':''}>${p}</option>`).join('');
   $('#sFreeTh').value=s.freeShippingThreshold;
   $('#sTaxMode').value=s.taxMode==='excl'?'excl':'incl';
+  $('#sPointsEnabled').checked=s.pointsEnabled!==false;
+  $('#sPointEarnAmount').value=s.pointEarnAmount||100;
+  $('#sPointEarnPoints').value=s.pointEarnPoints||1;
   updateTaxNotes();
   renderDmList();
 }
@@ -1819,7 +2512,7 @@ $('#sIconDel').onclick=async()=>{
 };
 $('#sSave').onclick=async()=>{
   try{
-    await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddress').value,hours:$('#sHours').value,phone:$('#sPhone').value.trim(),invoiceNumber:$('#sInvoice').value.trim(),legal:$('#sLegal').value,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0),taxMode:$('#sTaxMode').value})});
+    await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddress').value,hours:$('#sHours').value,phone:$('#sPhone').value.trim(),invoiceNumber:$('#sInvoice').value.trim(),legal:$('#sLegal').value,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0),taxMode:$('#sTaxMode').value,pointsEnabled:$('#sPointsEnabled').checked,pointEarnAmount:Number($('#sPointEarnAmount').value||0),pointEarnPoints:Number($('#sPointEarnPoints').value||0)})});
     msg('設定を保存しました',1); loadAdmin(); loadPublic();
   }catch(e){msg(e.message);}
 };
