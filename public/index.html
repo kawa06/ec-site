@@ -1351,6 +1351,30 @@ async function startCheckout(number,phone){
   }
 }
 
+/* ---- 追跡番号（配送会社の追跡ページへのリンク） ---- */
+const TRACKING_CARRIERS={
+  yamato:{name:'ヤマト運輸',url:n=>'https://toi.kuronekoyamato.co.jp/cgi-bin/tneko?init=&number01='+encodeURIComponent(n)},
+  sagawa:{name:'佐川急便',url:n=>'https://k2k.sagawa-exp.co.jp/p/web/okurijosearch.do?okurijoNo='+encodeURIComponent(n)},
+  japanpost:{name:'日本郵便',url:n=>'https://trackings.post.japanpost.jp/services/srv/search/?requestNo1='+encodeURIComponent(n)},
+};
+/* 管理が配送会社を選んでいないとき、配送方法名から明らかなものだけ自動判定する。
+   「宅配便」のような曖昧な名前では判定しない（リンクなし）。管理の選択が常に優先 */
+function guessTrackingCarrier(methodName){
+  const m=String(methodName||'');
+  if(m.includes('ネコポス')||m.includes('宅急便')||m.includes('ヤマト'))return 'yamato';
+  if(m.includes('佐川'))return 'sagawa';
+  if(m.includes('ゆうパック')||m.includes('レターパック')||m.includes('クリックポスト')||m.includes('ゆうメール')||m.includes('定形外')||m.includes('日本郵便'))return 'japanpost';
+  return '';
+}
+function trackingLineHtml(o){
+  const num=String(o.trackingNumber||'').trim();
+  if(!num)return '';
+  const key=o.trackingCarrier||guessTrackingCarrier(o.deliveryMethodName);
+  const c=TRACKING_CARRIERS[key];
+  const link=c?` <a href="${c.url(num)}" target="_blank" rel="noopener">配送状況を確認（${c.name}）</a>`:'';
+  return `<br>追跡番号：${esc(num)}${link}`;
+}
+
 /* ---- 注文詳細の表示（お客様向け） ---- */
 function orderHtml(o,allowPay){
   const items=(o.items||[]).map(it=>`<tr><td>${it.image?`<img class="thumb-s" src="${it.image}" alt="">`:''} ${esc(it.name)}</td><td>${yen(it.unitPrice)}</td><td>${it.qty}</td><td>${yen(it.unitPrice*it.qty)}</td></tr>`).join('');
@@ -1362,6 +1386,7 @@ function orderHtml(o,allowPay){
     <b>注文番号 ${esc(o.number)}</b> <span class="mut">${fmtDate(o.createdAt)}</span><br>
     ステータス：<b>${esc(o.status)}</b>／ ${payLine}<br>
     配送方法：${esc(o.deliveryMethodName||'―')}／ 配送先：${esc(o.customer.prefecture||'')} ${esc(o.customer.address||'')}
+    ${trackingLineHtml(o)}
     ${o.shipMemo?`<br>発送メモ：${esc(o.shipMemo)}`:''}
     <table><tr><th>商品</th><th>価格</th><th>数量</th><th>小計</th></tr>${items}</table>
     <p style="text-align:right">商品小計：${yen(o.subtotal)}<br>送料：${yen(o.shippingFee)}<br><b>総合計：${yen(o.total)}</b></p>
@@ -1618,9 +1643,19 @@ function adminOrderCardHtml(o,interactive){
     <p style="text-align:right">商品小計：${yen(o.subtotal)}<br>送料：${yen(o.shippingFee)}<br><b>総合計：${yen(o.total)}</b></p>
     ${interactive?`<div class="row">
       <select id="ost-${o.id}" style="width:auto">${adminData.statuses.map(s=>`<option ${s===o.status?'selected':''}>${s}</option>`).join('')}</select>
-      <input id="omemo-${o.id}" placeholder="発送メモ（追跡番号など任意）" value="${esc(o.shipMemo||'')}" style="flex:1;min-width:180px">
+      <input id="omemo-${o.id}" placeholder="発送メモ（任意）" value="${esc(o.shipMemo||'')}" style="flex:1;min-width:180px">
       <button class="btn primary" onclick="saveOrderStatus('${o.id}')">ステータスを保存</button>
-    </div>`:`<p class="mut">発送メモ：${esc(o.shipMemo||'―')}</p>`}
+    </div>
+    <div class="row" style="margin-top:6px">
+      <select id="ocarrier-${o.id}" style="width:auto">
+        <option value="" ${!o.trackingCarrier?'selected':''}>配送会社：自動判定</option>
+        <option value="yamato" ${o.trackingCarrier==='yamato'?'selected':''}>ヤマト運輸</option>
+        <option value="sagawa" ${o.trackingCarrier==='sagawa'?'selected':''}>佐川急便</option>
+        <option value="japanpost" ${o.trackingCarrier==='japanpost'?'selected':''}>日本郵便</option>
+        <option value="other" ${o.trackingCarrier==='other'?'selected':''}>その他（リンクなし）</option>
+      </select>
+      <input id="otrack-${o.id}" placeholder="追跡番号（任意）" value="${esc(o.trackingNumber||'')}" style="flex:1;min-width:180px">
+    </div>`:`<p class="mut">発送メモ：${esc(o.shipMemo||'―')}${trackingLineHtml(o)}</p>`}
     ${o.paid&&o.status!=='キャンセル'?`<div class="row" style="margin-top:6px"><button class="btn" onclick="printReceipt('${o.id}')">領収書を印刷（A4）</button></div>`:''}
   </div>`;
 }
@@ -1662,7 +1697,7 @@ window.printReceipt=id=>{
 };
 window.saveOrderStatus=async id=>{
   try{
-    await api('/api/admin/orders/'+id+'/status',{method:'POST',headers:aHead(),body:JSON.stringify({status:$('#ost-'+id).value,shipMemo:$('#omemo-'+id).value})});
+    await api('/api/admin/orders/'+id+'/status',{method:'POST',headers:aHead(),body:JSON.stringify({status:$('#ost-'+id).value,shipMemo:$('#omemo-'+id).value,trackingNumber:$('#otrack-'+id).value,trackingCarrier:$('#ocarrier-'+id).value})});
     msg('注文ステータスを更新しました',1); loadAdmin(); loadPublic();
   }catch(e){msg(e.message);}
 };
