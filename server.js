@@ -147,7 +147,7 @@ const DELIVERY_TYPES = ['regional', 'flat', 'free'];
 function defaultDB() {
   return {
     settings: {
-      shopName: 'カードショップ', address: '', hours: '',
+      shopName: 'カードショップ', shopIcon: '', address: '', hours: '',
       phone: '',           // 電話番号（領収書の発行者情報に使う。任意）
       invoiceNumber: '',   // インボイス登録番号（適格請求書発行事業者・任意。設定時のみ領収書に表示）
       legal: '',           // 特定商取引法に基づく表示に使う情報（販売業者名・責任者・連絡先など）
@@ -182,6 +182,8 @@ function loadDB() {
   db = loaded;
   try {
     db.settings = Object.assign(defaultDB().settings, db.settings);
+    // 店舗アイコンは後から追加した項目。旧データには無いので空文字（未設定＝店名のみ表示）で補完する
+    if (typeof db.settings.shopIcon !== 'string' || (db.settings.shopIcon && !db.settings.shopIcon.startsWith('/uploads/'))) db.settings.shopIcon = '';
     if (!Array.isArray(db.products)) db.products = [];
     if (!Array.isArray(db.orders)) db.orders = [];
     if (!Array.isArray(db.members)) db.members = [];
@@ -568,7 +570,7 @@ route('GET', '/api/public', async (req, res) => {
   const s = db.settings;
   send(res, 200, {
     ok: true,
-    shop: { name: s.shopName, address: s.address, hours: s.hours, legal: s.legal, shipFrom: s.shipFrom, originPrefecture: s.originPrefecture || '兵庫県' },
+    shop: { name: s.shopName, icon: imageUrlOrEmpty(s.shopIcon), address: s.address, hours: s.hours, legal: s.legal, shipFrom: s.shipFrom, originPrefecture: s.originPrefecture || '兵庫県' },
     deliveryMethods: activeDeliveryMethods().map(deliveryMethodPublic),
     freeShippingThreshold: yen(s.freeShippingThreshold),
     prefectures: PREFECTURES,
@@ -944,6 +946,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.settings.adminPassHash = null;
   // Stripe のキーは所有者が変わるため、データ保持モードでも必ず消去する（次の所有者に残さない）
   db.settings.stripeSecretKey = '';
+  deleteUploadFile(db.settings.shopIcon); db.settings.shopIcon = '';
   db.settings.shopName = 'カードショップ';
   db.settings.address = ''; db.settings.hours = ''; db.settings.legal = '';
   db.settings.phone = ''; db.settings.invoiceNumber = '';
@@ -975,7 +978,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
       orderCount: db.orders.filter((o) => o.memberId === m.id && o.status !== 'キャンセル').length,
     })),
     settings: {
-      shopName: s.shopName, address: s.address, hours: s.hours, phone: s.phone || '', invoiceNumber: s.invoiceNumber || '', legal: s.legal, shipFrom: s.shipFrom,
+      shopName: s.shopName, shopIcon: imageUrlOrEmpty(s.shopIcon), address: s.address, hours: s.hours, phone: s.phone || '', invoiceNumber: s.invoiceNumber || '', legal: s.legal, shipFrom: s.shipFrom,
       originPrefecture: s.originPrefecture || '兵庫県',
       freeShippingThreshold: yen(s.freeShippingThreshold),
     },
@@ -1088,6 +1091,30 @@ route('POST', '/api/admin/orders/:id/status', async (req, res, p) => {
   }
   saveDB();
   send(res, 200, { ok: true, order: orderPublic(o) });
+});
+/* 店舗アイコン（店名の横に表示する画像）：管理画面から設定・差し替え・削除できる。
+   未設定（空文字）のときはお客様画面に何も表示しない（従来どおり店名のみ） */
+route('POST', '/api/admin/shop-icon', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  const m = /^data:image\/(jpeg|png);base64,(.+)$/.exec(b.data || '');
+  if (!m) return send(res, 400, { ok: false, error: 'JPEG/PNG画像が必要です' });
+  const buf = Buffer.from(m[2], 'base64');
+  if (!buf.length || buf.length > 5 * 1024 * 1024) return send(res, 400, { ok: false, error: '画像サイズが大きすぎます（5MBまで）' });
+  const ext = m[1] === 'jpeg' ? 'jpg' : 'png';
+  const fname = `shop-icon-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${ext}`;
+  fs.writeFileSync(path.join(UPLOAD_DIR, fname), buf);
+  deleteUploadFile(db.settings.shopIcon);
+  db.settings.shopIcon = '/uploads/' + fname;
+  saveDB();
+  send(res, 200, { ok: true, url: db.settings.shopIcon });
+});
+route('DELETE', '/api/admin/shop-icon', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  deleteUploadFile(db.settings.shopIcon);
+  db.settings.shopIcon = '';
+  saveDB();
+  send(res, 200, { ok: true, url: '' });
 });
 route('PUT', '/api/admin/settings', async (req, res) => {
   if (!needAdmin(req, res)) return;
