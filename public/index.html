@@ -266,7 +266,7 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
     <div id="noticeArea"></div>
     <div class="listHead"><h2>商品リスト</h2></div>
     <div class="sortRow"><div class="viewSeg" id="viewSeg" style="margin:0"><span class="lbl">表示</span><button data-v="list">1列</button><button data-v="2">2列</button><button data-v="3">3列</button><button data-v="4">4列</button><button data-v="5">5列</button></div><select id="sortSel" aria-label="並び順"><option value="new">新着順</option><option value="priceAsc">価格の安い順</option><option value="priceDesc">価格の高い順</option></select></div>
-    <div class="cardGrid" id="cardGrid" data-cols="2"></div>
+    <div class="cardGrid" id="cardGrid" data-cols="3"></div>
     <h3>店舗情報（特定商取引法に基づく表示）</h3>
     <div class="card" id="shopInfo"></div>
   </section>
@@ -892,9 +892,9 @@ function renderProducts(){
   if(!grid.children.length)grid.innerHTML='<p class="mut">該当する商品がありません。</p>';
 }
 $('#q').oninput=renderProducts; $('#catSel').onchange=renderProducts; $('#sortSel').onchange=renderProducts;
-/* 商品リストの表示切替（リスト／2列／3列／4列／5列）。デフォルトは2列。選択は保存して次回も維持する */
-let cardView=localStorage.getItem('ecCardView')||'2';
-if(!['2','3','4','5','list'].includes(cardView))cardView='2';
+/* 商品リストの表示切替（リスト／2列／3列／4列／5列）。デフォルトは3列。選択は保存して次回も維持する */
+let cardView=localStorage.getItem('ecCardView')||'3';
+if(!['2','3','4','5','list'].includes(cardView))cardView='3';
 function applyCardView(){
   $('#cardGrid').dataset.cols=cardView;
   document.querySelectorAll('#viewSeg button').forEach(b=>b.classList.toggle('on',b.dataset.v===cardView));
