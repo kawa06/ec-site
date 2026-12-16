@@ -531,7 +531,8 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
         <div class="card">
           <label>商品名</label><input id="aName">
           <label>カテゴリ</label><input id="aCat" placeholder="例：ポケモン">
-          <div class="row"><div style="flex:1"><label>価格（円）<span class="taxNote"></span></label><input id="aPrice" type="number" min="0"></div><div style="flex:1"><label>セール価格（円・任意）</label><input id="aSalePrice" type="number" min="0"></div></div>
+          <div class="row"><div style="flex:1"><label>価格（円）<span class="taxNote aTaxNote"></span></label><input id="aPrice" type="number" min="0"></div><div style="flex:1"><label>セール価格（円・任意）</label><input id="aSalePrice" type="number" min="0"></div></div>
+          <label>消費税</label><select id="aTaxMode"><option value="">全体設定に従う</option><option value="incl">税込み</option><option value="excl">税別</option></select>
           <div class="row"><div style="flex:1"><label>在庫数</label><input id="aStock" type="number" min="0" value="1"></div><div style="flex:1"><label>状態（任意）</label><input id="aCondition" placeholder="例：美品／PSA10"></div></div>
           <label>説明（任意）</label><textarea id="aDesc" rows="3"></textarea>
           <label><input type="checkbox" id="aNewBadge" style="width:auto"> 新着バッジを付ける</label>
@@ -547,7 +548,8 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
           <div class="card">
             <label>商品名</label><input id="eName">
             <label>カテゴリ</label><input id="eCat">
-            <div class="row"><div style="flex:1"><label>価格（円）<span class="taxNote"></span></label><input id="ePrice" type="number" min="0"></div><div style="flex:1"><label>セール価格（円・空欄=セールなし）</label><input id="eSalePrice" type="number" min="0"></div></div>
+            <div class="row"><div style="flex:1"><label>価格（円）<span class="taxNote eTaxNote"></span></label><input id="ePrice" type="number" min="0"></div><div style="flex:1"><label>セール価格（円・空欄=セールなし）</label><input id="eSalePrice" type="number" min="0"></div></div>
+            <label>消費税</label><select id="eTaxMode"><option value="">全体設定に従う</option><option value="incl">税込み</option><option value="excl">税別</option></select>
             <div class="row"><div style="flex:1"><label>在庫数</label><input id="eStock" type="number" min="0"></div><div style="flex:1"><label>状態（任意）</label><input id="eCondition"></div></div>
             <label>説明（任意）</label><textarea id="eDesc" rows="3"></textarea>
             <label><input type="checkbox" id="eNewBadge" style="width:auto"> 新着バッジを付ける</label>
@@ -634,7 +636,7 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
           <div class="row"><button type="button" class="btn" id="sIconSet">アイコンを設定（切り取り）</button><button type="button" class="btn hidden" id="sIconDel">アイコンを削除</button></div>
           <p class="mut">JPEG/PNG。画像を選んで「アイコンを設定」を押すと、正方形の切り取り調整が開きます。</p>
           <label>価格表示（消費税）</label><select id="sTaxMode"><option value="incl">消費税込み（デフォルト）</option><option value="excl">消費税別（注文時に消費税10%を加算）</option></select>
-          <p class="mut">税別にすると、登録価格は税抜として扱われ、お客様画面に「税別」と表示され、注文合計に消費税10%（商品小計＋送料に対して切り捨て）が加わります。過去の注文は変わりません。</p>
+          <p class="mut">全体設定です。商品ごとに「消費税：税込み／税別」を選んだ商品は、そちらが優先されます（未選択の商品はこの全体設定に従います）。税別の商品は登録価格が税抜として扱われ、お客様画面に「税別」と表示されます。注文時は、税別商品の合計と、全体設定が税別の場合の送料を合わせた課税対象額に、消費税10%（切り捨て）が1回だけ加わります。過去の注文は変わりません。</p>
           <label>所在地</label><input id="sAddress">
           <label>電話番号（任意・領収書に表示されます）</label><input id="sPhone">
           <label>営業時間</label><input id="sHours">
@@ -739,11 +741,31 @@ try{cart=JSON.parse(localStorage.getItem('ecCart')||'{}')||{};}catch(e){cart={};
 let memberToken=localStorage.getItem('memberToken')||'';
 let adminToken=localStorage.getItem('adminToken')||'';
 const yen=n=>'¥'+Number(n||0).toLocaleString('ja-JP');
-/* 価格表示（消費税）：デフォルトは税込みで従来どおり何も付けない。税別設定のときだけ（税別）表示と消費税行を出す */
-const taxExcl=()=>!!(pub&&pub.shop&&pub.shop.taxMode==='excl');
-const taxTag=()=>taxExcl()?'<span class="mut" style="font-size:11px">（税別）</span>':'';
-const taxFor=(base,mode)=>mode==='excl'?Math.floor(Math.max(0,Number(base)||0)/10):0;
-const orderTaxLine=o=>o&&o.taxMode==='excl'?`消費税（10%）：${yen(o.taxAmount||0)}<br>`:'';
+/* 価格表示（消費税）：全体設定（pub.shop.taxMode）に加え、商品ごとに税込み／税別を選べる。
+   有効区分が税別の商品だけに（税別）を付け、税込商品には従来どおり何も付けない（混在表示可）。
+   送料は全体設定が税別のときだけ課税対象。税額は課税対象額の合計へ1回だけ floor(/10) */
+const siteTaxMode=()=>pub&&pub.shop&&pub.shop.taxMode==='excl'?'excl':'incl';
+const taxExcl=()=>siteTaxMode()==='excl'; /* 全体設定（オークション表示・送料の課税判定用） */
+const productTaxMode=p=>p&&(p.taxMode==='incl'||p.taxMode==='excl')?p.taxMode:'';
+const effectiveTaxMode=p=>productTaxMode(p)||siteTaxMode();
+const itemTaxExcl=p=>effectiveTaxMode(p)==='excl';
+const taxTag=()=>taxExcl()?'<span class="mut" style="font-size:11px">（税別）</span>':''; /* オークション用（全体設定に従う） */
+const taxTagFor=p=>itemTaxExcl(p)?'<span class="mut" style="font-size:11px">（税別）</span>':'';
+const taxAmountForBase=base=>Math.floor(Math.max(0,Number(base)||0)/10);
+/* 注文明細の税区分：新注文は明細スナップショット、旧注文（明細に区分なし）は注文全体の区分で判定 */
+const orderItemTaxExcl=(o,it)=>it&&it.taxMode?it.taxMode==='excl':!!(o&&o.taxMode==='excl');
+const orderTaxLine=o=>o&&Number(o.taxAmount||0)>0?`消費税（10%）：${yen(o.taxAmount||0)}<br>`:'';
+const orderSubtotalTaxSuffix=o=>o&&o.taxMode==='excl'?'（税別）':(o&&o.taxMode==='mixed'?'（一部税別）':'');
+/* 注文の送料が課税対象だったか：新注文は課税対象額と税別明細合計の差、旧注文は全体区分で判定 */
+function orderShippingTaxExcl(o){
+  if(!o||!(Number(o.shippingFee||0)>0))return false;
+  if(o.taxableBase!==undefined&&o.taxableBase!==null){
+    const exclBase=(o.items||[]).reduce((s,it)=>s+(orderItemTaxExcl(o,it)?Number(it.unitPrice||0)*Number(it.qty||0):0),0);
+    return Number(o.taxableBase)-exclBase>0;
+  }
+  return o.taxMode==='excl';
+}
+const orderShippingTaxSuffix=o=>orderShippingTaxExcl(o)?'（税別）':'';
 function msg(t,ok){$('#msg').innerHTML=t?`<div class="${ok?'ok':'err'}">${t}</div>`:'';window.scrollTo(0,0);}
 async function api(path,opts={}){const r=await fetch(path,{headers:{'Content-Type':'application/json',...(opts.headers||{})},...opts});const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(j.error||('HTTP '+r.status));e.status=r.status;throw e;}return j;}
 const mHead=()=>({Authorization:'Bearer '+memberToken});
@@ -807,7 +829,7 @@ function renderLegal(){
   const s=pub.shop;
   const vals={lgName:s.name,lgAddr:s.address,lgHours:s.hours,lgShip:s.shipFrom,lgLegal:s.legal};
   for(const [cls,v] of Object.entries(vals))document.querySelectorAll('.'+cls).forEach(el=>el.textContent=v||(cls==='lgLegal'?'':unset));
-  document.querySelectorAll('.lgTax').forEach(el=>el.textContent=s.taxMode==='excl'?'（消費税別。注文時に商品小計と送料の合計へ消費税10%を加えます）':'（消費税込み）');
+  document.querySelectorAll('.lgTax').forEach(el=>el.textContent=s.taxMode==='excl'?'（消費税別。ただし「税別」表示のない商品は消費税込みです。注文時に税別商品の合計と送料を合わせた額へ消費税10%を加えます）':'（消費税込み。ただし「税別」と表示された商品は消費税別で、注文時にその商品の合計へ消費税10%を加えます。送料は消費税込みです）');
 }
 /* 店舗アイコンをお客様画面の店名の左に表示する。未設定なら要素自体を作らず、
    店名のみの従来レイアウトのまま（余白も生じない） */
@@ -853,8 +875,8 @@ function badgesHtml(p){
   return h;
 }
 function priceHtml(p){
-  if(p.salePrice!=null)return `<span class="oldprice">${yen(p.price)}</span><span class="saleprice">${yen(p.salePrice)}</span>${taxTag()}`;
-  return yen(p.price)+taxTag();
+  if(p.salePrice!=null)return `<span class="oldprice">${yen(p.price)}</span><span class="saleprice">${yen(p.salePrice)}</span>${taxTagFor(p)}`;
+  return yen(p.price)+taxTagFor(p);
 }
 function stockHtml(p){
   if(p.soldOut)return '<span class="stockout">売り切れ</span>';
@@ -886,7 +908,7 @@ function renderProducts(){
   else list=[...list].sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)));
   list.forEach(p=>{
     const d=document.createElement('div'); d.className='card'+(p.soldOut?' soldout':'');
-    d.innerHTML=`<div class="thumbWrap">${p.image?`<img class="thumb" loading="lazy" src="${p.image}" alt="">`:`<div class="thumbNone">${esc((p.name||'').slice(0,1))}</div>`}<div class="badgeRow">${badgesHtml(p)}</div><span class="pricePill">${yen(p.effectivePrice!=null?p.effectivePrice:p.price)}${taxExcl()?" 税別":""}</span></div>
+    d.innerHTML=`<div class="thumbWrap">${p.image?`<img class="thumb" loading="lazy" src="${p.image}" alt="">`:`<div class="thumbNone">${esc((p.name||'').slice(0,1))}</div>`}<div class="badgeRow">${badgesHtml(p)}</div><span class="pricePill">${yen(p.effectivePrice!=null?p.effectivePrice:p.price)}${itemTaxExcl(p)?" 税別":""}</span></div>
       <div class="cname">${esc(p.name)} <span class="mut">${esc(p.category||'')}</span></div>
       <div class="price">${priceHtml(p)}</div>
       <div class="sub">${stockHtml(p)}${p.condition?` <span class="mut">状態：${esc(p.condition)}</span>`:''}</div>
@@ -1091,7 +1113,7 @@ function openPrizeCheckout(entry){
   $('#prizeInfo').innerHTML=`<div class="card">
     ${entry.image?`<img class="thumb" src="${entry.image}" alt="">`:''}
     <div class="cname"><b>${esc(entry.prizeName||entry.title)}</b></div>
-    <div class="price">落札額 ${yen(entry.prizePrice)}${taxTag()}</div>
+    <div class="price">落札額 ${yen(entry.prizePrice)}${taxTagFor({taxMode:entry.prizeTaxMode})}</div>
     ${entry.prizeExpiresAt?`<p class="mut" style="margin:4px 0 0">購入期限：${fmtDate(entry.prizeExpiresAt)} までにお手続きください。</p>`:''}
   </div>`;
   $('#prizeResult').innerHTML='';
@@ -1127,8 +1149,11 @@ function updatePrizeSummary(){
   if(!method)shipText='配送方法を選択してください';
   else if(ship===null)shipText='都道府県を選択すると確定します';
   else shipText=yen(ship)+(pub.freeShippingThreshold>0&&subtotal>=pub.freeShippingThreshold?'（送料無料の条件を満たしています）':'');
-  const tax=ship===null?0:taxFor(subtotal+ship,pub.shop&&pub.shop.taxMode);
-  box.innerHTML=`<div class="card" style="background:#faf8f3">落札額：${yen(subtotal)}${taxExcl()?'（税別）':''}<br>送料：${shipText}<br>${taxExcl()&&ship!==null?`消費税（10%）：${yen(tax)}<br>`:''}<b>総合計：${ship===null?'―':yen(subtotal+ship+tax)}</b></div>`;
+  /* 落札分商品の税区分（落札時点の全体設定で固定）＋送料は現在の全体設定が税別のときだけ課税 */
+  const prizeExcl=itemTaxExcl({taxMode:prizeEntry.prizeTaxMode});
+  const taxKnown=ship!==null||!taxExcl();
+  const tax=taxAmountForBase((prizeExcl?subtotal:0)+(taxExcl()&&ship!==null?ship:0));
+  box.innerHTML=`<div class="card" style="background:#faf8f3">落札額：${yen(subtotal)}${prizeExcl?'（税別）':''}<br>送料：${shipText}${taxExcl()&&ship!==null&&ship>0?'（税別）':''}<br>${taxKnown&&tax>0?`消費税（10%）：${yen(tax)}<br>`:''}<b>総合計：${ship===null?'―':yen(subtotal+ship+tax)}</b></div>`;
 }
 $('#zPrefecture').addEventListener('change',updatePrizeSummary);
 attachZipFill('zPostal','zPrefecture','zAddress');
@@ -1233,8 +1258,12 @@ function updateOrderSummary(){
   if(!method)shipText='配送方法を選択してください';
   else if(ship===null)shipText='都道府県を選択すると確定します';
   else shipText=yen(ship)+(pub.freeShippingThreshold>0&&subtotal>=pub.freeShippingThreshold?'（送料無料の条件を満たしています）':'');
-  const tax=ship===null?0:taxFor(subtotal+ship,pub.shop&&pub.shop.taxMode);
-  box.innerHTML=`<div class="card" style="background:#faf8f3">商品小計：${yen(subtotal)}${taxExcl()?'（税別）':''}<br>送料：${shipText}<br>${taxExcl()&&ship!==null?`消費税（10%）：${yen(tax)}<br>`:''}<b>総合計：${ship===null?'―':yen(subtotal+ship+tax)}</b></div>`;
+  /* 課税対象＝税別商品の明細合計＋（全体設定が税別なら送料）。全体設定が税込なら送料未確定でも税額は確定する */
+  const exclBase=entries.reduce((s,e)=>s+(itemTaxExcl(e.product)?e.product.effectivePrice*e.qty:0),0);
+  const anyExcl=entries.some(e=>itemTaxExcl(e.product)), anyIncl=entries.some(e=>!itemTaxExcl(e.product));
+  const taxKnown=ship!==null||!taxExcl();
+  const tax=taxAmountForBase(exclBase+(taxExcl()&&ship!==null?ship:0));
+  box.innerHTML=`<div class="card" style="background:#faf8f3">商品小計：${yen(subtotal)}${anyExcl?(anyIncl?'（一部税別）':'（税別）'):''}<br>送料：${shipText}${taxExcl()&&ship!==null&&ship>0?'（税別）':''}<br>${taxKnown&&tax>0?`消費税（10%）：${yen(tax)}<br>`:''}<b>総合計：${ship===null?'―':yen(subtotal+ship+tax)}</b></div>`;
 }
 function renderCart(){
   const area=$('#cartArea');
@@ -1244,12 +1273,14 @@ function renderCart(){
   let subtotal=0;
   const rows=entries.map(e=>{
     const line=e.product.effectivePrice*e.qty; subtotal+=line;
-    return `<tr><td>${e.product.image?`<img class="thumb-s" src="${e.product.image}" alt="">`:''} ${esc(e.product.name)}</td><td>${yen(e.product.effectivePrice)}</td>
+    const excl=itemTaxExcl(e.product);
+    return `<tr><td>${e.product.image?`<img class="thumb-s" src="${e.product.image}" alt="">`:''} ${esc(e.product.name)}</td><td>${yen(e.product.effectivePrice)}${excl?'（税別）':''}</td>
     <td><input type="number" min="1" max="${e.product.stock}" value="${e.qty}" style="width:76px" data-qty="${e.product.id}"></td>
-    <td>${yen(line)}</td><td><button class="btn" data-del="${e.product.id}">削除</button></td></tr>`;
+    <td>${yen(line)}${excl?'（税別）':''}</td><td><button class="btn" data-del="${e.product.id}">削除</button></td></tr>`;
   }).join('');
-  area.innerHTML=`<table><tr><th>商品</th><th>価格${taxExcl()?'（税別）':''}</th><th>数量</th><th>小計</th><th></th></tr>${rows}</table>
-    <p style="text-align:right">商品小計：${yen(subtotal)}${taxExcl()?'（税別）':''}<br><span class="mut">送料は配送方法と都道府県で変わります。下の注文フォームで選ぶと、送料${taxExcl()?'と消費税':''}と総合計が表示されます。</span></p>`;
+  const anyExcl=entries.some(e=>itemTaxExcl(e.product)), anyIncl=entries.some(e=>!itemTaxExcl(e.product));
+  area.innerHTML=`<table><tr><th>商品</th><th>価格</th><th>数量</th><th>小計</th><th></th></tr>${rows}</table>
+    <p style="text-align:right">商品小計：${yen(subtotal)}${anyExcl?(anyIncl?'（一部税別）':'（税別）'):''}<br><span class="mut">送料は配送方法と都道府県で変わります。下の注文フォームで選ぶと、送料${(anyExcl||taxExcl())?'と消費税':''}と総合計が表示されます。</span></p>`;
   area.querySelectorAll('[data-qty]').forEach(inp=>inp.onchange=()=>{
     const p=pub.products.find(x=>x.id===inp.dataset.qty);
     let v=Math.max(1,parseInt(inp.value)||1);
@@ -1387,7 +1418,7 @@ function trackingLineHtml(o){
 
 /* ---- 注文詳細の表示（お客様向け） ---- */
 function orderHtml(o,allowPay){
-  const items=(o.items||[]).map(it=>`<tr><td>${it.image?`<img class="thumb-s" src="${it.image}" alt="">`:''} ${esc(it.name)}</td><td>${yen(it.unitPrice)}</td><td>${it.qty}</td><td>${yen(it.unitPrice*it.qty)}</td></tr>`).join('');
+  const items=(o.items||[]).map(it=>`<tr><td>${it.image?`<img class="thumb-s" src="${it.image}" alt="">`:''} ${esc(it.name)}</td><td>${yen(it.unitPrice)}${orderItemTaxExcl(o,it)?'（税別）':''}</td><td>${it.qty}</td><td>${yen(it.unitPrice*it.qty)}${orderItemTaxExcl(o,it)?'（税別）':''}</td></tr>`).join('');
   const payLine=o.status==='キャンセル'?'キャンセルされました'
     :o.paid?`お支払い済み${o.paidAt?`（${fmtDate(o.paidAt)}）`:''}`
     :(pub.stripeEnabled&&o.payMethod==='stripe')?'お支払いが完了していません'
@@ -1399,7 +1430,7 @@ function orderHtml(o,allowPay){
     ${trackingLineHtml(o)}
     ${o.shipMemo?`<br>発送メモ：${esc(o.shipMemo)}`:''}
     <table><tr><th>商品</th><th>価格</th><th>数量</th><th>小計</th></tr>${items}</table>
-    <p style="text-align:right">商品小計：${yen(o.subtotal)}${o.taxMode==='excl'?'（税別）':''}<br>送料：${yen(o.shippingFee)}<br>${orderTaxLine(o)}<b>総合計：${yen(o.total)}</b></p>
+    <p style="text-align:right">商品小計：${yen(o.subtotal)}${orderSubtotalTaxSuffix(o)}<br>送料：${yen(o.shippingFee)}${orderShippingTaxSuffix(o)}<br>${orderTaxLine(o)}<b>総合計：${yen(o.total)}</b></p>
     ${allowPay&&!o.paid&&pub.stripeEnabled&&o.payMethod==='stripe'&&o.status!=='キャンセル'?`<button class="btn primary" onclick="startCheckout('${o.number}','${esc(o.customer.phone)}')">カードで支払う（${yen(o.total)}）</button>`:''}
   </div>`;
 }
@@ -1505,7 +1536,7 @@ async function loadMyAuctions(){
         ${state}<br>
         現在価格：${yen(e.currentPrice)} ／ あなたの最高入札額：${e.myMaxBid!=null?yen(e.myMaxBid):'―'} ／ 入札 ${e.bidCount} 件<br>
         <span class="mut">終了：${fmtDate(e.endsAt)}</span>
-        ${e.winner&&!e.orderNumber?`<div class="row" style="margin-top:6px"><button class="btn primary" data-prize="${e.id}">購入手続きへ（落札額 ${yen(e.prizePrice||e.currentPrice)}）</button></div>${e.prizeExpiresAt?`<p class="mut" style="margin:4px 0 0">購入期限：${fmtDate(e.prizeExpiresAt)}</p>`:''}`:''}
+        ${e.winner&&!e.orderNumber?`<div class="row" style="margin-top:6px"><button class="btn primary" data-prize="${e.id}">購入手続きへ（落札額 ${yen(e.prizePrice||e.currentPrice)}${itemTaxExcl({taxMode:e.prizeTaxMode})?'（税別）':''}）</button></div>${e.prizeExpiresAt?`<p class="mut" style="margin:4px 0 0">購入期限：${fmtDate(e.prizeExpiresAt)}</p>`:''}`:''}
         <div class="row" style="margin-top:6px"><button class="btn" data-goto="${e.id}">出品ページを見る</button></div>`;
       const pb=d.querySelector('[data-prize]');
       if(pb)pb.onclick=()=>openPrizeCheckout(e);
@@ -1573,8 +1604,8 @@ function renderAdminProducts(){
   box.innerHTML=adminData.products.map(p=>`<div class="card" style="margin-bottom:8px">
     <div class="row" style="justify-content:space-between">
       <div>${p.image?`<img class="thumb-s" src="${p.image}" alt="">`:''} <b>${esc(p.name)}</b> <span class="mut">${esc(p.category||'')}</span>
-      <br>${p.salePrice!=null?`<span class="oldprice">${yen(p.price)}</span><span class="saleprice">${yen(p.salePrice)}</span>`:yen(p.price)}
-      ／ 在庫 ${p.stock} 点${p.soldOut?'（売り切れ）':''} ／ ${p.active?'公開中':'停止'}${p.newBadge?' ／ 新着':''}${p.noSmallDelivery?' ／ 小型配送不可':''}${p.prizeFor?' ／ オークション落札分（落札者専用・非公開）':''}</div>
+      <br>${p.salePrice!=null?`<span class="oldprice">${yen(p.price)}</span><span class="saleprice">${yen(p.salePrice)}</span>`:yen(p.price)}${itemTaxExcl(p)?'（税別）':''}
+      ／ 在庫 ${p.stock} 点${p.soldOut?'（売り切れ）':''} ／ ${p.active?'公開中':'停止'} ／ 消費税：${p.taxMode==='excl'?'税別':(p.taxMode==='incl'?'税込み':'全体設定に従う')}${p.newBadge?' ／ 新着':''}${p.noSmallDelivery?' ／ 小型配送不可':''}${p.prizeFor?' ／ オークション落札分（落札者専用・非公開）':''}</div>
       <div class="row">
         <button class="btn" onclick="editProduct('${p.id}')">編集</button>
         <button class="btn" onclick="delProduct('${p.id}')">削除</button>
@@ -1593,11 +1624,12 @@ window.editProduct=id=>{
   $('#eName').value=p.name; $('#eCat').value=p.category||''; $('#ePrice').value=p.price;
   $('#eSalePrice').value=p.salePrice==null?'':p.salePrice; $('#eStock').value=p.stock;
   $('#eCondition').value=p.condition||''; $('#eDesc').value=p.description||'';
+  $('#eTaxMode').value=(p.taxMode==='incl'||p.taxMode==='excl')?p.taxMode:''; updateProductTaxNotes();
   $('#eNewBadge').checked=!!p.newBadge; $('#eNoSmall').checked=!!p.noSmallDelivery;
   $('#eActive').value=p.active?'1':'0'; $('#eImageUrl').value='';
   $('#eSave').onclick=async()=>{
     try{
-      const body={name:$('#eName').value.trim(),category:$('#eCat').value.trim(),price:Number($('#ePrice').value||0),salePrice:$('#eSalePrice').value===''?'':Number($('#eSalePrice').value),stock:Number($('#eStock').value||0),condition:$('#eCondition').value,description:$('#eDesc').value,newBadge:$('#eNewBadge').checked,noSmallDelivery:$('#eNoSmall').checked,active:$('#eActive').value==='1'};
+      const body={name:$('#eName').value.trim(),category:$('#eCat').value.trim(),price:Number($('#ePrice').value||0),salePrice:$('#eSalePrice').value===''?'':Number($('#eSalePrice').value),stock:Number($('#eStock').value||0),condition:$('#eCondition').value,description:$('#eDesc').value,newBadge:$('#eNewBadge').checked,noSmallDelivery:$('#eNoSmall').checked,taxMode:$('#eTaxMode').value,active:$('#eActive').value==='1'};
       const url=$('#eImageUrl').value.trim(); if(url)body.imageUrl=url;
       await api('/api/admin/products/'+id,{method:'PUT',headers:aHead(),body:JSON.stringify(body)});
       $('#aProductEdit').classList.add('hidden');
@@ -1625,7 +1657,7 @@ window.delProductImage=async pid=>{
 $('#aAddProduct').onclick=async()=>{
   const name=$('#aName').value.trim();
   if(!name){msg('商品名を入力してください');return;}
-  const body={name,category:$('#aCat').value.trim(),price:Number($('#aPrice').value||0),salePrice:$('#aSalePrice').value===''?'':Number($('#aSalePrice').value),stock:Number($('#aStock').value||0),condition:$('#aCondition').value,description:$('#aDesc').value,newBadge:$('#aNewBadge').checked,noSmallDelivery:$('#aNoSmall').checked};
+  const body={name,category:$('#aCat').value.trim(),price:Number($('#aPrice').value||0),salePrice:$('#aSalePrice').value===''?'':Number($('#aSalePrice').value),stock:Number($('#aStock').value||0),condition:$('#aCondition').value,description:$('#aDesc').value,newBadge:$('#aNewBadge').checked,noSmallDelivery:$('#aNoSmall').checked,taxMode:$('#aTaxMode').value};
   const url=$('#aImageUrl').value.trim(); if(url)body.imageUrl=url;
   try{
     const r=await api('/api/admin/products',{method:'POST',headers:aHead(),body:JSON.stringify(body)});
@@ -1634,14 +1666,14 @@ $('#aAddProduct').onclick=async()=>{
       const data=await openCropEditor(file);
       if(data)await uploadProductImageData(r.product.id,data);
     }
-    $('#aName').value='';$('#aCat').value='';$('#aPrice').value='';$('#aSalePrice').value='';$('#aStock').value=1;$('#aCondition').value='';$('#aDesc').value='';$('#aNewBadge').checked=false;$('#aNoSmall').checked=false;$('#aImage').value='';$('#aImageUrl').value='';
+    $('#aName').value='';$('#aCat').value='';$('#aPrice').value='';$('#aSalePrice').value='';$('#aStock').value=1;$('#aCondition').value='';$('#aDesc').value='';$('#aNewBadge').checked=false;$('#aNoSmall').checked=false;$('#aTaxMode').value='';updateProductTaxNotes();$('#aImage').value='';$('#aImageUrl').value='';
     msg('商品を登録しました',1); loadAdmin(); loadPublic();
   }catch(e){msg(e.message);}
 };
 
 /* 注文管理 */
 function adminOrderCardHtml(o,interactive){
-  const items=(o.items||[]).map(it=>`<tr><td>${it.image?`<img class="thumb-s" src="${it.image}" alt="">`:''} ${esc(it.name)}</td><td>${yen(it.unitPrice)}</td><td>${it.qty}</td><td>${yen(it.unitPrice*it.qty)}</td></tr>`).join('');
+  const items=(o.items||[]).map(it=>`<tr><td>${it.image?`<img class="thumb-s" src="${it.image}" alt="">`:''} ${esc(it.name)}</td><td>${yen(it.unitPrice)}${orderItemTaxExcl(o,it)?'（税別）':''}</td><td>${it.qty}</td><td>${yen(it.unitPrice*it.qty)}${orderItemTaxExcl(o,it)?'（税別）':''}</td></tr>`).join('');
   const payLine=o.paid?`お支払い済み${o.paidAt?`（${fmtDate(o.paidAt)}）`:''}`:(o.payMethod==='stripe'?'未払い（オンライン決済）':'未払い（注文のみ・店舗案内）');
   return `<div class="card" style="margin-bottom:10px">
     <b>${esc(o.number)}</b> <span class="mut">${fmtDate(o.createdAt)}</span> ／ <b>${esc(o.status)}</b> ／ ${payLine}<br>
@@ -1650,7 +1682,7 @@ function adminOrderCardHtml(o,interactive){
     配送方法：${esc(o.deliveryMethodName||'―')}
     ${o.customer.note?`<br>備考：${esc(o.customer.note)}`:''}
     <table><tr><th>商品</th><th>価格</th><th>数量</th><th>小計</th></tr>${items}</table>
-    <p style="text-align:right">商品小計：${yen(o.subtotal)}${o.taxMode==='excl'?'（税別）':''}<br>送料：${yen(o.shippingFee)}<br>${orderTaxLine(o)}<b>総合計：${yen(o.total)}</b></p>
+    <p style="text-align:right">商品小計：${yen(o.subtotal)}${orderSubtotalTaxSuffix(o)}<br>送料：${yen(o.shippingFee)}${orderShippingTaxSuffix(o)}<br>${orderTaxLine(o)}<b>総合計：${yen(o.total)}</b></p>
     ${interactive?`<div class="row">
       <select id="ost-${o.id}" style="width:auto">${adminData.statuses.map(s=>`<option ${s===o.status?'selected':''}>${s}</option>`).join('')}</select>
       <input id="omemo-${o.id}" placeholder="発送メモ（任意）" value="${esc(o.shipMemo||'')}" style="flex:1;min-width:180px">
@@ -1679,12 +1711,14 @@ window.printReceipt=id=>{
   // 発行日は印刷日ではなく、支払い完了日（無い場合は注文日）を使う
   const issueSrc=o.paidAt||o.createdAt;
   const issueDate=issueSrc?new Date(issueSrc).toLocaleDateString('ja-JP',{year:'numeric',month:'long',day:'numeric'}):'';
-  // 消費税の内訳：税込み注文は税込額の内消費税、税別注文は注文に記録された税額を使う
-  const taxExclOrder=o.taxMode==='excl';
+  // 消費税の内訳：税込のみの注文は従来どおり税込額の内消費税。
+  // 税別／混在の注文は、注文に記録された課税対象額（taxableBase）と税額を使う。
+  // 旧注文（taxableBase なし・税別）は従来どおり商品小計＋送料を課税対象額として導く
+  const taxExclOrder=o.taxMode==='excl'||o.taxMode==='mixed';
   const tax=taxExclOrder?Number(o.taxAmount||0):Math.floor(Number(o.total||0)*10/110);
-  const taxBase=Number(o.subtotal||0)+Number(o.shippingFee||0);
+  const taxBase=(o.taxableBase!==undefined&&o.taxableBase!==null)?Number(o.taxableBase):Number(o.subtotal||0)+Number(o.shippingFee||0);
   const payLabel=o.payMethod==='stripe'?'クレジットカード払い':'銀行振込等';
-  const itemRows=(o.items||[]).map(it=>`<tr><td>${esc(it.name)}</td><td class="r-num">${it.qty}</td><td class="r-num">${yen(it.unitPrice)}</td><td class="r-num">${yen(it.unitPrice*it.qty)}</td></tr>`).join('');
+  const itemRows=(o.items||[]).map(it=>`<tr><td>${esc(it.name)}${orderItemTaxExcl(o,it)?'（税別）':''}</td><td class="r-num">${it.qty}</td><td class="r-num">${yen(it.unitPrice)}</td><td class="r-num">${yen(it.unitPrice*it.qty)}</td></tr>`).join('');
   $('#receiptPrint').innerHTML=`<div class="receipt">
     <h1>領収書</h1>
     <div class="r-meta"><span>領収書番号：${esc(o.number)}</span><span>発行日：${esc(issueDate)}</span></div>
@@ -1694,7 +1728,7 @@ window.printReceipt=id=>{
     <table>
       <tr><th>品目</th><th class="r-num">数量</th><th class="r-num">単価</th><th class="r-num">金額</th></tr>
       ${itemRows}
-      <tr><td colspan="3">送料（${esc(o.deliveryMethodName||'配送')}）</td><td class="r-num">${yen(o.shippingFee)}</td></tr>
+      <tr><td colspan="3">送料（${esc(o.deliveryMethodName||'配送')}）${orderShippingTaxSuffix(o)}</td><td class="r-num">${yen(o.shippingFee)}</td></tr>
       ${taxExclOrder?`<tr><td colspan="3">消費税（10%）</td><td class="r-num">${yen(tax)}</td></tr>`:''}
       <tr class="r-total"><td colspan="3">合計（税込）</td><td class="r-num">${yen(o.total)}</td></tr>
     </table>
@@ -1746,11 +1780,21 @@ function renderAdminSettings(){
   updateTaxNotes();
   renderDmList();
 }
-/* 価格入力欄の税表示メモ：現在の価格表示設定（税込み／税別）に合わせて入力ミスを防ぐ */
+/* 価格入力欄の税表示メモ：入力ミスを防ぐ。オークションは全体設定、商品は商品ごとの消費税選択
+   （全体設定に従う場合は全体設定）で有効区分を判定する */
 function updateTaxNotes(){
   const excl=adminData&&adminData.settings&&adminData.settings.taxMode==='excl';
-  document.querySelectorAll('.taxNote').forEach(el=>el.textContent=excl?'（税別で入力）':'（税込で入力）');
+  document.querySelectorAll('.taxNote:not(.aTaxNote):not(.eTaxNote)').forEach(el=>el.textContent=excl?'（税別で入力）':'（税込で入力）');
+  updateProductTaxNotes();
 }
+function updateProductTaxNotes(){
+  const siteExcl=adminData&&adminData.settings&&adminData.settings.taxMode==='excl';
+  const noteFor=sel=>{const v=sel?sel.value:'';const excl=v==='excl'||(v===''&&siteExcl);return excl?'（税別で入力）':'（税込で入力）';};
+  document.querySelectorAll('.aTaxNote').forEach(el=>el.textContent=noteFor($('#aTaxMode')));
+  document.querySelectorAll('.eTaxNote').forEach(el=>el.textContent=noteFor($('#eTaxMode')));
+}
+$('#aTaxMode').addEventListener('change',updateProductTaxNotes);
+$('#eTaxMode').addEventListener('change',updateProductTaxNotes);
 /* 店舗アイコン：管理画面でのプレビュー表示と設定・削除。
    未設定のときはお客様画面に何も出さず、店名のみの従来表示になる */
 function renderShopIconAdmin(){
