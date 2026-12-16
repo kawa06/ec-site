@@ -215,6 +215,8 @@ function loadDB() {
       if (o.paid === undefined) { o.paid = o.status === '支払い済み' || o.status === '発送済み' || o.status === '完了'; migrated = true; }
       if (o.stockDeducted === undefined) { o.stockDeducted = o.status !== 'キャンセル'; migrated = true; }
       if (o.shipMemo === undefined) { o.shipMemo = ''; migrated = true; }
+      if (o.trackingNumber === undefined) { o.trackingNumber = ''; migrated = true; }
+      if (o.trackingCarrier === undefined) { o.trackingCarrier = ''; migrated = true; }
       if (o.stripeSessionId === undefined) { o.stripeSessionId = null; migrated = true; }
       if (o.paidAt === undefined) { o.paidAt = null; migrated = true; }
       if (o.deliveryMethodId === undefined) { o.deliveryMethodId = null; migrated = true; }
@@ -806,7 +808,7 @@ route('POST', '/api/orders', async (req, res) => {
     status: '注文受付',
     payMethod: stripeEnabled() ? 'stripe' : 'order-only',
     paid: false, paidAt: null, stripeSessionId: null, stockDeducted: false,
-    shipMemo: '', createdAt: new Date().toISOString(),
+    shipMemo: '', trackingNumber: '', trackingCarrier: '', createdAt: new Date().toISOString(),
   };
   // 注文のみモードでは注文確定時点で在庫を減らす。Stripeモードでは支払い完了時に減らす
   if (!stripeEnabled()) deductStock(order);
@@ -1077,6 +1079,18 @@ route('POST', '/api/admin/orders/:id/status', async (req, res, p) => {
   const b = await readBody(req);
   if (!ORDER_STATUSES.includes(b.status)) return send(res, 400, { ok: false, error: '不正なステータスです' });
   if (b.shipMemo !== undefined) o.shipMemo = String(b.shipMemo);
+  if (b.trackingNumber !== undefined) {
+    const tn = String(b.trackingNumber).replace(/[\u0000-\u001f\u007f]/g, '').trim();
+    if (tn.length > 40) return send(res, 400, { ok: false, error: '追跡番号が長すぎます' });
+    o.trackingNumber = tn;
+  }
+  if (b.trackingCarrier !== undefined) {
+    // '' = 未選択（配送方法から自動判定）、other = リンクなし
+    if (!['', 'yamato', 'sagawa', 'japanpost', 'other'].includes(b.trackingCarrier)) {
+      return send(res, 400, { ok: false, error: '不正な配送会社です' });
+    }
+    o.trackingCarrier = b.trackingCarrier;
+  }
   o.status = b.status;
   if (b.status === 'キャンセル') {
     restoreStock(o); // 在庫を減らしていた注文はキャンセルで戻す
