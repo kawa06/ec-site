@@ -128,7 +128,7 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
 
 /* ===== デザイン刷新（DESIGN.md / 承認済み見本）: 白基調・縦長写真＋価格ピル・下部ナビ・上部固定検索＋チップ・角丸8/4 ===== */
 :root{--bg:#ffffff;--bg-sub:#f5f5f5;--card:#ffffff;--ink:#333333;--ink-sub:#666666;--mut:#8a8a8a;--acc:#c8102e;--acc-active:#a50d26;--acc-soft:#fdeef0;--acc2:#0a7d4f;--line:#e5e5e5;--link:#0b6bcb;--ok:#0a7d4f;--warn:#b26a00;--badge-bg:#fff3c4;--badge-ink:#6b5200}
-body{background:var(--bg);color:var(--ink);font-size:15px;line-height:1.4;padding-bottom:calc(66px + env(safe-area-inset-bottom))}
+body{background:var(--bg);color:var(--ink);font-size:15px;line-height:1.4;padding-bottom:calc(78px + env(safe-area-inset-bottom))}
 body.adminMode{padding-bottom:0}
 body.adminMode .bottomNav{display:none}
 h2{color:var(--ink-sub);font-size:20px}
@@ -187,12 +187,12 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ink);box
 /* 下部ナビ（お客様画面のみ。店舗管理への入口は出さない） */
 .bottomNav{position:fixed;left:0;right:0;bottom:0;z-index:65;background:#fff;border-top:1px solid var(--line)}
 .bottomNavInner{max-width:960px;margin:0 auto;display:grid;grid-template-columns:repeat(5,1fr);padding-bottom:env(safe-area-inset-bottom)}
-.bottomNav button{background:none;border:none;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:2px;min-height:56px;padding:6px 2px 7px;font-size:10px;color:var(--mut);position:relative}
-.bottomNav button svg{width:23px;height:23px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.bottomNav button{background:none;border:none;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;min-height:64px;padding:8px 2px 9px;font-size:11px;color:var(--mut);position:relative}
+.bottomNav button svg{width:27px;height:27px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .bottomNav button.on{color:var(--ink);font-weight:700}
-.bnCircle{width:52px;height:52px;border-radius:50%;background:var(--acc);color:#fff;display:flex;align-items:center;justify-content:center;font-size:21px;font-weight:800;margin-top:-24px;border:3px solid #fff;position:relative;line-height:1}
-.bnCircle svg{width:24px;height:24px;stroke:#fff}
-.bnCount{position:absolute;top:-4px;right:-6px;min-width:19px;height:19px;padding:0 5px;border-radius:999px;background:#333;color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;border:2px solid #fff}
+.bnCircle{width:60px;height:60px;border-radius:50%;background:var(--acc);color:#fff;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:800;margin-top:-28px;border:3px solid #fff;position:relative;line-height:1}
+.bnCircle svg{width:28px;height:28px;stroke:#fff}
+.bnCount{position:absolute;top:-4px;right:-6px;min-width:21px;height:21px;padding:0 5px;border-radius:999px;background:#333;color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;border:2px solid #fff}
 .bnCount.hidden{display:none}
 footer{padding-bottom:8px}
 
@@ -250,7 +250,7 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
 
   <!-- 商品リスト -->
   <section id="view-list">
-    <div class="shopHead"><div class="shopName" id="topShopName" onclick="show('list')">カードショップ</div><button id="menuBtn" class="burger custBurger" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
+    <div class="shopHead"><div class="shopName" id="topShopName" onclick="show('list')">カードショップ</div></div>
     <div class="stickyBar">
       <div class="searchWrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg><input id="q" placeholder="商品名で検索" aria-label="商品名で検索"></div>
       <div class="chipRow" id="catChips"></div>
@@ -266,35 +266,35 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
 
   <!-- 商品詳細 -->
   <section id="view-detail" class="hidden">
-    <div class="listHead"><h2>商品詳細</h2><button class="burger custBurger" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
+    <div class="listHead"><h2>商品詳細</h2></div>
     <p><button class="btn" id="detailBack">← 商品リストに戻る</button></p>
     <div id="detailArea"></div>
   </section>
 
   <!-- オークション一覧 -->
   <section id="view-auctions" class="hidden">
-    <div class="listHead"><h2>オークション</h2><button class="burger custBurger" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
+    <div class="listHead"><h2>オークション</h2></div>
     <p style="margin:0 0 6px"><button class="btn backToList">← 商品リストに戻る</button></p>
     <div id="auctionList"></div>
   </section>
 
   <!-- オークション詳細 -->
   <section id="view-auction" class="hidden">
-    <div class="listHead"><h2>オークション詳細</h2><button class="burger custBurger" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
+    <div class="listHead"><h2>オークション詳細</h2></div>
     <p><button class="btn" id="auctionBack">← オークション一覧に戻る</button></p>
     <div id="auctionDetail"></div>
   </section>
 
   <!-- お知らせ -->
   <section id="view-notices" class="hidden">
-    <div class="listHead"><h2>お知らせ</h2><button class="burger custBurger" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
+    <div class="listHead"><h2>お知らせ</h2></div>
     <p style="margin:0 0 6px"><button class="btn backToList">← 商品リストに戻る</button></p>
     <div id="noticeList"></div>
   </section>
 
   <!-- オークション落札分の購入手続き -->
   <section id="view-prize" class="hidden">
-    <div class="listHead"><h2>落札分の購入手続き</h2><button class="burger custBurger" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
+    <div class="listHead"><h2>落札分の購入手続き</h2></div>
     <p style="margin:0 0 6px"><button class="btn" id="prizeBack">← マイページに戻る</button></p>
     <div id="prizeInfo"></div>
     <h3>お届け先・ご注文者情報</h3>
@@ -317,7 +317,7 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
 
   <!-- カート・注文 -->
   <section id="view-cart" class="hidden">
-    <div class="listHead"><h2>カート・ご注文</h2><button class="burger custBurger" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
+    <div class="listHead"><h2>カート・ご注文</h2></div>
     <p style="margin:0 0 6px"><button class="btn backToList">← 商品リストに戻る</button></p>
     <div id="cartArea"></div>
     <div id="cartFormWrap">
@@ -342,7 +342,7 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
 
   <!-- 注文状況の確認 -->
   <section id="view-lookup" class="hidden">
-    <div class="listHead"><h2>注文状況の確認</h2><button class="burger custBurger" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
+    <div class="listHead"><h2>注文状況の確認</h2></div>
     <p style="margin:0 0 6px"><button class="btn backToList">← 商品リストに戻る</button></p>
     <div class="card">
       <label>注文番号（例：EC-000001）</label><input id="lkNumber">
@@ -354,7 +354,7 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
 
   <!-- 会員登録・ログイン -->
   <section id="view-auth" class="hidden">
-    <div class="listHead"><h2>会員登録</h2><button class="burger custBurger" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
+    <div class="listHead"><h2>会員登録</h2></div>
     <p style="margin:0 0 6px"><button class="btn backToList">← 商品リストに戻る</button></p>
     <div class="card">
       <label>お名前</label><input id="rName">
@@ -377,7 +377,7 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
 
   <!-- マイページ -->
   <section id="view-mypage" class="hidden">
-    <div class="listHead"><h2>マイページ</h2><button class="burger custBurger" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
+    <div class="listHead"><h2>マイページ</h2></div>
     <p style="margin:0 0 6px"><button class="btn backToList">← 商品リストに戻る</button></p>
     <div id="myInfo"></div>
     <h3>登録情報の編集</h3>
@@ -405,7 +405,7 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
 
   <!-- 利用規約 -->
   <section id="view-terms" class="hidden">
-    <div class="listHead"><h2>利用規約</h2><button class="burger custBurger" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
+    <div class="listHead"><h2>利用規約</h2></div>
     <p style="margin:0 0 6px"><button class="btn backToList">← 商品リストに戻る</button></p>
     <div class="card" style="text-align:left">
       <p>この利用規約（以下「本規約」といいます）は、<span class="lgName">未設定（設定後に表示されます）</span>（以下「当店」といいます）が運営するトレーディングカード販売サイト（以下「本サイト」といいます）において提供する通信販売サービス（以下「本サービス」といいます）の利用条件を定めるものです。本サービスをご利用になるお客様（以下「お客様」といいます）は、本規約に同意のうえ本サービスをご利用ください。</p>
@@ -469,7 +469,7 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
 
   <!-- プライバシーポリシー -->
   <section id="view-privacy" class="hidden">
-    <div class="listHead"><h2>プライバシーポリシー</h2><button class="burger custBurger" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
+    <div class="listHead"><h2>プライバシーポリシー</h2></div>
     <p style="margin:0 0 6px"><button class="btn backToList">← 商品リストに戻る</button></p>
     <div class="card" style="text-align:left">
       <p><span class="lgName">未設定（設定後に表示されます）</span>（以下「当店」といいます）は、トレーディングカード販売サイト（以下「本サイト」といいます）の運営にあたり、お客様の個人情報を適切に取り扱うことが重要な責務であると考え、個人情報の保護に関する法律（個人情報保護法）その他の関係法令を遵守し、本プライバシーポリシー（以下「本ポリシー」といいます）に基づき個人情報を取り扱います。</p>
@@ -761,8 +761,7 @@ function closeDrawer(){
   d.classList.remove('open'); $('#drawerOverlay').classList.remove('open');
   d.setAttribute('aria-hidden','true');
 }
-/* 3本線ボタンはお客様画面の全ビュー共通（.custBurger）。どれからでも同じドロワーを開く */
-document.querySelectorAll('.custBurger').forEach(b=>b.onclick=openDrawer);
+/* ドロワーは下部ナビの「メニュー」から開く（右上の3本線ボタンは置かない） */
 /* 各ビューの「商品リストに戻る」ボタン（詳細ビューは #detailBack、規約・ポリシー末尾のボタンも併存） */
 document.querySelectorAll('.backToList').forEach(b=>b.onclick=()=>show('list'));
 $('#drawerClose').onclick=closeDrawer;
