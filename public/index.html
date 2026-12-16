@@ -157,6 +157,9 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ink);box
 /* 店名ヘッダー行（リスト画面） */
 .shopHead{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0 2px}
 .shopHead .shopName{font-size:20px;font-weight:800;color:var(--ink);cursor:pointer;line-height:1.3}
+.shopHead .shopNameWrap{display:flex;align-items:center;gap:8px;min-width:0}
+.shopIcon{width:36px;height:36px;border-radius:50%;object-fit:cover;flex:none;border:1px solid var(--line);background:#fff}
+.shopIconPreview{width:48px;height:48px;border-radius:50%;object-fit:cover;border:1px solid var(--line);background:#fff;vertical-align:middle}
 /* 右上の更新ボタン（お客様画面。押すとページ再読み込みで最新の価格・在庫・プログラムに） */
 .refreshBtn{flex:none;width:44px;height:44px;display:flex;align-items:center;justify-content:center;background:#fff;border:1px solid var(--line);border-radius:4px;color:var(--ink);cursor:pointer;padding:0}
 .refreshBtn svg{width:22px;height:22px}
@@ -254,7 +257,7 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
 
   <!-- 商品リスト -->
   <section id="view-list">
-    <div class="shopHead"><div class="shopName" id="topShopName" onclick="show('list')">カードショップ</div><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
+    <div class="shopHead"><div class="shopNameWrap" id="shopNameWrap"><div class="shopName" id="topShopName" onclick="show('list')">カードショップ</div></div><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
     <div class="stickyBar">
       <div class="searchWrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg><input id="q" placeholder="商品名で検索" aria-label="商品名で検索"></div>
       <div class="chipRow" id="catChips"></div>
@@ -626,6 +629,10 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
         <h3>店舗情報・送料設定</h3>
         <div class="card">
           <label>店名</label><input id="sName">
+          <label>店舗アイコン（店名の横に表示。未設定なら店名のみ表示）</label>
+          <div class="row" style="align-items:center"><span id="sIconPreview"></span><input id="sIconFile" type="file" accept="image/jpeg,image/png" style="flex:1"></div>
+          <div class="row"><button type="button" class="btn" id="sIconSet">アイコンを設定（切り取り）</button><button type="button" class="btn hidden" id="sIconDel">アイコンを削除</button></div>
+          <p class="mut">JPEG/PNG。画像を選んで「アイコンを設定」を押すと、正方形の切り取り調整が開きます。</p>
           <label>所在地</label><input id="sAddress">
           <label>電話番号（任意・領収書に表示されます）</label><input id="sPhone">
           <label>営業時間</label><input id="sHours">
@@ -794,11 +801,22 @@ function renderLegal(){
   const vals={lgName:s.name,lgAddr:s.address,lgHours:s.hours,lgShip:s.shipFrom,lgLegal:s.legal};
   for(const [cls,v] of Object.entries(vals))document.querySelectorAll('.'+cls).forEach(el=>el.textContent=v||(cls==='lgLegal'?'':unset));
 }
+/* 店舗アイコンをお客様画面の店名の左に表示する。未設定なら要素自体を作らず、
+   店名のみの従来レイアウトのまま（余白も生じない） */
+function renderShopIcon(url){
+  const wrap=$('#shopNameWrap'); if(!wrap)return;
+  let img=$('#shopIconImg');
+  if(url){
+    if(!img){img=document.createElement('img');img.id='shopIconImg';img.className='shopIcon';img.alt='';wrap.insertBefore(img,wrap.firstChild);}
+    img.src=url;
+  }else if(img)img.remove();
+}
 async function loadPublic(){
   pub=await api('/api/public');
   $('#shopTitle').textContent=pub.shop.name+' トレカ販売';
   $('#footShop').textContent=pub.shop.name;
   const tsn=$('#topShopName'); if(tsn)tsn.textContent=pub.shop.name;
+  renderShopIcon(pub.shop.icon||'');
   renderLegal();
   const dmNames=pub.deliveryMethods.map(d=>d.name).join('／');
   $('#shopInfo').innerHTML=`所在地：${esc(pub.shop.address)||'未設定'}<br>営業時間：${esc(pub.shop.hours)||'未設定'}<br>発送元：${esc(pub.shop.originPrefecture||'兵庫県')}${pub.shop.shipFrom&&pub.shop.shipFrom!==pub.shop.originPrefecture?`（${esc(pub.shop.shipFrom)}）`:''}<br>配送方法：${dmNames||'未設定'}${pub.freeShippingThreshold?`<br>${yen(pub.freeShippingThreshold)}以上のご注文で送料無料`:''}${pub.shop.legal?`<br>${esc(pub.shop.legal)}`:''}`;
@@ -1671,13 +1689,35 @@ function renderAdminMembers(){
 /* 店舗情報・送料設定＋配送方法＋Stripe設定 */
 function renderAdminSettings(){
   const s=adminData.settings;
-  $('#sName').value=s.shopName; $('#sAddress').value=s.address; $('#sHours').value=s.hours;
+  $('#sName').value=s.shopName; renderShopIconAdmin(); $('#sAddress').value=s.address; $('#sHours').value=s.hours;
   $('#sPhone').value=s.phone||''; $('#sInvoice').value=s.invoiceNumber||'';
   $('#sLegal').value=s.legal; $('#sShipFrom').value=s.shipFrom;
   $('#sOrigin').innerHTML=adminData.prefectures.map(p=>`<option ${p===s.originPrefecture?'selected':''}>${p}</option>`).join('');
   $('#sFreeTh').value=s.freeShippingThreshold;
   renderDmList();
 }
+/* 店舗アイコン：管理画面でのプレビュー表示と設定・削除。
+   未設定のときはお客様画面に何も出さず、店名のみの従来表示になる */
+function renderShopIconAdmin(){
+  const url=(adminData&&adminData.settings&&adminData.settings.shopIcon)||'';
+  const pv=$('#sIconPreview'); if(pv)pv.innerHTML=url?`<img class="shopIconPreview" src="${esc(url)}" alt="">`:'<span class="mut">未設定</span>';
+  const del=$('#sIconDel'); if(del)del.classList.toggle('hidden',!url);
+}
+$('#sIconSet').onclick=async()=>{
+  const f=$('#sIconFile').files[0];
+  if(!f){msg('アイコン画像ファイルを選んでください');return;}
+  const data=await openCropEditor(f,{ratio:1,outW:256,outH:256,
+    hintCrop:'画像をドラッグして位置を調整し、スライダーで拡大・縮小できます。枠（正方形）が店名の横のアイコン表示範囲です。',
+    hintFit:'写真全体を枠（正方形）に収めて表示します。余白の色を選べます。'});
+  if(!data){msg('アイコンの設定をキャンセルしました');return;}
+  try{await api('/api/admin/shop-icon',{method:'POST',headers:aHead(),body:JSON.stringify({data})});
+    $('#sIconFile').value='';msg('店舗アイコンを設定しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}
+};
+$('#sIconDel').onclick=async()=>{
+  if(!confirm('店舗アイコンを削除しますか？\nお客様画面は店名のみの表示に戻ります。'))return;
+  try{await api('/api/admin/shop-icon',{method:'DELETE',headers:aHead()});
+    msg('店舗アイコンを削除しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}
+};
 $('#sSave').onclick=async()=>{
   try{
     await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddress').value,hours:$('#sHours').value,phone:$('#sPhone').value.trim(),invoiceNumber:$('#sInvoice').value.trim(),legal:$('#sLegal').value,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0)})});
@@ -1996,22 +2036,23 @@ function cropRender(){const st=cropState;if(!st)return;const im=$('#cropImg');
 function cropClose(result){const st=cropState;if(!st||st.done)return;st.done=true;
   $('#cropWrap').classList.add('hidden');URL.revokeObjectURL(st.url);
   const r=st.resolve;cropState=null;r(result);}
-function openCropEditor(file){
+function openCropEditor(file,opts){
+  opts=opts||{};
   return new Promise(resolve=>{
     const url=URL.createObjectURL(file);
     const img=new Image();
     img.onload=()=>{
       $('#cropWrap').classList.remove('hidden');
       const frame=$('#cropFrame');
-      const fw=frame.clientWidth, fh=Math.round(fw/CROP_RATIO);
+      const fw=frame.clientWidth, fh=Math.round(fw/(opts.ratio||CROP_RATIO));
       frame.style.height=fh+'px';
       $('#cropImg').src=url;
       document.querySelectorAll('#cropModeSeg button').forEach(b=>b.classList.toggle('on',b.dataset.cm==='crop'));
       document.querySelectorAll('#cropBgBtns button').forEach(b=>b.classList.toggle('on',b.dataset.bg==='#ffffff'));
       $('#cropZoom').value=100;
       $('#cropZoomRow').classList.remove('hidden');$('#cropBgRow').classList.add('hidden');
-      $('#cropHint').textContent='画像をドラッグして位置を調整し、スライダーで拡大・縮小できます。枠（縦長63:88）が商品リストでの表示範囲です。';
-      cropState={img,url,fw,fh,mode:'crop',bg:'#ffffff',zoom:1,ds:1,x:0,y:0,resolve,done:false};
+      $('#cropHint').textContent=opts.hintCrop||'画像をドラッグして位置を調整し、スライダーで拡大・縮小できます。枠（縦長63:88）が商品リストでの表示範囲です。';
+      cropState={img,url,fw,fh,mode:'crop',bg:'#ffffff',zoom:1,ds:1,x:0,y:0,resolve,done:false,outW:opts.outW||CROP_OUT_W,outH:opts.outH||CROP_OUT_H,hintCrop:opts.hintCrop||'',hintFit:opts.hintFit||''};
       cropResetView();
     };
     img.onerror=()=>{URL.revokeObjectURL(url);resolve(null);};
@@ -2026,8 +2067,8 @@ document.querySelectorAll('#cropModeSeg button').forEach(b=>b.onclick=()=>{
   $('#cropZoomRow').classList.toggle('hidden',fit);
   $('#cropBgRow').classList.toggle('hidden',!fit);
   $('#cropHint').textContent=fit
-    ? '写真全体を枠（縦長63:88）に収めて表示します。余白の色を選べます。'
-    : '画像をドラッグして位置を調整し、スライダーで拡大・縮小できます。枠（縦長63:88）が商品リストでの表示範囲です。';
+    ? (cropState.hintFit||'写真全体を枠（縦長63:88）に収めて表示します。余白の色を選べます。')
+    : (cropState.hintCrop||'画像をドラッグして位置を調整し、スライダーで拡大・縮小できます。枠（縦長63:88）が商品リストでの表示範囲です。');
   cropResetView();
 });
 document.querySelectorAll('#cropBgBtns button').forEach(b=>b.onclick=()=>{
@@ -2060,17 +2101,17 @@ $('#cropZoom').addEventListener('input',()=>{
 $('#cropCancel').onclick=()=>cropClose(null);
 $('#cropOk').onclick=()=>{
   const st=cropState;if(!st)return;
-  const cv=document.createElement('canvas');cv.width=CROP_OUT_W;cv.height=CROP_OUT_H;
+  const cv=document.createElement('canvas');cv.width=st.outW||CROP_OUT_W;cv.height=st.outH||CROP_OUT_H;
   const ctx=cv.getContext('2d');
   const iw=st.img.naturalWidth, ih=st.img.naturalHeight;
   if(st.mode==='fit'){
-    ctx.fillStyle=st.bg;ctx.fillRect(0,0,CROP_OUT_W,CROP_OUT_H);
-    const s=Math.min(CROP_OUT_W/iw,CROP_OUT_H/ih), w=iw*s, h=ih*s;
-    ctx.drawImage(st.img,(CROP_OUT_W-w)/2,(CROP_OUT_H-h)/2,w,h);
+    ctx.fillStyle=st.bg;ctx.fillRect(0,0,cv.width,cv.height);
+    const s=Math.min(cv.width/iw,cv.height/ih), w=iw*s, h=ih*s;
+    ctx.drawImage(st.img,(cv.width-w)/2,(cv.height-h)/2,w,h);
   }else{
-    ctx.fillStyle='#ffffff';ctx.fillRect(0,0,CROP_OUT_W,CROP_OUT_H);
+    ctx.fillStyle='#ffffff';ctx.fillRect(0,0,cv.width,cv.height);
     const sw=st.fw/st.ds, sh=st.fh/st.ds, sx=-st.x/st.ds, sy=-st.y/st.ds;
-    ctx.drawImage(st.img,sx,sy,sw,sh,0,0,CROP_OUT_W,CROP_OUT_H);
+    ctx.drawImage(st.img,sx,sy,sw,sh,0,0,cv.width,cv.height);
   }
   cropClose(cv.toDataURL('image/jpeg',0.9));
 };
