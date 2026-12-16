@@ -147,7 +147,7 @@ const DELIVERY_TYPES = ['regional', 'flat', 'free'];
 function defaultDB() {
   return {
     settings: {
-      shopName: 'カードショップ', shopIcon: '', address: '', hours: '',
+      shopName: 'カードショップ', shopIcon: '', taxMode: 'incl', address: '', hours: '',
       phone: '',           // 電話番号（領収書の発行者情報に使う。任意）
       invoiceNumber: '',   // インボイス登録番号（適格請求書発行事業者・任意。設定時のみ領収書に表示）
       legal: '',           // 特定商取引法に基づく表示に使う情報（販売業者名・責任者・連絡先など）
@@ -184,6 +184,8 @@ function loadDB() {
     db.settings = Object.assign(defaultDB().settings, db.settings);
     // 店舗アイコンは後から追加した項目。旧データには無いので空文字（未設定＝店名のみ表示）で補完する
     if (typeof db.settings.shopIcon !== 'string' || (db.settings.shopIcon && !db.settings.shopIcon.startsWith('/uploads/'))) db.settings.shopIcon = '';
+    // 価格表示（消費税込み／別）は後から追加した項目。旧データ・不正値はデフォルトの税込みにする
+    if (!['incl', 'excl'].includes(db.settings.taxMode)) db.settings.taxMode = 'incl';
     if (!Array.isArray(db.products)) db.products = [];
     if (!Array.isArray(db.orders)) db.orders = [];
     if (!Array.isArray(db.members)) db.members = [];
@@ -217,6 +219,9 @@ function loadDB() {
       if (o.shipMemo === undefined) { o.shipMemo = ''; migrated = true; }
       if (o.trackingNumber === undefined) { o.trackingNumber = ''; migrated = true; }
       if (o.trackingCarrier === undefined) { o.trackingCarrier = ''; migrated = true; }
+      // 消費税の記録は後から追加した項目。旧注文は税込み・税額0として扱い、金額は変えない
+      if (o.taxMode === undefined) { o.taxMode = 'incl'; migrated = true; }
+      if (o.taxAmount === undefined) { o.taxAmount = 0; migrated = true; }
       if (o.stripeSessionId === undefined) { o.stripeSessionId = null; migrated = true; }
       if (o.paidAt === undefined) { o.paidAt = null; migrated = true; }
       if (o.deliveryMethodId === undefined) { o.deliveryMethodId = null; migrated = true; }
@@ -329,6 +334,11 @@ function readBody(req) {
   });
 }
 const yen = (n) => Number(n) || 0;
+/* 価格表示（消費税）：'incl'=消費税込み（デフォルト・従来どおり）／'excl'=消費税別。
+   税別では登録価格を税抜として扱い、合計に消費税10%（課税対象額に対して1回だけ・切り捨て）を加える */
+const TAX_MODES = ['incl', 'excl'];
+const taxModeOf = (v) => (v === 'excl' ? 'excl' : 'incl');
+const taxAmountFor = (base, mode) => (taxModeOf(mode) === 'excl' ? Math.floor(Math.max(0, yen(base)) / 10) : 0);
 /* 任意価格の解釈：未指定・null・空欄は null（未設定） */
 const optPriceOrNull = (v) => (v === undefined || v === null || v === '') ? null : yen(v);
 /* アップロード済み画像URLだけを許可（それ以外は空文字） */
@@ -572,7 +582,7 @@ route('GET', '/api/public', async (req, res) => {
   const s = db.settings;
   send(res, 200, {
     ok: true,
-    shop: { name: s.shopName, icon: imageUrlOrEmpty(s.shopIcon), address: s.address, hours: s.hours, legal: s.legal, shipFrom: s.shipFrom, originPrefecture: s.originPrefecture || '兵庫県' },
+    shop: { name: s.shopName, icon: imageUrlOrEmpty(s.shopIcon), taxMode: taxModeOf(s.taxMode), address: s.address, hours: s.hours, legal: s.legal, shipFrom: s.shipFrom, originPrefecture: s.originPrefecture || '兵庫県' },
     deliveryMethods: activeDeliveryMethods().map(deliveryMethodPublic),
     freeShippingThreshold: yen(s.freeShippingThreshold),
     prefectures: PREFECTURES,
@@ -799,12 +809,16 @@ route('POST', '/api/orders', async (req, res) => {
   });
   const subtotal = items.reduce((sum, it) => sum + it.unitPrice * it.qty, 0);
   const shippingFee = shippingForOrder(method, subtotal, cust.prefecture);
+  // 消費税：税別設定のときだけ、商品小計＋送料を課税対象として10%（切り捨て）を加える。
+  // 注文時点の設定・税額をスナップショットとして保存し、後から設定を変えても過去の注文は変わらない
+  const taxMode = taxModeOf(db.settings.taxMode);
+  const taxAmount = taxAmountFor(subtotal + shippingFee, taxMode);
   db.settings.orderSeq += 1;
   const order = {
     id: uid(), number: 'EC-' + String(db.settings.orderSeq).padStart(6, '0'),
     memberId: m ? m.id : null, customer: cust, items,
     deliveryMethodId: method.id, deliveryMethodName: method.name,
-    subtotal, shippingFee, total: subtotal + shippingFee,
+    subtotal, shippingFee, taxMode, taxAmount, total: subtotal + shippingFee + taxAmount,
     status: '注文受付',
     payMethod: stripeEnabled() ? 'stripe' : 'order-only',
     paid: false, paidAt: null, stripeSessionId: null, stockDeducted: false,
@@ -854,6 +868,11 @@ async function createCheckoutSession(stripe, origin, o) {
   }));
   if (o.shippingFee > 0) lineItems.push({
     price_data: { currency: 'jpy', product_data: { name: '送料' }, unit_amount: o.shippingFee },
+    quantity: 1,
+  });
+  // 税別注文では消費税も明細に入れ、Stripeの請求額が注文の総合計（税込）と一致するようにする
+  if (yen(o.taxAmount) > 0) lineItems.push({
+    price_data: { currency: 'jpy', product_data: { name: '消費税（10%）' }, unit_amount: yen(o.taxAmount) },
     quantity: 1,
   });
   const session = await stripe.checkout.sessions.create({
@@ -954,6 +973,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.settings.phone = ''; db.settings.invoiceNumber = '';
   db.settings.shipFrom = '兵庫県'; db.settings.originPrefecture = '兵庫県';
   db.settings.freeShippingThreshold = 0;
+  db.settings.taxMode = 'incl'; // 価格表示もデフォルト（消費税込み）に戻す
   if (wipe) {
     db.products = []; db.orders = []; db.members = [];
     db.auctions = []; db.notices = [];
@@ -980,7 +1000,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
       orderCount: db.orders.filter((o) => o.memberId === m.id && o.status !== 'キャンセル').length,
     })),
     settings: {
-      shopName: s.shopName, shopIcon: imageUrlOrEmpty(s.shopIcon), address: s.address, hours: s.hours, phone: s.phone || '', invoiceNumber: s.invoiceNumber || '', legal: s.legal, shipFrom: s.shipFrom,
+      shopName: s.shopName, shopIcon: imageUrlOrEmpty(s.shopIcon), taxMode: taxModeOf(s.taxMode), address: s.address, hours: s.hours, phone: s.phone || '', invoiceNumber: s.invoiceNumber || '', legal: s.legal, shipFrom: s.shipFrom,
       originPrefecture: s.originPrefecture || '兵庫県',
       freeShippingThreshold: yen(s.freeShippingThreshold),
     },
@@ -1139,6 +1159,10 @@ route('PUT', '/api/admin/settings', async (req, res) => {
     db.settings.originPrefecture = b.originPrefecture;
   }
   if (b.freeShippingThreshold !== undefined) db.settings.freeShippingThreshold = Math.max(0, yen(b.freeShippingThreshold));
+  if (b.taxMode !== undefined) {
+    if (!TAX_MODES.includes(b.taxMode)) return send(res, 400, { ok: false, error: '価格表示（消費税）の設定が不正です' });
+    db.settings.taxMode = b.taxMode;
+  }
   saveDB();
   send(res, 200, { ok: true });
 });
