@@ -157,6 +157,10 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ink);box
 /* 店名ヘッダー行（リスト画面） */
 .shopHead{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0 2px}
 .shopHead .shopName{font-size:20px;font-weight:800;color:var(--ink);cursor:pointer;line-height:1.3}
+/* 右上の更新ボタン（お客様画面。押すとページ再読み込みで最新の価格・在庫・プログラムに） */
+.refreshBtn{flex:none;width:44px;height:44px;display:flex;align-items:center;justify-content:center;background:#fff;border:1px solid var(--line);border-radius:4px;color:var(--ink);cursor:pointer;padding:0}
+.refreshBtn svg{width:22px;height:22px}
+.refreshBtn:active{background:var(--bg-sub)}
 .listHead h2{margin:14px 0 6px;font-size:17px}
 /* 上部固定の検索バー＋カテゴリチップ */
 .stickyBar{position:sticky;top:0;z-index:40;background:#fff;margin:0 -16px;padding:8px 16px 6px}
@@ -250,7 +254,7 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
 
   <!-- 商品リスト -->
   <section id="view-list">
-    <div class="shopHead"><div class="shopName" id="topShopName" onclick="show('list')">カードショップ</div></div>
+    <div class="shopHead"><div class="shopName" id="topShopName" onclick="show('list')">カードショップ</div><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
     <div class="stickyBar">
       <div class="searchWrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg><input id="q" placeholder="商品名で検索" aria-label="商品名で検索"></div>
       <div class="chipRow" id="catChips"></div>
@@ -266,35 +270,35 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
 
   <!-- 商品詳細 -->
   <section id="view-detail" class="hidden">
-    <div class="listHead"><h2>商品詳細</h2></div>
+    <div class="listHead"><h2>商品詳細</h2><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
     <p><button class="btn" id="detailBack">← 商品リストに戻る</button></p>
     <div id="detailArea"></div>
   </section>
 
   <!-- オークション一覧 -->
   <section id="view-auctions" class="hidden">
-    <div class="listHead"><h2>オークション</h2></div>
+    <div class="listHead"><h2>オークション</h2><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
     <p style="margin:0 0 6px"><button class="btn backToList">← 商品リストに戻る</button></p>
     <div id="auctionList"></div>
   </section>
 
   <!-- オークション詳細 -->
   <section id="view-auction" class="hidden">
-    <div class="listHead"><h2>オークション詳細</h2></div>
+    <div class="listHead"><h2>オークション詳細</h2><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
     <p><button class="btn" id="auctionBack">← オークション一覧に戻る</button></p>
     <div id="auctionDetail"></div>
   </section>
 
   <!-- お知らせ -->
   <section id="view-notices" class="hidden">
-    <div class="listHead"><h2>お知らせ</h2></div>
+    <div class="listHead"><h2>お知らせ</h2><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
     <p style="margin:0 0 6px"><button class="btn backToList">← 商品リストに戻る</button></p>
     <div id="noticeList"></div>
   </section>
 
   <!-- オークション落札分の購入手続き -->
   <section id="view-prize" class="hidden">
-    <div class="listHead"><h2>落札分の購入手続き</h2></div>
+    <div class="listHead"><h2>落札分の購入手続き</h2><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
     <p style="margin:0 0 6px"><button class="btn" id="prizeBack">← マイページに戻る</button></p>
     <div id="prizeInfo"></div>
     <h3>お届け先・ご注文者情報</h3>
@@ -317,7 +321,7 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
 
   <!-- カート・注文 -->
   <section id="view-cart" class="hidden">
-    <div class="listHead"><h2>カート・ご注文</h2></div>
+    <div class="listHead"><h2>カート・ご注文</h2><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
     <p style="margin:0 0 6px"><button class="btn backToList">← 商品リストに戻る</button></p>
     <div id="cartArea"></div>
     <div id="cartFormWrap">
@@ -342,7 +346,7 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
 
   <!-- 注文状況の確認 -->
   <section id="view-lookup" class="hidden">
-    <div class="listHead"><h2>注文状況の確認</h2></div>
+    <div class="listHead"><h2>注文状況の確認</h2><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
     <p style="margin:0 0 6px"><button class="btn backToList">← 商品リストに戻る</button></p>
     <div class="card">
       <label>注文番号（例：EC-000001）</label><input id="lkNumber">
@@ -354,7 +358,7 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
 
   <!-- 会員登録・ログイン -->
   <section id="view-auth" class="hidden">
-    <div class="listHead"><h2>会員登録</h2></div>
+    <div class="listHead"><h2>会員登録</h2><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
     <p style="margin:0 0 6px"><button class="btn backToList">← 商品リストに戻る</button></p>
     <div class="card">
       <label>お名前</label><input id="rName">
@@ -377,7 +381,7 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
 
   <!-- マイページ -->
   <section id="view-mypage" class="hidden">
-    <div class="listHead"><h2>マイページ</h2></div>
+    <div class="listHead"><h2>マイページ</h2><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
     <p style="margin:0 0 6px"><button class="btn backToList">← 商品リストに戻る</button></p>
     <div id="myInfo"></div>
     <h3>登録情報の編集</h3>
@@ -405,7 +409,7 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
 
   <!-- 利用規約 -->
   <section id="view-terms" class="hidden">
-    <div class="listHead"><h2>利用規約</h2></div>
+    <div class="listHead"><h2>利用規約</h2><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
     <p style="margin:0 0 6px"><button class="btn backToList">← 商品リストに戻る</button></p>
     <div class="card" style="text-align:left">
       <p>この利用規約（以下「本規約」といいます）は、<span class="lgName">未設定（設定後に表示されます）</span>（以下「当店」といいます）が運営するトレーディングカード販売サイト（以下「本サイト」といいます）において提供する通信販売サービス（以下「本サービス」といいます）の利用条件を定めるものです。本サービスをご利用になるお客様（以下「お客様」といいます）は、本規約に同意のうえ本サービスをご利用ください。</p>
@@ -469,7 +473,7 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
 
   <!-- プライバシーポリシー -->
   <section id="view-privacy" class="hidden">
-    <div class="listHead"><h2>プライバシーポリシー</h2></div>
+    <div class="listHead"><h2>プライバシーポリシー</h2><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
     <p style="margin:0 0 6px"><button class="btn backToList">← 商品リストに戻る</button></p>
     <div class="card" style="text-align:left">
       <p><span class="lgName">未設定（設定後に表示されます）</span>（以下「当店」といいます）は、トレーディングカード販売サイト（以下「本サイト」といいます）の運営にあたり、お客様の個人情報を適切に取り扱うことが重要な責務であると考え、個人情報の保護に関する法律（個人情報保護法）その他の関係法令を遵守し、本プライバシーポリシー（以下「本ポリシー」といいます）に基づき個人情報を取り扱います。</p>
