@@ -207,6 +207,8 @@ function loadDB() {
       if (p.description === undefined) { p.description = ''; migrated = true; }
       if (p.image === undefined) { p.image = ''; migrated = true; }
       if (p.noSmallDelivery === undefined) { p.noSmallDelivery = false; migrated = true; }
+      // 商品ごとの消費税区分は後から追加した項目。旧データ・不正値は ''（全体設定に従う）にする
+      if (!['', 'incl', 'excl'].includes(p.taxMode)) { p.taxMode = ''; migrated = true; }
       if (p.createdAt === undefined) { p.createdAt = new Date(0).toISOString(); migrated = true; }
     }
     // 配送方法が壊れていたらプリセットに戻す
@@ -334,11 +336,34 @@ function readBody(req) {
   });
 }
 const yen = (n) => Number(n) || 0;
-/* 価格表示（消費税）：'incl'=消費税込み（デフォルト・従来どおり）／'excl'=消費税別。
-   税別では登録価格を税抜として扱い、合計に消費税10%（課税対象額に対して1回だけ・切り捨て）を加える */
+/* 価格表示（消費税）：全体設定は 'incl'=消費税込み（デフォルト・従来どおり）／'excl'=消費税別。
+   商品ごとに ''=全体設定に従う（デフォルト）／'incl'=税込み／'excl'=税別 を選べる。
+   有効区分が税別の商品は登録価格を税抜として扱い、その明細合計に消費税10%を加える。
+   送料は全体設定が税別のときだけ課税対象に含める（商品ごとの設定は送料に影響しない）。
+   税額は課税対象額の合計に対して1回だけ floor(対象額/10) で計算する（明細ごとに丸めない） */
 const TAX_MODES = ['incl', 'excl'];
+const PRODUCT_TAX_MODES = ['', 'incl', 'excl'];
 const taxModeOf = (v) => (v === 'excl' ? 'excl' : 'incl');
-const taxAmountFor = (base, mode) => (taxModeOf(mode) === 'excl' ? Math.floor(Math.max(0, yen(base)) / 10) : 0);
+const productTaxModeOf = (v) => (PRODUCT_TAX_MODES.includes(v) ? v : '');
+/* 商品の有効な消費税区分：商品設定があればそれ、無ければ全体設定 */
+const effectiveTaxMode = (product, siteMode) => productTaxModeOf(product && product.taxMode) || taxModeOf(siteMode);
+/* 注文の消費税計算。items は有効区分（taxMode: 'incl'|'excl'）を確定済みの明細。
+   課税対象額 = 税別明細の合計 + （全体設定が税別なら送料）。
+   注文全体の区分サマリー：課税される要素（税別明細／税別送料）と課税されない要素
+   （税込明細／税込送料。送料0円は要素に数えない）の有無で incl / excl / mixed を決める */
+function orderTaxCalc(items, shippingFee, siteMode) {
+  const site = taxModeOf(siteMode);
+  const ship = Math.max(0, yen(shippingFee));
+  const exclBase = items.reduce((sum, it) => sum + (it.taxMode === 'excl' ? yen(it.unitPrice) * yen(it.qty) : 0), 0);
+  const taxableBase = exclBase + (site === 'excl' ? ship : 0);
+  const taxAmount = Math.floor(Math.max(0, taxableBase) / 10);
+  const hasExclItem = items.some((it) => it.taxMode === 'excl');
+  const hasInclItem = items.some((it) => it.taxMode !== 'excl');
+  const taxed = hasExclItem || (site === 'excl' && ship > 0);
+  const untaxed = hasInclItem || (site === 'incl' && ship > 0);
+  const taxMode = !taxed ? 'incl' : (!untaxed ? 'excl' : 'mixed');
+  return { taxMode, taxableBase, taxAmount };
+}
 /* 任意価格の解釈：未指定・null・空欄は null（未設定） */
 const optPriceOrNull = (v) => (v === undefined || v === null || v === '') ? null : yen(v);
 /* アップロード済み画像URLだけを許可（それ以外は空文字） */
@@ -399,6 +424,7 @@ function effectivePrice(p) { return p.salePrice != null ? yen(p.salePrice) : yen
 function publicProduct(p) {
   return {
     ...p,
+    taxMode: productTaxModeOf(p.taxMode),
     effectivePrice: effectivePrice(p),
     soldOut: p.stock <= 0,
     lowStock: p.stock > 0 && p.stock <= LOW_STOCK,
@@ -505,6 +531,8 @@ function finalizeAuction(a) {
     const prod = {
       id: uid(), name: a.title + '（落札分）', category: '', price: yen(top.amount), salePrice: null, stock: 1,
       condition: '', description: a.description || '', newBadge: false, noSmallDelivery: false, active: true,
+      // 落札時点の全体設定を明示的に固定する（後で全体設定を変えても落札分の商品価格の税区分は変わらない）
+      taxMode: taxModeOf(db.settings.taxMode),
       image: a.image || '', createdAt: new Date().toISOString(),
       prizeFor: a.id, prizeWinnerId: top.memberId, // 落札者専用の非公開商品（通常の商品一覧には出さない）
     };
@@ -747,6 +775,7 @@ route('GET', '/api/member/auctions', async (req, res) => {
         winner: a.winnerId === m.id,
         prizeProductId: a.prizeProductId || null,
         prizePrice: prod ? effectivePrice(prod) : null,
+        prizeTaxMode: prod ? productTaxModeOf(prod.taxMode) : '',
         prizeName: prod ? prod.name : null,
         prizeExpiresAt: a.prizeExpiresAt || null,
         orderId: a.orderId || null, orderNumber: order ? order.number : null,
@@ -803,22 +832,23 @@ route('POST', '/api/orders', async (req, res) => {
     const hasNoSmall = b.items.some((it) => { const p = db.products.find((x) => x.id === it.productId); return p && p.noSmallDelivery; });
     if (hasNoSmall) return send(res, 400, { ok: false, error: `「${method.name}」は、小型配送できない商品が含まれているため選べません` });
   }
+  const siteTaxMode = taxModeOf(db.settings.taxMode);
   const items = b.items.map((it) => {
     const p = db.products.find((x) => x.id === it.productId);
-    return { productId: p.id, name: p.name, qty: parseInt(it.qty, 10), unitPrice: effectivePrice(p), image: p.image || '' };
+    // 明細ごとに注文時点の有効区分（商品設定優先・無ければ全体設定）をスナップショットする
+    return { productId: p.id, name: p.name, qty: parseInt(it.qty, 10), unitPrice: effectivePrice(p), image: p.image || '', taxMode: effectiveTaxMode(p, siteTaxMode) };
   });
   const subtotal = items.reduce((sum, it) => sum + it.unitPrice * it.qty, 0);
   const shippingFee = shippingForOrder(method, subtotal, cust.prefecture);
-  // 消費税：税別設定のときだけ、商品小計＋送料を課税対象として10%（切り捨て）を加える。
-  // 注文時点の設定・税額をスナップショットとして保存し、後から設定を変えても過去の注文は変わらない
-  const taxMode = taxModeOf(db.settings.taxMode);
-  const taxAmount = taxAmountFor(subtotal + shippingFee, taxMode);
+  // 消費税：税別明細の合計＋（全体設定が税別なら送料）を課税対象として10%（切り捨て）を1回だけ加える。
+  // 区分サマリー・課税対象額・税額をスナップショットとして保存し、後から設定を変えても過去の注文は変わらない
+  const { taxMode, taxableBase, taxAmount } = orderTaxCalc(items, shippingFee, siteTaxMode);
   db.settings.orderSeq += 1;
   const order = {
     id: uid(), number: 'EC-' + String(db.settings.orderSeq).padStart(6, '0'),
     memberId: m ? m.id : null, customer: cust, items,
     deliveryMethodId: method.id, deliveryMethodName: method.name,
-    subtotal, shippingFee, taxMode, taxAmount, total: subtotal + shippingFee + taxAmount,
+    subtotal, shippingFee, taxMode, taxableBase, taxAmount, total: subtotal + shippingFee + taxAmount,
     status: '注文受付',
     payMethod: stripeEnabled() ? 'stripe' : 'order-only',
     paid: false, paidAt: null, stripeSessionId: null, stockDeducted: false,
@@ -1020,6 +1050,7 @@ function productFromBody(b, base) {
   if (b.description !== undefined) p.description = String(b.description);
   if (b.newBadge !== undefined) p.newBadge = !!b.newBadge;
   if (b.noSmallDelivery !== undefined) p.noSmallDelivery = !!b.noSmallDelivery;
+  if (b.taxMode !== undefined) p.taxMode = productTaxModeOf(b.taxMode);
   if (b.active !== undefined) p.active = !!b.active;
   return p;
 }
@@ -1027,9 +1058,10 @@ route('POST', '/api/admin/products', async (req, res) => {
   if (!needAdmin(req, res)) return;
   const b = await readBody(req);
   if (!b.name || !String(b.name).trim()) return send(res, 400, { ok: false, error: '商品名が必要です' });
+  if (b.taxMode !== undefined && !PRODUCT_TAX_MODES.includes(b.taxMode)) return send(res, 400, { ok: false, error: '消費税の区分が不正です' });
   const p = productFromBody(b, {
     id: uid(), name: '', category: '', price: 0, salePrice: null, stock: 0,
-    condition: '', description: '', newBadge: false, noSmallDelivery: false, active: true, image: imageUrlOrEmpty(b.image),
+    condition: '', description: '', newBadge: false, noSmallDelivery: false, taxMode: '', active: true, image: imageUrlOrEmpty(b.image),
     createdAt: new Date().toISOString(),
   });
   // 画像URLが指定された場合は、その画像を取得して商品画像として設定する（ファイルアップロードより優先）
@@ -1046,6 +1078,7 @@ route('PUT', '/api/admin/products/:id', async (req, res, p) => {
   if (!prod) return send(res, 404, { ok: false, error: '商品が見つかりません' });
   const b = await readBody(req);
   if (b.name !== undefined && !String(b.name).trim()) return send(res, 400, { ok: false, error: '商品名が必要です' });
+  if (b.taxMode !== undefined && !PRODUCT_TAX_MODES.includes(b.taxMode)) return send(res, 400, { ok: false, error: '消費税の区分が不正です' });
   productFromBody(b, prod);
   if (b.image !== undefined) { const v = imageUrlOrEmpty(b.image); if (prod.image && prod.image !== v) deleteUploadFile(prod.image); prod.image = v; }
   if (b.imageUrl) {
