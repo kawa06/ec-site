@@ -350,10 +350,12 @@ function packingForOrder(method, items) {
    従来の noSmallDelivery フラグと常に同期する（旧データ・旧クライアント互換）。
    注文の荷物サイズは、60サイズ以上の商品を体積単位で合算して決める
    （60=1単位、80=2、100=4、120=8、140=16、160=32。settings.sizeUpEnabled、
-   初期値は有効。小型商品は単位に数えない）。
+   初期値は有効。小型商品は60サイズ以上と一緒なら5個で1単位、
+   小型のみなら3個で1単位として数える）。
    配送方法は sizeTable（サイズ×エリアの送料表）を持てる。null の方法は
    従来どおりエリア別／全国一律の料金を全サイズに適用する（後方互換）。
-   サイズ別表を使う方法で小型商品だけの注文は最小の60サイズとして計算する */
+   サイズ別表を使う方法で小型商品だけの注文は、合算が1単位未満（1〜2個）なら
+   最小の60サイズとして計算する */
 const parcelYen = (n) => Number(n) || 0; // yen() は後方で定義されるため初期化時用に別名で持つ
 const PARCEL_SIZES = ['small', '60', '80', '100', '120', '140', '160'];
 const PARCEL_SIZE_TIERS = ['60', '80', '100', '120', '140', '160'];
@@ -377,19 +379,23 @@ function cartParcelSize(items) {
    （1サイズ上がるごとに体積が約2倍になる前提）。数量分を合計した単位から実効サイズを決める：
    1単位=60、2〜3=80、4〜7=100、8〜15=120、16〜31=140、32以上=160（上限）。
    例：60が2個で80、80が2個で100、60が4個で100、60+80（1+2=3単位）で80。
-   小型商品は、60サイズ以上の商品と一緒の場合だけ5個で1単位として数える
+   小型商品は、60サイズ以上の商品と一緒の場合は5個で1単位として数える
    （60＋小型5個＝2単位で80、60＋小型15個＝4単位で100）。
-   小型のみの注文はこのルールではサイズアップせず、従来の小型配送の個数しきい値が効く。
+   小型のみの注文は3個で1単位として数える（1〜2個＝小型のまま、
+   3〜5個＝1単位で60サイズ扱い、6〜11個＝2〜3単位で80、12〜23個＝4〜7単位で100。
+   3個以上は小型配送も選べない）。
    設定 sizeUpEnabled（初期値は有効）を
-   切ると、従来どおりカート内の最大サイズだけで決まる */
+   切ると、従来どおりカート内の最大サイズだけで決まる（小型のみもサイズアップしない） */
 const PARCEL_SIZE_UNITS = { '60': 1, '80': 2, '100': 4, '120': 8, '140': 16, '160': 32 };
 function sizeUpEnabled() {
   return !(db && db.settings) || db.settings.sizeUpEnabled !== false;
 }
 /* カート（合算済み明細 [{product, qty}]）の合算サイズ計算。
-   baseSize＝カート内の最大サイズ、units＝60サイズ以上の体積単位合計、
-   effectiveSize＝送料計算に使うサイズ（60〜160。小型のみ・無効時は基準サイズ相当）。
-   sizedUp は実効サイズが基準サイズより上がった場合だけ true */
+   baseSize＝カート内の最大サイズ、units＝体積単位合計（小型分を含む）、
+   effectiveSize＝送料計算に使うサイズ（60〜160。小型1〜2個のみ・無効時は60基準）。
+   sizedUp は実効サイズが基準サイズより上がった場合に true
+   （小型のみ3個以上で60サイズ扱いになる場合も含む）。
+   smallOnly＝小型商品だけのカート */
 function cartSizeUp(items) {
   const baseSize = cartParcelSize(items);
   const totalQty = (items || []).reduce((sum, it) => sum + (parseInt(it && it.qty, 10) || 0), 0);
@@ -400,15 +406,20 @@ function cartSizeUp(items) {
     if (PARCEL_SIZE_UNITS[sz]) units += PARCEL_SIZE_UNITS[sz] * (parseInt(it.qty, 10) || 0);
     else smallQty += parseInt(it && it.qty, 10) || 0;
   }
-  // 小型は60サイズ以上の商品と一緒の場合だけ、5個で1単位として合算する
-  const smallUnits = units > 0 ? Math.floor(smallQty / 5) : 0;
+  const smallOnly = units === 0 && smallQty > 0;
+  // 小型は60サイズ以上の商品と一緒なら5個で1単位、小型のみなら3個で1単位として合算する
+  // （小型のみの合算は設定が有効な場合だけ。無効時は従来どおりサイズアップしない）
+  const smallUnits = units > 0 ? Math.floor(smallQty / 5)
+    : (smallOnly && sizeUpEnabled() ? Math.floor(smallQty / 3) : 0);
   units += smallUnits;
   const baseIdx = baseSize === 'small' ? 0 : Math.max(0, PARCEL_SIZE_TIERS.indexOf(baseSize));
   let effIdx = baseIdx;
   if (sizeUpEnabled() && units > 0) {
     effIdx = Math.min(PARCEL_SIZE_TIERS.length - 1, Math.floor(Math.log2(units)));
   }
-  return { baseSize, totalQty, units, smallQty, smallUnits, effectiveSize: PARCEL_SIZE_TIERS[effIdx], sizedUp: effIdx > baseIdx };
+  // 小型のみ3個以上は60サイズ扱い（実効サイズは基準と同じ60でも小型配送は選べない）
+  const sizedUp = effIdx > baseIdx || (smallOnly && sizeUpEnabled() && smallQty >= 3);
+  return { baseSize, totalQty, units, smallQty, smallUnits, smallOnly, effectiveSize: PARCEL_SIZE_TIERS[effIdx], sizedUp };
 }
 /* サイズ別送料表の正規化：欠けたサイズ・エリアは fallbackTable（現在のエリア別送料）で補う。
    オブジェクトでなければ null（サイズ別表なし＝従来料金） */
@@ -1149,15 +1160,18 @@ function smallDeliveryError(items, method) {
     if (sz !== 'small') return `「${methodName}」は、荷物サイズ${sz}の商品「${p.name}」が含まれているため選べません`;
     if (p && p.noSmallDelivery) return `「${methodName}」は、小型配送できない商品「${p.name}」が含まれているため選べません`;
   }
+  // 合算でサイズアップする注文は小型配送できない（小型のみ3個以上で60サイズ扱いに
+  // なる場合も含む。60サイズ以上の商品がある場合は上の判定で先に止まる）
+  const sizeUp = cartSizeUp(items);
+  if (sizeUp.sizedUp) {
+    if (sizeUp.smallOnly) {
+      return `「${methodName}」は、小型商品3個以上のため${sizeUp.effectiveSize}サイズ扱いです（小型商品 ${sizeUp.smallQty} 個）。他の配送方法をお選びください`;
+    }
+    return `「${methodName}」は、合算で${sizeUp.effectiveSize}サイズ扱いのため選べません。他の配送方法をお選びください`;
+  }
   for (const { product: p, qty } of items) {
     const th = p && Number.isInteger(p.smallDeliveryQtyThreshold) ? p.smallDeliveryQtyThreshold : 0;
     if (th > 0 && qty >= th) return `「${methodName}」は、「${p.name}」が ${th} 点以上のご注文では選べません（${qty} 点）。他の配送方法をお選びください`;
-  }
-  // 合算でサイズアップする注文は小型配送できない（60サイズ以上の商品がある時点で
-  // 上の判定で止まるため通常はここに来ないが、念のため理由を用意する）
-  const sizeUp = cartSizeUp(items);
-  if (sizeUp.sizedUp) {
-    return `「${methodName}」は、合算で${sizeUp.effectiveSize}サイズ扱いのため選べません。他の配送方法をお選びください`;
   }
   const totalTh = Number.isInteger(db.settings.smallDeliveryTotalQtyThreshold) ? db.settings.smallDeliveryTotalQtyThreshold : 0;
   const totalQty = items.reduce((sum, it) => sum + (it.qty || 0), 0);
@@ -2629,7 +2643,7 @@ route('POST', '/api/orders', async (req, res) => {
   });
   const subtotal = items.reduce((sum, it) => sum + it.unitPrice * it.qty, 0);
   // 荷物サイズ＝60サイズ以上の商品を体積単位で合算して決める
-  // （60=1単位、80=2、100=4…。小型は60以上と一緒なら5個で1単位。無効時は最大サイズのみ）。
+  // （60=1単位、80=2、100=4…。小型は60以上と一緒なら5個で1単位、小型のみなら3個で1単位。無効時は最大サイズのみ）。
   // サイズ別表のある方法は実効サイズ×エリアの料金
   const sizeUp = cartSizeUp(mergedItems.map((it) => ({ product: db.products.find((x) => x.id === it.productId), qty: it.qty })));
   const parcelSize = sizeUp.baseSize;
