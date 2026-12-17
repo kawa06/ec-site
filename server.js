@@ -909,6 +909,8 @@ function loadDB() {
       if (typeof o.refundRequired !== 'boolean') { o.refundRequired = false; migrated = true; }
       if (typeof o.refundError !== 'string') { o.refundError = ''; migrated = true; }
       if (o.refundedAt === undefined) { o.refundedAt = null; migrated = true; }
+      // 梱包済み（管理画面だけの作業メモ。お客様には一切出さない）は後から追加した項目
+      if (o.packedAt !== null && typeof o.packedAt !== 'string') { o.packedAt = null; migrated = true; }
     }
     /* 在庫ルール移行（未払い注文は在庫を抑えない方式へ）：
        旧方式では注文のみモードの未払い注文が注文確定時点で在庫を減らしていたため、
@@ -1808,6 +1810,7 @@ function orderPublic(o) {
   delete c.stripePaymentIntentId;
   delete c.stripeRefundId;
   delete c.refundError; // 返金失敗の詳細は店舗管理向け（お客様には要返金の有無だけ出す）
+  delete c.packedAt; // 梱包済みは管理画面だけの作業メモ（マイページ・注文照会・公開APIには出さない）
   c.paymentDeadlineAt = paymentDeadlineAt(o); // 未払い注文の支払い期限（対象外は null）
   return attachAdditionalCharges(c, o, false);
 }
@@ -3441,6 +3444,7 @@ route('POST', '/api/orders', async (req, res) => {
     paid: false, paidAt: null, stripeSessionId: null, stockDeducted: false,
     cancelReason: '', cancelledAt: null, autoCancelled: false,
     refundRequired: false, refundError: '', refundedAt: null,
+    packedAt: null, // 梱包済み日時（管理画面だけの作業メモ。お客様には出さない）
     shipMemo: '', trackingNumber: '', trackingCarrier: '', createdAt: new Date().toISOString(),
   };
   // 在庫は支払いが確定するまで減らさない（未払いの間は確保しない）。
@@ -4143,6 +4147,7 @@ function finalizeRegisterSale(prep, paymentMethod, stripePaymentIntentId) {
     paid: true, paidAt: new Date().toISOString(), stripeSessionId: null,
     stripePaymentIntentId: stripePaymentIntentId || null, stripeRefundId: null, stockDeducted: false,
     pointsGranted: 0, pointEntryId: null,
+    packedAt: null, // 店頭販売は梱包作業の対象外（項目だけ揃える）
     shipMemo: '', trackingNumber: '', trackingCarrier: '', createdAt: new Date().toISOString(),
   };
   deductStock(order);
@@ -4845,6 +4850,27 @@ route('POST', '/api/admin/orders/:id/status', async (req, res, p) => {
   }
   saveDB();
   send(res, 200, { ok: true, order: orderPublic(o) });
+});
+/* 梱包済みの切替（管理画面だけの作業メモ。お客様には一切出さない）。
+   支払い済みで未発送の注文だけ付け外しできる。発送済み・完了になった後は
+   付けた日時を履歴として残し、ここでは変更できない（戻す場合は先に
+   ステータスを支払い済みへ戻す）。キャンセル・店頭販売は対象外。
+   ラベル・領収書の印刷では自動で付けない（手動のみ） */
+route('POST', '/api/admin/orders/:id/packed', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const o = db.orders.find((x) => x.id === p.id);
+  if (!o) return send(res, 404, { ok: false, error: '注文が見つかりません' });
+  if (o.channel === 'store') return send(res, 400, { ok: false, error: '店頭販売は梱包済みの対象外です' });
+  if (o.status === 'キャンセル') return send(res, 400, { ok: false, error: 'キャンセルされた注文は梱包済みにできません' });
+  const b = await readBody(req);
+  if (typeof b.packed !== 'boolean') return send(res, 400, { ok: false, error: '不正な指定です' });
+  if (!o.paid || o.status !== '支払い済み') {
+    return send(res, 400, { ok: false, error: '梱包済みは、支払い済みで未発送の注文だけ付け外しできます' });
+  }
+  // 既に梱包済みの注文へ再度付けても、最初の日時を上書きしない
+  o.packedAt = b.packed ? (o.packedAt || new Date().toISOString()) : null;
+  saveDB();
+  send(res, 200, { ok: true, order: orderAdminView(o) });
 });
 /* 店舗アイコン（店名の横に表示する画像）：管理画面から設定・差し替え・削除できる。
    未設定（空文字）のときはお客様画面に何も表示しない（従来どおり店名のみ） */
