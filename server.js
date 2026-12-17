@@ -292,7 +292,7 @@ function defaultDeliveryMethods() {
   const regionalTable = () => ({ ...DEFAULT_SHIPPING_TABLE });
   return [
     { id: 'dm-takkyubin', name: '宅配便', type: 'regional', table: regionalTable(), sizeTable: yamatoKansaiSizeTable(), flatFee: 0, small: false, active: true, packingFee: 160 },
-    { id: 'dm-yupack', name: 'ゆうパック', type: 'regional', table: regionalTable(), sizeTable: initialSizeTable(DEFAULT_SHIPPING_TABLE), flatFee: 0, small: false, active: true, packingFee: 160 },
+    { id: 'dm-yupack', name: 'ゆうパック', type: 'regional', table: regionalTable(), sizeTable: yuPackHyogoSizeTable(), flatFee: 0, small: false, active: true, packingFee: 160 },
     { id: 'dm-nekopos', name: 'ネコポス', type: 'flat', table: null, sizeTable: null, flatFee: 385, small: true, active: true, packingFee: 50 },
     { id: 'dm-clickpost', name: 'クリックポスト', type: 'flat', table: null, sizeTable: null, flatFee: 185, small: true, active: true, packingFee: 50 },
     { id: 'dm-letterpack-plus', name: 'レターパックプラス', type: 'flat', table: null, sizeTable: null, flatFee: 600, small: false, active: false, packingFee: 160 },
@@ -417,8 +417,27 @@ const YAMATO_KANSAI_SIZE_TABLE = {
 };
 const yamatoKansaiSizeTable = () => JSON.parse(JSON.stringify(YAMATO_KANSAI_SIZE_TABLE));
 const isTakkyubinMethod = (d) => !!(d && d.type === 'regional' && !d.small && /宅配便|宅急便/.test(String(d.name || '')));
+/* ゆうパックサイズ別運賃プリセット（兵庫発・基本運賃・税込）。
+   出典：日本郵便「ゆうパック基本運賃表（兵庫）」
+   https://www.post.japanpost.jp/service/domestic/charge/list/yu-pack/28.html
+   （2026-12-17確認）。公式の届け先区分を当サイト11エリアへ対応付けた：
+   北陸・東海・中国・四国＝970円グループ、関東・信越・九州＝1090円グループ、
+   東北・北海道・沖縄は各区分そのまま。関西エリアは兵庫県を含むため、
+   兵庫宛のみの安い運賃（60サイズ840円〜）ではなく「近畿（兵庫除く）」の
+   970円グループを使う（安全側。兵庫宛の割安分は未反映）。
+   発送元が兵庫以外・契約料金の場合は管理画面で表を編集すること */
+const YUPACK_HYOGO_SIZE_TABLE = {
+  '60':  { '関西': 970,  '北陸': 970,  '東海': 970,  '中国': 970,  '四国': 970,  '関東': 1090, '信越': 1090, '東北': 1270, '九州': 1090, '北海道': 1910, '沖縄': 1600 },
+  '80':  { '関西': 1320, '北陸': 1320, '東海': 1320, '中国': 1320, '四国': 1320, '関東': 1440, '信越': 1440, '東北': 1580, '九州': 1440, '北海道': 2240, '沖縄': 1990 },
+  '100': { '関西': 1650, '北陸': 1650, '東海': 1650, '中国': 1650, '四国': 1650, '関東': 1780, '信越': 1780, '東北': 1960, '九州': 1780, '北海道': 2590, '沖縄': 2480 },
+  '120': { '関西': 2010, '北陸': 2010, '東海': 2010, '中国': 2010, '四国': 2010, '関東': 2130, '信越': 2130, '東北': 2290, '九州': 2130, '北海道': 2920, '沖縄': 2860 },
+  '140': { '関西': 2600, '北陸': 2600, '東海': 2600, '中国': 2600, '四国': 2600, '関東': 2760, '信越': 2760, '東北': 2930, '九州': 2760, '北海道': 3610, '沖縄': 3430 },
+  '160': { '関西': 3000, '北陸': 3000, '東海': 3000, '中国': 3000, '四国': 3000, '関東': 3130, '信越': 3130, '東北': 3300, '九州': 3130, '北海道': 4000, '沖縄': 3820 },
+};
+const yuPackHyogoSizeTable = () => JSON.parse(JSON.stringify(YUPACK_HYOGO_SIZE_TABLE));
+const isYuPackMethod = (d) => !!(d && d.type === 'regional' && !d.small && /ゆうパック/.test(String(d.name || '')));
 /* サイズ別表が「現在のエリア別送料を全サイズにコピーした未編集の初期値」かどうか。
-   未編集の場合だけ、移行時にヤマト公式運賃プリセットへ自動で置き換える */
+   未編集の場合だけ、移行時に公式運賃プリセット（宅配便＝ヤマト／ゆうパック＝日本郵便）へ自動で置き換える */
 function isUntouchedCopiedSizeTable(d) {
   if (!d || !d.sizeTable || typeof d.sizeTable !== 'object') return false;
   const copied = initialSizeTable(d.table);
@@ -429,6 +448,39 @@ const methodSizeTable = (d) => (d && d.type === 'regional' ? normalizeSizeTable(
 /* サイズ別表を使う方法での実効サイズ（小型のみの注文は60サイズ扱い） */
 const effectiveParcelSize = (method, parcelSize) =>
   (methodSizeTable(method) ? (parcelSize === 'small' || !parcelSize ? '60' : parcelSize) : (parcelSize || 'small'));
+
+/* ---- 商品ごとの発送可能配送方法の制限 ----
+   商品ごとに allowedDeliveryMethodIds を持てる：null／空＝全ての配送方法で発送可
+   （初期値・旧商品）。IDの配列がある場合は、その配送方法でのみ発送できる
+   （例：ネコポスのみ、宅急便のみ）。注文ではカート内全商品に共通して許可された
+   配送方法だけが選べる（共通部分＝積集合）。荷物サイズ・小型配送のルールは
+   許可された方法の中でも従来どおり適用される。配送方法を削除すると、そのIDは
+   商品の制限からも取り除かれる（制限が空になれば全て可に戻る）。
+   店頭レジ（POS）は発送を伴わないため制限の対象外 */
+function normalizeAllowedDeliveryMethodIds(v) {
+  if (!Array.isArray(v) || !v.length) return null;
+  const valid = new Set(((db && db.settings && db.settings.deliveryMethods) || []).map((d) => d && d.id).filter(Boolean));
+  const ids = [...new Set(v.filter((id) => typeof id === 'string' && valid.has(id)))];
+  if (!ids.length) return null;
+  // 現在の全配送方法が許可されている場合は制限なし（null）に正規化する
+  if (valid.size && ids.length >= valid.size) return null;
+  return ids;
+}
+function productAllowedMethodIds(p) {
+  return normalizeAllowedDeliveryMethodIds(p && p.allowedDeliveryMethodIds);
+}
+/* この配送方法で発送できない商品があれば理由を返し、可能なら null。
+   items は合算済み明細 [{product, qty}] */
+function deliveryMethodRestrictionError(items, method) {
+  if (!method) return null;
+  for (const { product: p } of items || []) {
+    const allowed = productAllowedMethodIds(p);
+    if (allowed && !allowed.includes(method.id)) {
+      return `「${p.name}」はこの配送方法では発送できません`;
+    }
+  }
+  return null;
+}
 
 /* エーワン72295ラベル調整（上下・左右ずらしmm／印刷開始位置1〜95）。
    店舗管理専用設定。公開API・お客様画面には出さない */
@@ -581,6 +633,14 @@ function loadDB() {
       // 商品ごとの梱包料金は後から追加した項目。旧データ・不正値は「配送方法の設定に従う」・0円にする
       if (!PRODUCT_PACKING_MODES.includes(p.packingFeeMode)) { p.packingFeeMode = ''; migrated = true; }
       if (!isValidPackingFee(p.packingFee)) { p.packingFee = 0; migrated = true; }
+      // 発送できる配送方法の制限は後から追加した項目。旧データ・不正値は null（全て可）にする。
+      // 存在しない配送方法IDの除去は、配送方法の移行が済んだ後段で行う
+      if (p.allowedDeliveryMethodIds !== null) {
+        const ids = Array.isArray(p.allowedDeliveryMethodIds)
+          ? [...new Set(p.allowedDeliveryMethodIds.filter((id) => typeof id === 'string' && id))] : [];
+        const norm = ids.length ? ids : null;
+        if (JSON.stringify(norm) !== JSON.stringify(p.allowedDeliveryMethodIds)) { p.allowedDeliveryMethodIds = norm; migrated = true; }
+      }
       if (p.createdAt === undefined) { p.createdAt = new Date(0).toISOString(); migrated = true; }
       if (typeof p.linkKey !== 'string') { p.linkKey = ''; migrated = true; }
       if (p.linkDraft === undefined) { p.linkDraft = false; migrated = true; }
@@ -605,22 +665,30 @@ function loadDB() {
       // 地域別方法は、現在のエリア別送料を全サイズにコピーして有効化する（料金は変わらない。
       // 実際のサイズ別料金に合わせて管理画面で変更してもらう）。明示的に無効化した null は保持する
       if (d && typeof d === 'object' && d.sizeTable === undefined) {
-        // 宅配便・宅急便はヤマト公式運賃（関西発）プリセット、ゆうパックは従来どおりコピー初期値
+        // 宅配便・宅急便はヤマト公式運賃（関西発）、ゆうパックは日本郵便公式運賃（兵庫発）プリセット
         d.sizeTable = isTakkyubinMethod(d) ? yamatoKansaiSizeTable()
-          : (d.type === 'regional' && !d.small && /ゆうパック/.test(String(d.name || '')))
-            ? initialSizeTable(d.table) : null;
+          : isYuPackMethod(d) ? yuPackHyogoSizeTable() : null;
         migrated = true;
       } else if (d && typeof d === 'object' && d.sizeTable !== null) {
-        if (isTakkyubinMethod(d) && isUntouchedCopiedSizeTable(d)) {
-          // 未編集のコピー初期値のままなら、ヤマト公式運賃（関西発・キャッシュレス税込）へ
-          // 自動で置き換える。店舗が1セルでも編集済みの表は絶対に上書きしない。
+        if ((isTakkyubinMethod(d) || isYuPackMethod(d)) && isUntouchedCopiedSizeTable(d)) {
+          // 未編集のコピー初期値のままなら、公式運賃プリセット（宅配便＝ヤマト関西発・
+          // キャッシュレス税込／ゆうパック＝日本郵便兵庫発・基本運賃）へ自動で置き換える。
+          // 店舗が1セルでも編集済みの表は絶対に上書きしない。
           // 明示的に無効化した null も保持する（この分岐には来ない）
-          d.sizeTable = yamatoKansaiSizeTable();
+          d.sizeTable = isTakkyubinMethod(d) ? yamatoKansaiSizeTable() : yuPackHyogoSizeTable();
           migrated = true;
         } else {
           const norm = normalizeSizeTable(d.sizeTable, d.table);
           if (JSON.stringify(norm) !== JSON.stringify(d.sizeTable)) { d.sizeTable = norm; migrated = true; }
         }
+      }
+    }
+    // 商品の発送可能配送方法の制限から、存在しない配送方法IDを取り除く
+    // （空になれば null＝全て可に戻る）
+    for (const p of db.products) {
+      if (p.allowedDeliveryMethodIds !== null) {
+        const norm = normalizeAllowedDeliveryMethodIds(p.allowedDeliveryMethodIds);
+        if (JSON.stringify(norm) !== JSON.stringify(p.allowedDeliveryMethodIds)) { p.allowedDeliveryMethodIds = norm; migrated = true; }
       }
     }
     delete db.settings.shippingTable; // 旧方式（単一の送料表）は配送方法方式へ移行済み
@@ -910,6 +978,8 @@ function publicProduct(p) {
     // 荷物サイズは注文画面の送料表示・小型配送判定に必要な公開情報としてそのまま出す
     parcelSize: productParcelSize(p),
     noSmallDelivery: productParcelSize(p) !== 'small',
+    // 発送できる配送方法の制限（null＝全て可）。注文画面の選択可否・バッジ表示に必要
+    allowedDeliveryMethodIds: productAllowedMethodIds(p),
     effectivePrice: effectivePrice(p),
     soldOut: p.stock <= 0,
     lowStock: p.stock > 0 && p.stock <= LOW_STOCK,
@@ -1320,6 +1390,7 @@ function finalizeAuction(a) {
       taxMode: taxModeOf(db.settings.taxMode),
       maxQtyPerOrder: 0, maxQtyPerMember: 0, minRank: '', smallDeliveryQtyThreshold: 0, // 落札分の購入手続きに個数・ランク制限は付けない（小型配送の個数しきい値も付けない。全体の合計点数しきい値のみ通常どおり適用）
       packingFeeMode: '', packingFee: 0, // 梱包料金は配送方法の設定に従う（通常注文と同じ計算）
+      allowedDeliveryMethodIds: null, // 落札分の購入手続きに配送方法の制限は付けない（商品編集で変更可）
       image: a.image || '', createdAt: new Date().toISOString(),
       barcode: nextProductBarcode(), // 商品バーコードは落札分の非公開商品にも発行する（番号の一意性を保つため）
       prizeFor: a.id, prizeWinnerId: top.memberId, // 落札者専用の非公開商品（通常の商品一覧には出さない）
@@ -2138,6 +2209,7 @@ function handleLinkInventoryEvent(type, payload) {
       condition: grade ? '状態' + grade : '', description: '', newBadge: false,
       noSmallDelivery: false, parcelSize: 'small', taxMode: '', maxQtyPerOrder: 0, maxQtyPerMember: 0, // カードは小型が初期値（商品編集で変更可）
       minRank: '', smallDeliveryQtyThreshold: 0, packingFeeMode: '', packingFee: 0,
+      allowedDeliveryMethodIds: null, // 連携下書きは配送方法の制限なしから始まる（商品編集で変更可）
       active: false, image: '', // 画像は引き継がない。EC管理画面で店舗が設定する
       createdAt: new Date().toISOString(),
       linkKey, linkSource: 'buyback', linkDraft: true, priceSet: false,
@@ -2406,6 +2478,7 @@ route('GET', '/api/member/auctions', async (req, res) => {
         prizePackingFeeMode: prod ? productPackingModeOf(prod.packingFeeMode) : '',
         prizePackingFee: prod ? packingFeeOf(prod.packingFee, 0) : 0,
         prizeParcelSize: prod ? productParcelSize(prod) : '60',
+        prizeAllowedDeliveryMethodIds: prod ? productAllowedMethodIds(prod) : null,
         prizeName: prod ? prod.name : null,
         prizeExpiresAt: a.prizeExpiresAt || null,
         orderId: a.orderId || null, orderNumber: order ? order.number : null,
@@ -2474,6 +2547,17 @@ route('POST', '/api/orders', async (req, res) => {
   if (limitErr) return send(res, 400, { ok: false, error: limitErr });
   // 小型配送不可の商品・個数しきい値に達した商品・合計点数しきい値に達した注文では、
   // 小型扱いの配送方法は選べない（判定は合算済み明細で行う）
+  // 商品ごとの発送可能配送方法の制限（サーバー側で必ず判定）。
+  // カート内全商品に共通して許可された配送方法が1つも無い場合は、その旨を返す
+  {
+    const entries = mergedItems.map((it) => ({ product: db.products.find((x) => x.id === it.productId), qty: it.qty }));
+    const anyAllowed = activeDeliveryMethods().some((d) => !deliveryMethodRestrictionError(entries, d));
+    if (!anyAllowed) {
+      return send(res, 400, { ok: false, error: 'カート内の商品をまとめて発送できる配送方法がありません。商品を分けてご注文ください' });
+    }
+    const restrictErr = deliveryMethodRestrictionError(entries, method);
+    if (restrictErr) return send(res, 400, { ok: false, error: restrictErr });
+  }
   if (method.small) {
     const smallErr = smallDeliveryError(mergedItems.map((it) => ({ product: db.products.find((x) => x.id === it.productId), qty: it.qty })), method);
     if (smallErr) return send(res, 400, { ok: false, error: smallErr });
@@ -3173,6 +3257,7 @@ function productFromBody(b, base) {
   if (b.smallDeliveryQtyThreshold !== undefined) p.smallDeliveryQtyThreshold = (b.smallDeliveryQtyThreshold === '' || b.smallDeliveryQtyThreshold === null) ? 0 : Number(b.smallDeliveryQtyThreshold);
   if (b.packingFeeMode !== undefined) p.packingFeeMode = productPackingModeOf(b.packingFeeMode);
   if (b.packingFee !== undefined) p.packingFee = (b.packingFee === '' || b.packingFee === null) ? 0 : Number(b.packingFee);
+  if (b.allowedDeliveryMethodIds !== undefined) p.allowedDeliveryMethodIds = normalizeAllowedDeliveryMethodIds(b.allowedDeliveryMethodIds);
   if (b.active !== undefined) p.active = !!b.active;
   return p;
 }
@@ -3190,6 +3275,13 @@ function validateProductLimits(b) {
   if (b.packingFee !== undefined && b.packingFee !== '' && b.packingFee !== null && !isValidPackingFee(Number(b.packingFee))) {
     return '梱包料金は0〜999,999円の整数で入力してください';
   }
+  if (b.allowedDeliveryMethodIds !== undefined && b.allowedDeliveryMethodIds !== null) {
+    if (!Array.isArray(b.allowedDeliveryMethodIds)
+      || b.allowedDeliveryMethodIds.some((id) => typeof id !== 'string'
+        || !(db.settings.deliveryMethods || []).some((d) => d && d.id === id))) {
+      return '発送できる配送方法の設定が不正です';
+    }
+  }
   return null;
 }
 route('POST', '/api/admin/products', async (req, res) => {
@@ -3203,7 +3295,7 @@ route('POST', '/api/admin/products', async (req, res) => {
     id: uid(), name: '', category: '', price: 0, salePrice: null, stock: 0,
     condition: '', description: '', newBadge: false, noSmallDelivery: false, parcelSize: 'small', taxMode: '',
     maxQtyPerOrder: 0, maxQtyPerMember: 0, minRank: '', smallDeliveryQtyThreshold: 0,
-    packingFeeMode: '', packingFee: 0, active: true, image: imageUrlOrEmpty(b.image),
+    packingFeeMode: '', packingFee: 0, allowedDeliveryMethodIds: null, active: true, image: imageUrlOrEmpty(b.image),
     createdAt: new Date().toISOString(),
   });
   // 画像URLが指定された場合は、その画像を取得して商品画像として設定する（ファイルアップロードより優先）
@@ -3717,6 +3809,14 @@ route('PUT', '/api/admin/delivery-methods/:id', async (req, res, p) => {
 route('DELETE', '/api/admin/delivery-methods/:id', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
   db.settings.deliveryMethods = db.settings.deliveryMethods.filter((d) => d.id !== p.id);
+  // 削除した配送方法のIDは、商品の発送可能配送方法の制限からも取り除く
+  // （制限が空になれば null＝全て可に戻る）
+  for (const prod of db.products) {
+    if (Array.isArray(prod.allowedDeliveryMethodIds) && prod.allowedDeliveryMethodIds.includes(p.id)) {
+      prod.allowedDeliveryMethodIds = normalizeAllowedDeliveryMethodIds(
+        prod.allowedDeliveryMethodIds.filter((id) => id !== p.id));
+    }
+  }
   saveDB();
   send(res, 200, { ok: true });
 });
@@ -3728,6 +3828,17 @@ route('POST', '/api/admin/delivery-methods/:id/yamato-preset', async (req, res, 
   if (!d) return send(res, 404, { ok: false, error: '配送方法が見つかりません' });
   if (d.type !== 'regional') return send(res, 400, { ok: false, error: 'サイズ別送料は地域別の配送方法にだけ適用できます' });
   d.sizeTable = yamatoKansaiSizeTable();
+  saveDB();
+  send(res, 200, { ok: true, method: deliveryMethodPublic(d) });
+});
+/* ゆうパック運賃プリセット（兵庫発・基本運賃・税込、2026-12-17公式確認）を
+   この配送方法のサイズ別送料表へ適用する（既存の表は上書き。エリア別送料表は変えない） */
+route('POST', '/api/admin/delivery-methods/:id/yupack-preset', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const d = deliveryMethodById(p.id);
+  if (!d) return send(res, 404, { ok: false, error: '配送方法が見つかりません' });
+  if (d.type !== 'regional') return send(res, 400, { ok: false, error: 'サイズ別送料は地域別の配送方法にだけ適用できます' });
+  d.sizeTable = yuPackHyogoSizeTable();
   saveDB();
   send(res, 200, { ok: true, method: deliveryMethodPublic(d) });
 });
