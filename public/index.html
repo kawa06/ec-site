@@ -144,6 +144,9 @@ img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px
 .receipt .r-note{font-size:12px}
 .receipt .r-issuer{margin-top:34px;margin-left:auto;width:fit-content;min-width:260px;font-size:13px;line-height:1.8}
 .receipt .r-issuer .r-shop{font-size:17px;font-weight:800}
+.receipt .r-thanks{margin-top:28px;text-align:center;white-space:pre-line}
+.thankYouMsg{white-space:pre-line;text-align:center;margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:8px;background:#faf8f3}
+.rrNote{white-space:pre-line}
 @page{size:A4 portrait;margin:15mm}
 /* 印刷は3種類（領収書A4／商品バーコードラベルA4／店頭レシート80mm）を body のクラスで切り替える。
    クラスが無いときは従来どおり領収書だけを出す（領収書印刷の従来動作を壊さない） */
@@ -947,6 +950,8 @@ tr.memberExact td{background:var(--acc-soft)}
           <label>営業時間</label><input id="sHours">
           <label>インボイス登録番号（適格請求書発行事業者・任意。設定した場合のみ領収書に表示されます）</label><input id="sInvoice" placeholder="例：T1234567890123">
           <label>特定商取引法に基づく表示に使う情報（販売業者名・責任者・連絡先など）</label><textarea id="sLegal" rows="3"></textarea>
+          <label>お礼メッセージ（500文字まで・改行可。空欄で表示なし）</label><textarea id="sThankYou" rows="3" maxlength="500" placeholder="例：ご購入ありがとうございました。またのご利用をお待ちしております。"></textarea>
+          <p class="mut">領収書（A4印刷・プリンター送信）・注文完了画面・注文詳細・店頭レシートの下部に表示されます。空欄にすると、どこにも表示されません。</p>
           <label>発送元都道府県</label><select id="sOrigin"></select>
           <label>発送元住所</label><input id="sShipFrom">
           <label>送料無料になる購入金額（円・0=なし。全配送方法共通。梱包料金は送料無料でも請求されます）</label><input id="sFreeTh" type="number" min="0">
@@ -1308,6 +1313,9 @@ async function api(path,opts={}){const r=await fetch(path,{headers:{'Content-Typ
 const mHead=()=>({Authorization:'Bearer '+memberToken});
 const aHead=()=>({Authorization:'Bearer '+adminToken});
 function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+/* お礼メッセージ（店舗設定）。HTMLはエスケープし、改行はCSS（pre-line）で保持する。空なら何も出さない */
+function thankYouMessageText(){const m=pub?(pub.thankYouMessage!=null?pub.thankYouMessage:(pub.shop?pub.shop.thankYouMessage:'')):'';return typeof m==='string'?m.trim():'';}
+function thankYouHtml(){const m=thankYouMessageText();return m?`<div class="thankYouMsg">${esc(m)}</div>`:'';}
 const fmtDate=s=>s?new Date(s).toLocaleString('ja-JP'):'';
 /* CODE128_START */
 /* Code 128（コードセットB）バーコードの自前エンコーダ。外部CDN・ライブラリは使わない。
@@ -1441,7 +1449,7 @@ function registerReceiptHtml(order,shop,points){
     <div class="rrTotal">合計 ${yen(o.total||0)}</div>
     <div>支払い方法：${esc(o.paymentMethod||'現金')}</div>
     ${memberLines}
-    <p class="rrNote">ありがとうございました</p>
+    ${(()=>{const m=s.thankYouMessage===undefined?'ありがとうございました':String(s.thankYouMessage||'').trim();return m?`<p class="rrNote">${esc(m)}</p>`:'';})()}
   </div>`;
 }
 /* REGISTER_RECEIPT_END */
@@ -1908,7 +1916,7 @@ $('#prizeSubmit').onclick=async()=>{
       location.href=r.checkoutUrl;
       return;
     }
-    let html=`<div class="ok">ご注文を受け付けました。注文番号：<b>${o.number}</b><br>配送方法：${esc(o.deliveryMethodName)}<br>総合計：${yen(o.total)}（送料 ${yen(o.shippingFee)}${Number(o.packingFee||0)>0?`・梱包料金 ${yen(o.packingFee)}`:''} 込み）</div>`;
+    let html=`<div class="ok">ご注文を受け付けました。注文番号：<b>${o.number}</b><br>配送方法：${esc(o.deliveryMethodName)}<br>総合計：${yen(o.total)}（送料 ${yen(o.shippingFee)}${Number(o.packingFee||0)>0?`・梱包料金 ${yen(o.packingFee)}`:''} 込み）</div>`+thankYouHtml();
     if(r.stripeEnabled){
       html+=(r.checkoutError?`<div class="err">${esc(r.checkoutError)}</div>`:'')
         +`<p>お支払いはまだ完了していません。下のボタンからカード決済にお進みください。</p><button class="btn primary" onclick="startCheckout('${o.number}','${esc(o.customer.phone)}')">カードで支払う（${yen(o.total)}）</button>`;
@@ -2150,7 +2158,7 @@ $('#submitOrder').onclick=async()=>{
       location.href=r.checkoutUrl;
       return;
     }
-    let html=`<div class="ok">ご注文を受け付けました。注文番号：<b>${o.number}</b><br>配送方法：${esc(o.deliveryMethodName)}<br>総合計：${yen(o.total)}（送料 ${yen(o.shippingFee)}${Number(o.packingFee||0)>0?`・梱包料金 ${yen(o.packingFee)}`:''} 込み）<br>注文状況は「注文状況の確認」から、注文番号と電話番号で確認できます。</div>`;
+    let html=`<div class="ok">ご注文を受け付けました。注文番号：<b>${o.number}</b><br>配送方法：${esc(o.deliveryMethodName)}<br>総合計：${yen(o.total)}（送料 ${yen(o.shippingFee)}${Number(o.packingFee||0)>0?`・梱包料金 ${yen(o.packingFee)}`:''} 込み）<br>注文状況は「注文状況の確認」から、注文番号と電話番号で確認できます。</div>`+thankYouHtml();
     if(r.stripeEnabled){
       // 決済ページへの自動遷移に失敗した場合：注文は残っているので、理由と従来の支払いボタンを出す
       html+=(r.checkoutError?`<div class="err">${esc(r.checkoutError)}</div>`:'')
@@ -2219,6 +2227,7 @@ function orderHtml(o,allowPay){
     <table><tr><th>商品</th><th>価格</th><th>数量</th><th>小計</th></tr>${items}</table>
     <p style="text-align:right">商品小計：${yen(o.subtotal)}${orderSubtotalTaxSuffix(o)}<br>送料：${yen(o.shippingFee)}${orderShippingTaxSuffix(o)}<br>${orderPackingLine(o)}${orderTaxLine(o)}<b>総合計：${yen(o.total)}</b></p>
     ${allowPay&&!o.paid&&pub.stripeEnabled&&o.payMethod==='stripe'&&o.status!=='キャンセル'?`<button class="btn primary" onclick="startCheckout('${o.number}','${esc(o.customer.phone)}')">カードで支払う（${yen(o.total)}）</button>`:''}
+    ${thankYouHtml()}
   </div>`;
 }
 /* ---- 注文状況の確認 ---- */
@@ -3308,7 +3317,7 @@ $('#regClear').onclick=()=>{
 /* 店頭レシートの印刷（80mm幅想定・A4でも可。領収書・ラベルとは印刷クラスで切り替える） */
 function printRegisterReceipt(order,points){
   const s=adminData?adminData.settings:{};
-  $('#registerReceiptPrint').innerHTML=registerReceiptHtml(order,{name:s.shopName,icon:s.shopIcon,address:s.address,phone:s.phone},points||null);
+  $('#registerReceiptPrint').innerHTML=registerReceiptHtml(order,{name:s.shopName,icon:s.shopIcon,address:s.address,phone:s.phone,thankYouMessage:s.thankYouMessage!==undefined?s.thankYouMessage:thankYouMessageText()},points||null);
   setPrintMode('print-register');
   window.print();
 }
@@ -3521,6 +3530,7 @@ window.printReceipt=id=>{
       ${s.phone?`<div>電話番号：${esc(s.phone)}</div>`:''}
       ${s.invoiceNumber?`<div>登録番号：${esc(s.invoiceNumber)}</div>`:''}
     </div>
+    ${(()=>{const m=String(s.thankYouMessage!==undefined?s.thankYouMessage:thankYouMessageText()).trim();return m?`<p class="r-thanks">${esc(m)}</p>`:'';})()}
   </div>`;
   setPrintMode('');
   window.print();
@@ -3670,7 +3680,7 @@ function renderAdminSettings(){
   const s=adminData.settings;
   $('#sName').value=s.shopName; renderShopIconAdmin(); $('#sAddress').value=s.address; $('#sHours').value=s.hours;
   $('#sPhone').value=s.phone||''; $('#sInvoice').value=s.invoiceNumber||'';
-  $('#sLegal').value=s.legal; $('#sShipFrom').value=s.shipFrom;
+  $('#sLegal').value=s.legal; $('#sThankYou').value=s.thankYouMessage||''; $('#sShipFrom').value=s.shipFrom;
   $('#sOrigin').innerHTML=adminData.prefectures.map(p=>`<option ${p===s.originPrefecture?'selected':''}>${p}</option>`).join('');
   $('#sFreeTh').value=s.freeShippingThreshold; $('#sSmallTotalTh').value=Number(s.smallDeliveryTotalQtyThreshold||0); $('#sSizeUpEnabled').checked=s.sizeUpEnabled!==false;
   $('#sTaxMode').value=s.taxMode==='excl'?'excl':'incl';
@@ -3818,7 +3828,7 @@ $('#sIconDel').onclick=async()=>{
 };
 $('#sSave').onclick=async()=>{
   try{
-    await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddress').value,hours:$('#sHours').value,phone:$('#sPhone').value.trim(),invoiceNumber:$('#sInvoice').value.trim(),legal:$('#sLegal').value,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0),smallDeliveryTotalQtyThreshold:Number($('#sSmallTotalTh').value||0),sizeUpEnabled:$('#sSizeUpEnabled').checked,taxMode:$('#sTaxMode').value,pointsEnabled:$('#sPointsEnabled').checked,pointEarnAmount:Number($('#sPointEarnAmount').value||0),pointEarnPoints:Number($('#sPointEarnPoints').value||0)})});
+    await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddress').value,hours:$('#sHours').value,phone:$('#sPhone').value.trim(),invoiceNumber:$('#sInvoice').value.trim(),legal:$('#sLegal').value,thankYouMessage:$('#sThankYou').value,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0),smallDeliveryTotalQtyThreshold:Number($('#sSmallTotalTh').value||0),sizeUpEnabled:$('#sSizeUpEnabled').checked,taxMode:$('#sTaxMode').value,pointsEnabled:$('#sPointsEnabled').checked,pointEarnAmount:Number($('#sPointEarnAmount').value||0),pointEarnPoints:Number($('#sPointEarnPoints').value||0)})});
     msg('設定を保存しました',1); loadAdmin(); loadPublic();
   }catch(e){msg(e.message);}
 };
