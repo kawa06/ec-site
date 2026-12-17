@@ -236,11 +236,13 @@ function areaOfPref(pref) {
   const a = AREAS.find((x) => x.prefs.includes(pref));
   return a ? a.name : null;
 }
-/* 送料の初期値（発送元＝兵庫県＝関西の目安。宅配便60サイズ相当）。
-   あくまで目安であり、実際の送料に合わせて管理画面で変更してもらう前提 */
+/* 送料の初期値（発送元＝兵庫県＝関西）。ヤマト宅急便60サイズ・関西発・
+   キャッシュレス決済運賃（税込、2026-12-17に公式運賃一覧表で確認）。
+   東北は北東北運賃（南東北より高い安全側）、東海は公式の中部運賃。
+   契約料金等がある場合は管理画面で変更してもらう前提 */
 const DEFAULT_SHIPPING_TABLE = {
-  '関西': 940, '北陸': 1060, '東海': 1060, '中国': 1060, '四国': 1060,
-  '関東': 1190, '信越': 1190, '東北': 1420, '九州': 1420, '北海道': 1740, '沖縄': 2050,
+  '関西': 935, '北陸': 935, '東海': 935, '中国': 935, '四国': 935,
+  '関東': 1056, '信越': 1056, '東北': 1320, '九州': 1056, '北海道': 1914, '沖縄': 1452,
 };
 /* エリア間の隣接関係（送料初期値の段階計算用。中国⇔九州は海を挟むため距離2として扱う） */
 const AREA_EDGES = [
@@ -270,12 +272,13 @@ function areaDistance(from, to) {
 /* 発送元エリアに応じた送料初期値（目安）：同一エリアが最安、距離が離れるほど段階的に高くし、
    北海道・沖縄が関係する遠距離はさらに高くする。発送元が関西の場合は DEFAULT_SHIPPING_TABLE と一致する */
 function shippingDefaultsForOrigin(originArea) {
+  if (originArea === '関西') return { ...DEFAULT_SHIPPING_TABLE }; // ヤマト60サイズ関西発の公式運賃
   const table = {};
   for (const name of AREA_NAMES) {
     const d = areaDistance(originArea, name);
-    let fee = d === 0 ? 940 : d === 1 ? 1060 : d === 2 ? 1190 : 1420;
-    if ((name === '北海道' || originArea === '北海道') && d >= 2) fee = Math.max(fee, 1740);
-    if ((name === '沖縄' || originArea === '沖縄') && d >= 2) fee = Math.max(fee, 2050);
+    let fee = d === 0 ? 935 : d === 1 ? 935 : d === 2 ? 1056 : 1320;
+    if ((name === '北海道' || originArea === '北海道') && d >= 2) fee = Math.max(fee, 1914);
+    if ((name === '沖縄' || originArea === '沖縄') && d >= 2) fee = Math.max(fee, 1452);
     table[name] = fee;
   }
   return table;
@@ -288,7 +291,7 @@ function shippingDefaultsForOrigin(originArea) {
 function defaultDeliveryMethods() {
   const regionalTable = () => ({ ...DEFAULT_SHIPPING_TABLE });
   return [
-    { id: 'dm-takkyubin', name: '宅配便', type: 'regional', table: regionalTable(), sizeTable: initialSizeTable(DEFAULT_SHIPPING_TABLE), flatFee: 0, small: false, active: true, packingFee: 160 },
+    { id: 'dm-takkyubin', name: '宅配便', type: 'regional', table: regionalTable(), sizeTable: yamatoKansaiSizeTable(), flatFee: 0, small: false, active: true, packingFee: 160 },
     { id: 'dm-yupack', name: 'ゆうパック', type: 'regional', table: regionalTable(), sizeTable: initialSizeTable(DEFAULT_SHIPPING_TABLE), flatFee: 0, small: false, active: true, packingFee: 160 },
     { id: 'dm-nekopos', name: 'ネコポス', type: 'flat', table: null, sizeTable: null, flatFee: 385, small: true, active: true, packingFee: 50 },
     { id: 'dm-clickpost', name: 'クリックポスト', type: 'flat', table: null, sizeTable: null, flatFee: 185, small: true, active: true, packingFee: 50 },
@@ -395,6 +398,32 @@ function initialSizeTable(table) {
     for (const name of AREA_NAMES) out[size][name] = Math.max(0, parcelYen(fb[name]));
   }
   return out;
+}
+/* ヤマト宅急便サイズ別運賃プリセット（関西発・キャッシュレス決済・税込）。
+   出典：ヤマト運輸公式「宅急便運賃一覧表（キャッシュレス決済）」
+   https://www.kuronekoyamato.co.jp/ytc/search/estimate/ichiran_cashless.html
+   （2026-12-17確認）。公式の届け先区分 北海道/北東北/南東北/関東/信越/北陸/
+   中部/関西/中国/四国/九州/沖縄 を当サイト11エリアへ対応付けた：
+   東北＝北東北（南東北より高い安全側）、東海＝中部。
+   持込割引（100円）・同一県内運賃は未反映。発送元が関西以外・契約料金の
+   場合は管理画面で表を編集すること */
+const YAMATO_KANSAI_SIZE_TABLE = {
+  '60':  { '関西': 935,  '北陸': 935,  '東海': 935,  '中国': 935,  '四国': 935,  '関東': 1056, '信越': 1056, '東北': 1320, '九州': 1056, '北海道': 1914, '沖縄': 1452 },
+  '80':  { '関西': 1221, '北陸': 1221, '東海': 1221, '中国': 1221, '四国': 1221, '関東': 1342, '信越': 1342, '東北': 1606, '九州': 1342, '北海道': 2200, '沖縄': 2068 },
+  '100': { '関西': 1529, '北陸': 1529, '東海': 1529, '中国': 1529, '四国': 1529, '関東': 1650, '信越': 1650, '東北': 1914, '九州': 1650, '北海道': 2508, '沖縄': 2706 },
+  '120': { '関西': 2035, '北陸': 2035, '東海': 2035, '中国': 2035, '四国': 2035, '関東': 2167, '信越': 2167, '東北': 2453, '九州': 2167, '北海道': 3113, '沖縄': 3355 },
+  '140': { '関西': 2629, '北陸': 2629, '東海': 2629, '中国': 2629, '四国': 2629, '関東': 2772, '信越': 2772, '東北': 3091, '九州': 2772, '北海道': 3806, '沖縄': 4026 },
+  '160': { '関西': 3014, '北陸': 3014, '東海': 3014, '中国': 3014, '四国': 3014, '関東': 3157, '信越': 3157, '東北': 3476, '九州': 3157, '北海道': 4180, '沖縄': 4675 },
+};
+const yamatoKansaiSizeTable = () => JSON.parse(JSON.stringify(YAMATO_KANSAI_SIZE_TABLE));
+const isTakkyubinMethod = (d) => !!(d && d.type === 'regional' && !d.small && /宅配便|宅急便/.test(String(d.name || '')));
+/* サイズ別表が「現在のエリア別送料を全サイズにコピーした未編集の初期値」かどうか。
+   未編集の場合だけ、移行時にヤマト公式運賃プリセットへ自動で置き換える */
+function isUntouchedCopiedSizeTable(d) {
+  if (!d || !d.sizeTable || typeof d.sizeTable !== 'object') return false;
+  const copied = initialSizeTable(d.table);
+  const norm = normalizeSizeTable(d.sizeTable, d.table);
+  return JSON.stringify(norm) === JSON.stringify(copied);
 }
 const methodSizeTable = (d) => (d && d.type === 'regional' ? normalizeSizeTable(d.sizeTable, d.table) : null);
 /* サイズ別表を使う方法での実効サイズ（小型のみの注文は60サイズ扱い） */
@@ -576,12 +605,22 @@ function loadDB() {
       // 地域別方法は、現在のエリア別送料を全サイズにコピーして有効化する（料金は変わらない。
       // 実際のサイズ別料金に合わせて管理画面で変更してもらう）。明示的に無効化した null は保持する
       if (d && typeof d === 'object' && d.sizeTable === undefined) {
-        d.sizeTable = (d.type === 'regional' && !d.small && /宅配便|宅急便|ゆうパック/.test(String(d.name || '')))
-          ? initialSizeTable(d.table) : null;
+        // 宅配便・宅急便はヤマト公式運賃（関西発）プリセット、ゆうパックは従来どおりコピー初期値
+        d.sizeTable = isTakkyubinMethod(d) ? yamatoKansaiSizeTable()
+          : (d.type === 'regional' && !d.small && /ゆうパック/.test(String(d.name || '')))
+            ? initialSizeTable(d.table) : null;
         migrated = true;
       } else if (d && typeof d === 'object' && d.sizeTable !== null) {
-        const norm = normalizeSizeTable(d.sizeTable, d.table);
-        if (JSON.stringify(norm) !== JSON.stringify(d.sizeTable)) { d.sizeTable = norm; migrated = true; }
+        if (isTakkyubinMethod(d) && isUntouchedCopiedSizeTable(d)) {
+          // 未編集のコピー初期値のままなら、ヤマト公式運賃（関西発・キャッシュレス税込）へ
+          // 自動で置き換える。店舗が1セルでも編集済みの表は絶対に上書きしない。
+          // 明示的に無効化した null も保持する（この分岐には来ない）
+          d.sizeTable = yamatoKansaiSizeTable();
+          migrated = true;
+        } else {
+          const norm = normalizeSizeTable(d.sizeTable, d.table);
+          if (JSON.stringify(norm) !== JSON.stringify(d.sizeTable)) { d.sizeTable = norm; migrated = true; }
+        }
       }
     }
     delete db.settings.shippingTable; // 旧方式（単一の送料表）は配送方法方式へ移行済み
@@ -3680,6 +3719,17 @@ route('DELETE', '/api/admin/delivery-methods/:id', async (req, res, p) => {
   db.settings.deliveryMethods = db.settings.deliveryMethods.filter((d) => d.id !== p.id);
   saveDB();
   send(res, 200, { ok: true });
+});
+/* ヤマト宅急便運賃プリセット（関西発・キャッシュレス決済・税込、2026-12-17公式確認）を
+   この配送方法のサイズ別送料表へ適用する（既存の表は上書き。エリア別送料表は変えない） */
+route('POST', '/api/admin/delivery-methods/:id/yamato-preset', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const d = deliveryMethodById(p.id);
+  if (!d) return send(res, 404, { ok: false, error: '配送方法が見つかりません' });
+  if (d.type !== 'regional') return send(res, 400, { ok: false, error: 'サイズ別送料は地域別の配送方法にだけ適用できます' });
+  d.sizeTable = yamatoKansaiSizeTable();
+  saveDB();
+  send(res, 200, { ok: true, method: deliveryMethodPublic(d) });
 });
 /* ---- オークション管理 ---- */
 /* 管理向けのオークション表現（入札者名は実名で出す） */
