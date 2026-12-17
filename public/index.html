@@ -619,6 +619,7 @@ tr.memberExact td{background:var(--acc-soft)}
       <p>1. 本サイトがオンライン決済（クレジットカード等、Stripeを通じた決済）に対応している場合、お客様は注文後に表示される決済画面からお支払いいただけます。決済は Stripe, Inc. の決済システムを通じて処理され、当店がお客様のカード情報を保持することはありません。</p>
       <p>2. オンライン決済に対応していない場合、または店舗が別途案内する場合は、お支払い方法・期限は当店からの案内に従ってください。期限までにお支払いが確認できない場合、当店は注文を取り消すことがあります。</p>
       <p>3. 商品代金のほか、送料・梱包料金がかかる場合は注文確認画面に表示する金額が請求金額となります。</p>
+      <p>4. 配送方法の変更等により送料の差額等が生じる場合は、当店からメッセージでご連絡のうえ、追加請求として別途お支払いをお願いする場合があります。追加請求の金額・理由は注文詳細に表示し、オンライン決済に対応している場合は注文詳細のボタンからお支払いいただけます。</p>
       <h3>第6条（配送）</h3>
       <p>1. 商品は、お支払いの確認後、当店の発送元住所から、ご注文時にご入力いただいた住所へ発送します。発送方法・配送業者は当店が指定します。</p>
       <p>2. 送料は配送方法・届け先・荷物サイズ（カート内で一番大きい商品のサイズを基準に、複数商品の合算でサイズが上がる場合があります。小型商品のみのご注文でも、3個以上で60サイズ扱いになる場合があります）により変わります。送料・梱包料金は注文画面に表示します。一定金額以上のご注文で送料無料となる場合、その条件も注文画面に表示します（送料無料の場合でも、梱包料金がかかる場合は別途請求します）。商品によっては発送できる配送方法が限られる場合があり、その場合は商品ページと注文画面に表示します。</p>
@@ -877,7 +878,7 @@ tr.memberExact td{background:var(--acc-soft)}
       </div>
       <div id="aSecAnalytics">
         <h3>売上集計</h3>
-        <p class="mut">売上は「支払い済みで、キャンセル・取消・返金されていない注文＋店頭販売」の税込合計（送料・梱包料金・消費税込み）です。支払い日時（無い旧注文は注文日時）を日本時間の日付で集計します。商品別・カテゴリ別は明細金額（単価×数量）の合計で、送料・梱包料金・消費税の加算分は含みません。仕入・備品はレシート保管の購入日で集計します（購入日が無いレシートは全期間のときだけ含みます）。差引は在庫の増減や未払い分を考えない大まかな目安です。</p>
+        <p class="mut">売上は「支払い済みで、キャンセル・取消・返金されていない注文＋店頭販売」の税込合計（送料・梱包料金・消費税込み）に、支払い済みの追加請求（支払い日のオンライン売上。注文件数には数えません）を加えたものです。支払い日時（無い旧注文は注文日時）を日本時間の日付で集計します。商品別・カテゴリ別は明細金額（単価×数量）の合計で、送料・梱包料金・消費税の加算分は含みません。仕入・備品はレシート保管の購入日で集計します（購入日が無いレシートは全期間のときだけ含みます）。差引は在庫の増減や未払い分を考えない大まかな目安です。</p>
         <div class="analyticsPeriod" id="salesPeriodChips"></div>
         <div class="row hidden" id="salesCustomRow" style="align-items:center">
           <label style="margin:0">開始日<input id="salesFrom" type="date" style="width:auto;margin:0 4px"></label>
@@ -2259,6 +2260,38 @@ function trackingLineHtml(o){
   return `<br>追跡番号：${esc(num)}${link}`;
 }
 
+/* ---- 追加請求の表示（お客様向け注文詳細） ---- */
+const additionalChargeStatusLabel=c=>c.status==='paid'?'お支払い済み':(c.status==='cancelled'?'取り消し済み':'未払い');
+function additionalChargesHtml(o,allowPay){
+  const charges=o.additionalCharges||[];
+  if(!charges.length)return '';
+  const rows=charges.map(c=>{
+    let action='';
+    if(c.status==='unpaid'){
+      if(allowPay&&pub&&pub.stripeEnabled){
+        action=`<div class="row" style="margin-top:6px"><button class="btn primary" onclick="startAdditionalChargeCheckout('${escAttr(o.number)}','${escAttr(o.customer.phone||'')}','${escAttr(c.id)}')">追加分を支払う（${yen(c.amount)}）</button></div>`;
+      }else if(allowPay){
+        action='<p class="mut" style="margin:4px 0 0">お支払い方法は、店舗からの案内をお待ちください。</p>';
+      }
+    }
+    return `<div style="border-top:1px solid #eee;padding:6px 0">
+      <b>追加請求 ${yen(c.amount)}</b>／${esc(c.reason||'追加分')}／${additionalChargeStatusLabel(c)}${c.status==='paid'&&c.paidAt?`（${fmtDate(c.paidAt)}）`:''}
+      ${action}
+    </div>`;
+  }).join('');
+  const paidTotal=Number(o.additionalChargesPaidTotal||0);
+  const unpaidTotal=Number(o.additionalChargesUnpaidTotal||0);
+  return `<div style="margin-top:8px"><b>追加請求</b>${rows}
+    <p style="text-align:right;margin:6px 0 0">注文合計：${yen(o.total)}${paidTotal>0?`<br>追加請求（お支払い済み）：${yen(paidTotal)}<br><b>お支払い総額：${yen(Number(o.grandTotal!=null?o.grandTotal:Number(o.total||0)+paidTotal))}</b>`:''}${unpaidTotal>0?`<br>追加請求（未払い）：${yen(unpaidTotal)}`:''}</p>
+  </div>`;
+}
+window.startAdditionalChargeCheckout=async(number,phone,chargeId)=>{
+  try{
+    const r=await api('/api/orders/additional-charges/checkout',{method:'POST',headers:memberToken?mHead():{},body:JSON.stringify({number,phone,chargeId})});
+    location.href=r.url;
+  }catch(e){msg(e.message);}
+};
+
 /* ---- 注文詳細の表示（お客様向け） ---- */
 function orderHtml(o,allowPay){
   const items=(o.items||[]).map(it=>`<tr><td>${it.image?`<img class="thumb-s" src="${it.image}" alt="">`:''} ${esc(it.name)}</td><td>${yen(it.unitPrice)}${orderItemTaxExcl(o,it)?'（税別）':''}</td><td>${it.qty}</td><td>${yen(it.unitPrice*it.qty)}${orderItemTaxExcl(o,it)?'（税別）':''}</td></tr>`).join('');
@@ -2275,6 +2308,7 @@ function orderHtml(o,allowPay){
     <table><tr><th>商品</th><th>価格</th><th>数量</th><th>小計</th></tr>${items}</table>
     <p style="text-align:right">商品小計：${yen(o.subtotal)}${orderSubtotalTaxSuffix(o)}<br>送料：${yen(o.shippingFee)}${orderShippingTaxSuffix(o)}<br>${orderPackingLine(o)}${orderTaxLine(o)}<b>総合計：${yen(o.total)}</b></p>
     ${allowPay&&!o.paid&&pub.stripeEnabled&&o.payMethod==='stripe'&&o.status!=='キャンセル'?`<button class="btn primary" onclick="startCheckout('${o.number}','${esc(o.customer.phone)}')">カードで支払う（${yen(o.total)}）</button>`:''}
+    ${additionalChargesHtml(o,allowPay)}
     ${thankYouHtml()}
   </div>`;
 }
@@ -3866,9 +3900,88 @@ function adminOrderCardHtml(o,interactive){
       <input id="otrack-${o.id}" placeholder="追跡番号（任意）" value="${esc(o.trackingNumber||'')}" style="flex:1;min-width:180px">
     </div>`:`<p class="mut">発送メモ：${esc(o.shipMemo||'―')}${trackingLineHtml(o)}</p>`}
     ${o.paid&&o.status!=='キャンセル'?`<div class="row" style="margin-top:6px"><button class="btn" onclick="printReceipt('${o.id}')">領収書を印刷（A4）</button>${cloudPrntEnabled('receipt')?`<button class="btn" onclick="queueOrderPrint('${o.id}','invoice')">領収書をプリンターへ送信</button>`:''}</div>`:''}
+    ${adminAdditionalChargesHtml(o)}
     ${(o.memberId||(o.customer&&o.customer.phone))&&!o.memberWithdrawn?`<div class="row" style="margin-top:6px"><button class="btn" onclick="toggleOrderMessageComposer('${o.id}')">この注文のお客様へメッセージ</button></div><div id="ordmsg-${o.id}-wrap" class="hidden">${adminMessageComposerHtml('ordmsg-'+o.id,o.id,o.memberId||'',null)}</div>`:''}
   </div>`;
 }
+/* ---- 管理：追加請求（作成・取消・入金確認） ---- */
+function adminAdditionalChargesHtml(o){
+  if(o.channel==='store')return '';
+  const charges=o.additionalCharges||[];
+  const paidTotal=Number(o.additionalChargesPaidTotal||0);
+  const unpaidTotal=Number(o.additionalChargesUnpaidTotal||0);
+  const rows=charges.map(c=>`<div style="border-top:1px solid #eee;padding:6px 0">
+    <b>追加請求 ${yen(c.amount)}</b>／${esc(c.reason||'追加分')}／${additionalChargeStatusLabel(c)}${c.number?`／${esc(c.number)}`:''}
+    ${c.status==='paid'?`（${fmtDate(c.paidAt)}・${c.payMethod==='stripe'?'Stripe決済':'入金確認（手動）'}${c.stripePaymentIntentId?`／決済ID：${esc(c.stripePaymentIntentId)}`:''}）`:''}
+    ${c.status==='unpaid'?`<div class="row" style="margin-top:6px">
+      <button type="button" class="btn" onclick="markAdditionalChargePaid('${escAttr(c.id)}')">入金確認（支払い済みにする）</button>
+      <button type="button" class="btn danger" onclick="cancelAdditionalCharge('${escAttr(c.id)}')">追加請求を取り消す</button>
+    </div>`:''}
+    ${c.status==='paid'?'<p class="mut" style="margin:4px 0 0">支払い済みの追加請求は取り消せません。返金が必要な場合はStripeダッシュボード等で対応してください。</p>':''}
+  </div>`).join('');
+  const canCreate=o.status!=='キャンセル'&&!o.memberWithdrawn&&(o.memberId||(o.customer&&o.customer.phone));
+  return `<div style="margin-top:8px">
+    ${charges.length?`<b>追加請求</b>${rows}<p style="text-align:right;margin:6px 0 0">注文合計：${yen(o.total)}${paidTotal>0?`<br>追加請求（支払い済み）：${yen(paidTotal)}<br><b>お支払い総額：${yen(Number(o.grandTotal!=null?o.grandTotal:Number(o.total||0)+paidTotal))}</b>`:''}${unpaidTotal>0?`<br>追加請求（未払い）：${yen(unpaidTotal)}`:''}</p>`:''}
+    ${canCreate?`<div class="row" style="margin-top:6px"><button type="button" class="btn" onclick="toggleAdditionalChargeForm('${o.id}')">追加請求を作成</button></div>
+    <div id="addcharge-${o.id}-wrap" class="hidden">
+      <p class="mut" style="margin:6px 0">金額は税込で入力してください（50円〜999,999円）。作成すると、お客様へ注文紐付けのメッセージが自動で送られます。お客様は注文詳細の「追加分を支払う」ボタンからカード決済できます（オンライン決済が無効な場合は店舗案内になります）。</p>
+      <label>金額（円・税込）</label><input id="addcharge-${o.id}-amount" type="number" min="50" max="999999" step="1" placeholder="例：720">
+      <label>理由</label><input id="addcharge-${o.id}-reason" maxlength="200" value="配送方法変更に伴う送料差額">
+      <div class="row" style="margin-top:6px">
+        <button type="button" class="btn" onclick="fillAdditionalChargeDiff('${o.id}')">送料差額を自動入力</button>
+        <button type="button" class="btn primary" onclick="createAdditionalCharge('${o.id}')">追加請求を作成してメッセージを送る</button>
+      </div>
+    </div>`:''}
+  </div>`;
+}
+window.toggleAdditionalChargeForm=orderId=>{
+  const el=document.getElementById('addcharge-'+orderId+'-wrap');
+  if(!el)return;
+  el.classList.toggle('hidden');
+  if(!el.classList.contains('hidden'))fillAdditionalChargeDiff(orderId,true);
+};
+/* 配送方法変更の定型文と同じ計算で、60サイズ料金との差額を金額欄へ入れる */
+window.fillAdditionalChargeDiff=(orderId,silent)=>{
+  const o=adminData?adminData.orders.find(x=>x.id===orderId):null;
+  const input=document.getElementById('addcharge-'+orderId+'-amount');
+  if(!o||!input)return;
+  const area=o.customer?AREA_OF_PREF[o.customer.prefecture]:'';
+  const suggested=messageTemplateSuggestedMethod(adminData?adminData.deliveryMethods:[]);
+  const fee60=messageTemplateMethodFee60(suggested,area);
+  if(fee60!=null&&o.shippingFee!=null){
+    const diff=fee60-Number(o.shippingFee||0);
+    if(diff>0){input.value=diff;if(!silent)msg('送料差額 '+diff.toLocaleString('ja-JP')+'円を入力しました',1);return;}
+  }
+  if(!silent)msg('差額を自動計算できませんでした。金額を手で入力してください');
+};
+window.createAdditionalCharge=async orderId=>{
+  const amount=Number(document.getElementById('addcharge-'+orderId+'-amount').value||0);
+  const reason=document.getElementById('addcharge-'+orderId+'-reason').value.trim();
+  if(!Number.isInteger(amount)||amount<50||amount>999999){msg('金額は50円〜999,999円の整数で入力してください');return;}
+  if(!reason){msg('理由を入力してください');return;}
+  if(!confirm('追加請求 '+amount.toLocaleString('ja-JP')+'円（'+reason+'）を作成し、お客様へメッセージを送りますか？'))return;
+  try{
+    await api('/api/admin/orders/'+orderId+'/additional-charges',{method:'POST',headers:aHead(),body:JSON.stringify({amount,reason})});
+    msg('追加請求を作成し、お客様へメッセージを送りました',1);
+    loadAdmin(currentAdminSec); loadAdminInquiries();
+  }catch(e){msg(e.message);}
+};
+window.cancelAdditionalCharge=async chargeId=>{
+  if(!confirm('この追加請求を取り消しますか？お客様へ取り消しのメッセージが送られます。'))return;
+  try{
+    await api('/api/admin/additional-charges/'+chargeId+'/cancel',{method:'POST',headers:aHead(),body:JSON.stringify({})});
+    msg('追加請求を取り消しました',1);
+    loadAdmin(currentAdminSec); loadAdminInquiries();
+  }catch(e){msg(e.message);}
+};
+window.markAdditionalChargePaid=async chargeId=>{
+  if(!confirm('入金を確認済みとして、この追加請求を支払い済みにしますか？'))return;
+  try{
+    await api('/api/admin/additional-charges/'+chargeId+'/mark-paid',{method:'POST',headers:aHead(),body:JSON.stringify({})});
+    msg('追加請求を支払い済みにしました',1);
+    loadAdmin(currentAdminSec); loadAdminInquiries();
+  }catch(e){msg(e.message);}
+};
 /* 領収書の印刷：支払い済み以降の注文だけが対象。印刷用エリアに領収書を組み立て、
    印刷CSS（@media print）で領収書だけが A4縦1枚に印刷される */
 window.printReceipt=id=>{
@@ -3883,7 +3996,10 @@ window.printReceipt=id=>{
   // 税別／混在の注文は、注文に記録された課税対象額（taxableBase）と税額を使う。
   // 旧注文（taxableBase なし・税別）は従来どおり商品小計＋送料（＋梱包料金）を課税対象額として導く
   const taxExclOrder=o.taxMode==='excl'||o.taxMode==='mixed';
-  const tax=taxExclOrder?Number(o.taxAmount||0):Math.floor(Number(o.total||0)*10/110);
+  const paidCharges=(o.additionalCharges||[]).filter(c=>c.status==='paid');
+  const paidChargeTotal=paidCharges.reduce((sum,c)=>sum+Number(c.amount||0),0);
+  const grandTotal=Number(o.total||0)+paidChargeTotal;
+  const tax=taxExclOrder?Number(o.taxAmount||0)+Math.floor(paidChargeTotal*10/110):Math.floor(grandTotal*10/110);
   const taxBase=(o.taxableBase!==undefined&&o.taxableBase!==null)?Number(o.taxableBase):Number(o.subtotal||0)+Number(o.shippingFee||0)+Number(o.packingFee||0);
   const payLabel=o.channel==='store'?(o.paymentMethod||'現金'):(o.payMethod==='stripe'?'クレジットカード払い':'銀行振込等');
   const itemRows=(o.items||[]).map(it=>`<tr><td>${esc(it.name)}${orderItemTaxExcl(o,it)?'（税別）':''}</td><td class="r-num">${it.qty}</td><td class="r-num">${yen(it.unitPrice)}</td><td class="r-num">${yen(it.unitPrice*it.qty)}</td></tr>`).join('');
@@ -3891,17 +4007,18 @@ window.printReceipt=id=>{
     <h1>領収書</h1>
     <div class="r-meta"><span>領収書番号：${esc(o.number)}</span><span>発行日：${esc(issueDate)}</span></div>
     <p class="r-name">${esc(o.customer.name)} 様</p>
-    <p class="r-amount">${yen(o.total)} <span class="r-taxin">（税込）</span></p>
+    <p class="r-amount">${yen(grandTotal)} <span class="r-taxin">（税込）</span></p>
     <p>但し、お品代として（注文番号：${esc(o.number)}）<br>上記正に領収いたしました。</p>
     <table>
       <tr><th>品目</th><th class="r-num">数量</th><th class="r-num">単価</th><th class="r-num">金額</th></tr>
       ${itemRows}
       ${o.channel==='store'?'':`<tr><td colspan="3">送料（${esc(o.deliveryMethodName||'配送')}）${orderShippingTaxSuffix(o)}</td><td class="r-num">${yen(o.shippingFee)}</td></tr>`}
       ${Number(o.packingFee||0)>0?`<tr><td colspan="3">梱包料金${orderPackingTaxSuffix(o)}</td><td class="r-num">${yen(o.packingFee)}</td></tr>`:''}
+      ${paidCharges.map(c=>`<tr><td colspan="3">追加請求（${esc(c.reason||'追加分')}）</td><td class="r-num">${yen(c.amount)}</td></tr>`).join('')}
       ${taxExclOrder?`<tr><td colspan="3">消費税（10%）</td><td class="r-num">${yen(tax)}</td></tr>`:''}
-      <tr class="r-total"><td colspan="3">合計（税込）</td><td class="r-num">${yen(o.total)}</td></tr>
+      <tr class="r-total"><td colspan="3">合計（税込）</td><td class="r-num">${yen(grandTotal)}</td></tr>
     </table>
-    <p class="r-note">内訳：10%対象 ${yen(taxExclOrder?taxBase:o.total)}（${taxExclOrder?'消費税':'内消費税'} ${yen(tax)}）<br>お支払い方法：${payLabel}</p>
+    <p class="r-note">内訳：10%対象 ${yen(taxExclOrder?taxBase+paidChargeTotal:grandTotal)}（${taxExclOrder?'消費税':'内消費税'} ${yen(tax)}）<br>お支払い方法：${payLabel}</p>
     <div class="r-issuer">
       <div class="r-shop">${esc(s.shopName||'カードショップ')}</div>
       ${s.address?`<div>${esc(s.address)}</div>`:''}
@@ -4987,7 +5104,18 @@ async function handleStripeReturn(){
   history.replaceState(null,'',location.pathname+location.hash);
   if(qs.get('paid')==='1'&&number){
     const sid=qs.get('session_id')||'';
+    const chargeId=qs.get('charge_id')||'';
     try{
+      if(chargeId){
+        const r=await api('/api/orders/additional-charges/verify',{method:'POST',body:JSON.stringify({number,chargeId,sessionId:sid})});
+        if(r.paid){
+          show('lookup');
+          $('#lkNumber').value=number;
+          $('#lkResult').innerHTML='<div class="ok">追加分のお支払いが完了しました。ありがとうございました。</div>'+orderHtml(r.order,true);
+          loadPublic();
+          return;
+        }
+      }else{
       const r=await api('/api/orders/verify-payment',{method:'POST',body:JSON.stringify({number,sessionId:sid})});
       if(r.paid){
         show('lookup');
@@ -4996,8 +5124,11 @@ async function handleStripeReturn(){
         loadPublic();
         return;
       }
+      }
     }catch(e){/* 検証に失敗した場合は通常表示へ */}
     msg('お支払い状況を確認できませんでした。「注文状況の確認」からご確認ください');
+  }else if(qs.get('charge_id')){
+    msg('追加請求の決済がキャンセルされました。追加請求は未払いのまま残っています。「注文状況の確認」の注文詳細からお支払いを再開できます');
   }else{
     msg('決済がキャンセルされました。注文は未払いのまま残っています。「注文状況の確認」からお支払いを再開できます');
   }
