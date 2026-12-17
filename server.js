@@ -588,11 +588,11 @@ function defaultDB() {
       },
       printJobSeq: 0, // 印刷ジョブの連番カウンタ
       link: { peerUrl: '', secret: '', inventoryEnabled: false, memberEnabled: false, markupPercent: 130, buybackPointsEnabled: false, buybackPointEarnAmount: 100, buybackPointEarnPoints: 1, lastSyncAt: null, lastError: '', peerName: '' }, // 買取サイト連携（初期値は無効・未設定）
-      label72295: { offsetX: 0, offsetY: 0, start: 1 }, inquirySeq: 0, // お問い合わせ受付番号（TO-000001…）の連番 // エーワン72295ラベル調整（ずらしmm・開始位置）
+      label72295: { offsetX: 0, offsetY: 0, start: 1 }, inquirySeq: 0, additionalChargeSeq: 0, // 追加請求番号（AC-000001…）の連番 // お問い合わせ受付番号（TO-000001…）の連番 // エーワン72295ラベル調整（ずらしmm・開始位置）
     },
     rankTiers: defaultRankTiers(), // 会員ランク設定（管理画面で変更可。譲渡用リセットで初期値に戻る）
     products: [], orders: [], members: [], sessions: [], auctions: [], notices: [], pointLedger: [], printJobs: [],
-    purchaseReceipts: [], inquiries: [], // お問い合わせ・店舗からのメッセージ（サイト内完結・メール送信なし。公開APIには出さない） // レシート保管（仕入／備品。店舗管理のみ。公開API・お客様画面には出さない）
+    purchaseReceipts: [], inquiries: [], additionalCharges: [], // 追加請求（注文への追加分請求。公開APIには出さない） // お問い合わせ・店舗からのメッセージ（サイト内完結・メール送信なし。公開APIには出さない） // レシート保管（仕入／備品。店舗管理のみ。公開API・お客様画面には出さない）
     labelHistory: [], // ラベル印刷記録の変更履歴（「一つ戻る」用・直近20件。店舗管理のみ）
     linkOutbox: [], linkInboxIds: [], linkSentIds: [], linkActivity: [], linkStockMirror: [],
   };
@@ -660,6 +660,33 @@ function loadDB() {
         withdrawn: t.withdrawn === true,
         createdAt,
         updatedAt: typeof t.updatedAt === 'string' ? t.updatedAt : createdAt,
+      };
+    });
+    // 追加請求は後から追加した項目。旧データは空で補完し、不正な記録は正規化する。
+    // 番号の連番は既存の最大値より小さくならないように合わせる
+    if (!Array.isArray(db.additionalCharges)) db.additionalCharges = [];
+    if (!Number.isInteger(db.settings.additionalChargeSeq) || db.settings.additionalChargeSeq < 0) db.settings.additionalChargeSeq = 0;
+    db.additionalCharges = db.additionalCharges.filter((c) => c && typeof c === 'object' && typeof c.id === 'string' && typeof c.orderId === 'string').map((c) => {
+      const number = (typeof c.number === 'string' && /^AC-\d{6,}$/.test(c.number)) ? c.number : '';
+      if (number) {
+        const seq = parseInt(number.slice(3), 10);
+        if (Number.isInteger(seq) && seq > db.settings.additionalChargeSeq) db.settings.additionalChargeSeq = seq;
+      }
+      const status = ['unpaid', 'paid', 'cancelled'].includes(c.status) ? c.status : 'unpaid';
+      return {
+        id: c.id, number, orderId: c.orderId,
+        orderNumber: typeof c.orderNumber === 'string' ? c.orderNumber : '',
+        memberId: typeof c.memberId === 'string' && c.memberId ? c.memberId : null,
+        amount: Number.isInteger(c.amount) && c.amount >= 0 ? c.amount : 0,
+        reason: typeof c.reason === 'string' ? c.reason : '',
+        status,
+        createdAt: typeof c.createdAt === 'string' ? c.createdAt : new Date(0).toISOString(),
+        paidAt: status === 'paid' && typeof c.paidAt === 'string' ? c.paidAt : null,
+        cancelledAt: status === 'cancelled' && typeof c.cancelledAt === 'string' ? c.cancelledAt : null,
+        payMethod: status === 'paid' && ['stripe', 'manual'].includes(c.payMethod) ? c.payMethod : null,
+        stripeSessionId: typeof c.stripeSessionId === 'string' && c.stripeSessionId ? c.stripeSessionId : null,
+        stripePaymentIntentId: typeof c.stripePaymentIntentId === 'string' && c.stripePaymentIntentId ? c.stripePaymentIntentId : null,
+        messageThreadId: typeof c.messageThreadId === 'string' && c.messageThreadId ? c.messageThreadId : null,
       };
     });
     if (!Array.isArray(db.pointLedger)) db.pointLedger = [];
@@ -1161,6 +1188,13 @@ function memberRankStats(memberId) {
   for (const o of db.orders) {
     if (o.memberId === memberId && o.paid && o.status !== 'キャンセル') { count++; amount += yen(o.total); }
   }
+  // 支払い済みの追加請求（送料差額等）も実際に支払った額として累計金額に含める（件数は数えない）
+  for (const c of ensureAdditionalCharges()) {
+    if (c.memberId === memberId && c.status === 'paid') {
+      const o = db.orders.find((x) => x.id === c.orderId);
+      if (o && o.status !== 'キャンセル') amount += yen(c.amount);
+    }
+  }
   // 連携時は買取サイトの実績（メール一致）も合算する
   const member = db.members.find((m) => m.id === memberId);
   if (member && linkSettings().memberEnabled) {
@@ -1453,19 +1487,92 @@ function parsePurchaseReceiptBody(b, base) {
   if (category === 'supplies') productIds = [];
   return { fields: { category, item, number, store, date, amount, memo, productIds } };
 }
+/* ---- 追加請求（注文への追加分請求。例：配送方法変更に伴う送料差額720円） ----
+   注文とは別レコード（db.additionalCharges）で持ち、注文の total 自体は変えない。
+   金額は税込として入力された額をそのまま請求する。支払いは Stripe Checkout
+   （既存の保存済みキー）か、店舗が入金確認して手動で支払い済みにする。
+   作成時に注文紐付けの店舗メッセージを自動送信し、お客様は注文詳細
+   （マイページ／注文番号＋電話番号）から支払える。公開APIには一切出さない */
+const ADDITIONAL_CHARGE_MIN = 50; // Stripeの最低決済額（円）に合わせる
+const ADDITIONAL_CHARGE_MAX = 999999;
+const ADDITIONAL_CHARGE_REASON_MAX = 200;
+function ensureAdditionalCharges() {
+  if (!Array.isArray(db.additionalCharges)) db.additionalCharges = [];
+  if (!Number.isInteger(db.settings.additionalChargeSeq) || db.settings.additionalChargeSeq < 0) db.settings.additionalChargeSeq = 0;
+  return db.additionalCharges;
+}
+const additionalChargesOfOrder = (orderId) =>
+  ensureAdditionalCharges().filter((c) => c.orderId === orderId)
+    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+const additionalChargePaidTotal = (orderId) =>
+  additionalChargesOfOrder(orderId).filter((c) => c.status === 'paid').reduce((sum, c) => sum + yen(c.amount), 0);
+const additionalChargeUnpaidTotal = (orderId) =>
+  additionalChargesOfOrder(orderId).filter((c) => c.status === 'unpaid').reduce((sum, c) => sum + yen(c.amount), 0);
+/* お客様向け表現：StripeセッションID等の内部情報は含めない */
+function additionalChargeCustomerView(c) {
+  return {
+    id: c.id, number: c.number || '', orderNumber: c.orderNumber || '',
+    amount: yen(c.amount), reason: c.reason || '', status: c.status,
+    createdAt: c.createdAt, paidAt: c.paidAt || null, cancelledAt: c.cancelledAt || null,
+    payMethod: c.payMethod || null,
+  };
+}
+/* 店舗管理向け表現：Stripeの決済IDを含む（管理APIでのみ使う） */
+function additionalChargeAdminView(c) {
+  return {
+    ...additionalChargeCustomerView(c),
+    memberId: c.memberId || null,
+    stripeSessionId: c.stripeSessionId || null,
+    stripePaymentIntentId: c.stripePaymentIntentId || null,
+    messageThreadId: c.messageThreadId || null,
+  };
+}
+/* 注文表現へ追加請求一覧と合計を付ける（注文合計＋追加請求を分けて表示できるように） */
+function attachAdditionalCharges(view, o, admin) {
+  const charges = additionalChargesOfOrder(o.id);
+  view.additionalCharges = charges.map((c) => (admin ? additionalChargeAdminView(c) : additionalChargeCustomerView(c)));
+  view.additionalChargesPaidTotal = additionalChargePaidTotal(o.id);
+  view.additionalChargesUnpaidTotal = additionalChargeUnpaidTotal(o.id);
+  view.grandTotal = yen(o.total) + view.additionalChargesPaidTotal; // 注文合計＋支払い済み追加請求
+  return view;
+}
+/* 注文紐付けの店舗メッセージを送る（追加請求の作成・取消・入金確認の案内用）。
+   送信できない注文（退会済み・電話番号なしのゲスト等）では null を返す */
+function sendOrderShopMessage(order, subject, body) {
+  const member = order.memberId ? db.members.find((x) => x.id === order.memberId) : null;
+  if (order.memberWithdrawn || (member && member.withdrawn)) return null;
+  const name = member ? member.name : String((order.customer && order.customer.name) || '');
+  const phone = member ? member.phone : String((order.customer && order.customer.phone) || '');
+  const email = member ? member.email : String((order.customer && order.customer.email) || '');
+  if (!member && !phone) return null;
+  const now = new Date().toISOString();
+  const t = {
+    id: uid(), number: null, kind: 'shop',
+    memberId: member ? member.id : null,
+    orderId: order.id, orderNumber: order.number,
+    name, email, phone,
+    subject: subject || `注文 ${order.number} について`,
+    status: '対応中',
+    messages: [{ from: 'admin', body, at: now }],
+    adminUnread: false, customerUnread: true, withdrawn: false,
+    createdAt: now, updatedAt: now,
+  };
+  ensureInquiries().push(t);
+  return t;
+}
 /* お客様向けの注文表現（StripeセッションIDなど内部情報は含めない） */
 function orderPublic(o) {
   const c = { ...o };
   delete c.stripeSessionId;
   delete c.stripePaymentIntentId;
   delete c.stripeRefundId;
-  return c;
+  return attachAdditionalCharges(c, o, false);
 }
 /* 店舗管理向けの注文表現（Stripeの決済ID・返金IDを含む。管理APIでのみ使う） */
 function orderAdminView(o) {
   const c = { ...o };
   delete c.stripeSessionId;
-  return c;
+  return attachAdditionalCharges(c, o, true);
 }
 /* 注文へのアクセス権チェック：会員本人（トークン）か、注文番号＋電話番号の一致で認める */
 function findCustomerOrder(req, number, phone) {
@@ -1966,13 +2073,16 @@ function buildOrderReceipt(order, opts) {
   b.amount('小計', starYen(o.subtotal));
   if (yen(o.shippingFee) > 0) b.amount('送料' + (o.deliveryMethodName ? '（' + o.deliveryMethodName + '）' : ''), starYen(o.shippingFee));
   if (yen(o.packingFee) > 0) b.amount('梱包料金', starYen(o.packingFee));
+  // 支払い済みの追加請求（送料差額等）も明細と合計に含める
+  const paidChargesR = additionalChargesOfOrder(o.id).filter((c) => c.status === 'paid');
+  for (const c of paidChargesR) b.amount('追加請求（' + (c.reason || '追加分') + '）', starYen(c.amount));
   if (o.taxMode === 'excl' || o.taxMode === 'mixed') {
     if (o.taxableBase !== undefined && o.taxableBase !== null) b.amount('税別対象', starYen(o.taxableBase));
     b.amount('消費税（10%）', starYen(o.taxAmount));
   } else {
-    b.amount('内消費税（10%）', starYen(Math.floor(yen(o.total) * 10 / 110)));
+    b.amount('内消費税（10%）', starYen(Math.floor((yen(o.total) + additionalChargePaidTotal(o.id)) * 10 / 110)));
   }
-  b.amount('合計', starYen(o.total), { bold: true });
+  b.amount('合計', starYen(yen(o.total) + additionalChargePaidTotal(o.id)), { bold: true });
   b.line('支払い方法：' + orderPaymentLabel(o));
   const granted = opts && opts.pointsGranted != null ? yen(opts.pointsGranted) : yen(o.pointsGranted);
   const balance = opts && opts.pointBalance != null ? opts.pointBalance
@@ -2003,7 +2113,7 @@ function buildOrderInvoice(order) {
   b.blank(1);
   b.line(((o.customer && o.customer.name) || '') + ' 様', { bold: true });
   b.blank(1);
-  b.amount('金額', starYen(o.total) + '（税込）', { bold: true });
+  b.amount('金額', starYen(yen(o.total) + additionalChargePaidTotal(o.id)) + '（税込）', { bold: true });
   b.line('但しお品代として（注文番号 ' + (o.number || '') + '）');
   b.line('上記正に領収いたしました。');
   b.blank(1);
@@ -2016,13 +2126,17 @@ function buildOrderInvoice(order) {
   }
   if (yen(o.shippingFee) > 0) b.amount('送料' + (o.deliveryMethodName ? '（' + o.deliveryMethodName + '）' : ''), starYen(o.shippingFee));
   if (yen(o.packingFee) > 0) b.amount('梱包料金', starYen(o.packingFee));
+  // 支払い済みの追加請求（送料差額等）も明細と合計に含める（金額は税込として扱う）
+  const paidChargesI = additionalChargesOfOrder(o.id).filter((c) => c.status === 'paid');
+  for (const c of paidChargesI) b.amount('追加請求（' + (c.reason || '追加分') + '）', starYen(c.amount));
   if (o.taxMode === 'excl' || o.taxMode === 'mixed') {
     if (o.taxableBase !== undefined && o.taxableBase !== null) b.amount('税別対象', starYen(o.taxableBase));
     b.amount('消費税（10%）', starYen(o.taxAmount));
+    if (paidChargesI.length) b.amount('追加請求分の内消費税（10%）', starYen(Math.floor(additionalChargePaidTotal(o.id) * 10 / 110)));
   } else {
-    b.amount('内消費税（10%）', starYen(Math.floor(yen(o.total) * 10 / 110)));
+    b.amount('内消費税（10%）', starYen(Math.floor((yen(o.total) + additionalChargePaidTotal(o.id)) * 10 / 110)));
   }
-  b.amount('合計（税込）', starYen(o.total), { bold: true });
+  b.amount('合計（税込）', starYen(yen(o.total) + additionalChargePaidTotal(o.id)), { bold: true });
   b.line('支払い方法：' + orderPaymentLabel(o));
   b.rule();
   b.line(s.shopName || 'カードショップ', { bold: true });
@@ -2618,6 +2732,10 @@ route('POST', '/api/member/withdraw', async (req, res) => {
   if (!verifyPassword(b.password || '', m.passHash)) return send(res, 401, { ok: false, error: 'パスワードが違います' });
   const inProgress = db.orders.some((o) => o.memberId === m.id && o.status !== '完了' && o.status !== 'キャンセル');
   if (inProgress) return send(res, 400, { ok: false, error: '進行中の注文があるため退会できません。注文が完了した後に再度お試しください' });
+  // 未払いの追加請求がある間も退会できない（請求先が分からなくなるため）
+  if (ensureAdditionalCharges().some((c) => c.memberId === m.id && c.status === 'unpaid')) {
+    return send(res, 400, { ok: false, error: '未払いの追加請求があるため退会できません。お支払い完了後に再度お試しください' });
+  }
   // 開催中オークションで最高額入札者になっている場合も退会できない（落札・入札履歴の整合を保つため）
   finalizeAuctions();
   const leadingLive = db.auctions.some((a) => !a.finalizedAt && auctionTopBid(a) && auctionTopBid(a).memberId === m.id);
@@ -3189,6 +3307,183 @@ route('POST', '/api/orders/verify-payment', async (req, res) => {
   }
 });
 
+/* ---- 追加請求（店舗管理：作成・取消・入金確認／お客様：Stripe決済） ---- */
+/* 開いたままのStripeセッションを失効させる（取消・手動入金確認後の二重支払い防止）。
+   失敗しても業務は止めない（ベストエフォート） */
+async function expireAdditionalChargeSession(charge) {
+  const stripe = stripeClient();
+  if (!stripe || !charge.stripeSessionId) return;
+  try { await stripe.checkout.sessions.expire(charge.stripeSessionId); } catch {}
+}
+/* 追加請求の作成（店舗管理のみ）。金額は税込・50〜999,999円、理由必須。
+   作成と同時に注文紐付けの店舗メッセージを自動送信する（sendMessage=false で止められる） */
+route('POST', '/api/admin/orders/:id/additional-charges', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const order = db.orders.find((o) => o.id === p.id);
+  if (!order) return send(res, 404, { ok: false, error: '注文が見つかりません' });
+  if (order.channel === 'store') return send(res, 400, { ok: false, error: '店頭販売の注文には追加請求を作成できません（店頭で直接お受け取りください）' });
+  if (order.status === 'キャンセル') return send(res, 400, { ok: false, error: 'キャンセルされた注文には追加請求を作成できません' });
+  const member = order.memberId ? db.members.find((x) => x.id === order.memberId) : null;
+  if (order.memberWithdrawn || (member && member.withdrawn)) {
+    return send(res, 400, { ok: false, error: '退会済みのお客様の注文のため、追加請求を作成できません' });
+  }
+  if (!member && !(order.customer && order.customer.phone)) {
+    return send(res, 400, { ok: false, error: 'この注文には電話番号が無いため、お客様が追加請求を確認できません' });
+  }
+  const b = await readBody(req);
+  const amount = Number(b.amount);
+  if (!Number.isInteger(amount) || amount < ADDITIONAL_CHARGE_MIN || amount > ADDITIONAL_CHARGE_MAX) {
+    return send(res, 400, { ok: false, error: `追加請求の金額は${ADDITIONAL_CHARGE_MIN}円〜${ADDITIONAL_CHARGE_MAX.toLocaleString('ja-JP')}円の整数で入力してください` });
+  }
+  const reason = String(b.reason || '').trim();
+  if (!reason) return send(res, 400, { ok: false, error: '追加請求の理由を入力してください（例：配送方法変更に伴う送料差額）' });
+  if (reason.length > ADDITIONAL_CHARGE_REASON_MAX) return send(res, 400, { ok: false, error: `理由は${ADDITIONAL_CHARGE_REASON_MAX}文字以内で入力してください` });
+  ensureAdditionalCharges();
+  db.settings.additionalChargeSeq += 1;
+  const charge = {
+    id: crypto.randomBytes(16).toString('hex'), // 推測できないIDにする
+    number: 'AC-' + String(db.settings.additionalChargeSeq).padStart(6, '0'),
+    orderId: order.id, orderNumber: order.number,
+    memberId: order.memberId || null,
+    amount, reason, status: 'unpaid',
+    createdAt: new Date().toISOString(), paidAt: null, cancelledAt: null,
+    payMethod: null, stripeSessionId: null, stripePaymentIntentId: null, messageThreadId: null,
+  };
+  db.additionalCharges.push(charge);
+  if (b.sendMessage !== false) {
+    const payNote = stripeEnabled()
+      ? 'お支払いは、注文詳細（マイページ、または注文状況の確認）の「追加分を支払う」ボタンからカード決済でお願いいたします。'
+      : 'お支払い方法は店舗からの案内に従ってください。';
+    const t = sendOrderShopMessage(order, `追加請求のお願い（注文番号 ${order.number}）`,
+      `ご注文ありがとうございます。注文番号 ${order.number} につきまして、${reason}として ${amount.toLocaleString('ja-JP')}円 の追加請求をお願いいたします。${payNote}ご不明な点がございましたら、このメッセージにご返信ください。`);
+    if (t) charge.messageThreadId = t.id;
+  }
+  saveDB();
+  send(res, 200, { ok: true, charge: additionalChargeAdminView(charge), order: orderAdminView(order) });
+});
+/* 追加請求の取消（店舗管理のみ・未払いのみ）。支払い済みは取消できず、
+   返金が必要な場合は Stripe ダッシュボード等で店舗が対応する */
+route('POST', '/api/admin/additional-charges/:id/cancel', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const charge = ensureAdditionalCharges().find((c) => c.id === p.id);
+  if (!charge) return send(res, 404, { ok: false, error: '追加請求が見つかりません' });
+  if (charge.status === 'paid') return send(res, 400, { ok: false, error: '支払い済みの追加請求は取り消せません。返金が必要な場合はStripeダッシュボード等でご対応ください' });
+  if (charge.status === 'cancelled') return send(res, 400, { ok: false, error: 'この追加請求は既に取り消されています' });
+  await expireAdditionalChargeSession(charge);
+  charge.status = 'cancelled';
+  charge.cancelledAt = new Date().toISOString();
+  const order = db.orders.find((o) => o.id === charge.orderId);
+  if (order) {
+    sendOrderShopMessage(order, `追加請求の取り消し（注文番号 ${order.number}）`,
+      `注文番号 ${order.number} の追加請求（${charge.reason}・${yen(charge.amount).toLocaleString('ja-JP')}円）は取り消しいたしました。お支払いの必要はございません。`);
+  }
+  saveDB();
+  send(res, 200, { ok: true, charge: additionalChargeAdminView(charge), order: order ? orderAdminView(order) : null });
+});
+/* 追加請求の入金確認（店舗管理のみ・未払いのみ）。銀行振込等で受け取った分を
+   手動で支払い済みにする。Stripe有効時でも使える */
+route('POST', '/api/admin/additional-charges/:id/mark-paid', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const charge = ensureAdditionalCharges().find((c) => c.id === p.id);
+  if (!charge) return send(res, 404, { ok: false, error: '追加請求が見つかりません' });
+  if (charge.status === 'paid') return send(res, 400, { ok: false, error: 'この追加請求は既に支払い済みです' });
+  if (charge.status === 'cancelled') return send(res, 400, { ok: false, error: '取り消された追加請求は支払い済みにできません' });
+  await expireAdditionalChargeSession(charge); // 決済リンクからの二重支払いを防ぐ
+  charge.status = 'paid';
+  charge.paidAt = new Date().toISOString();
+  charge.payMethod = 'manual';
+  const order = db.orders.find((o) => o.id === charge.orderId);
+  if (order) {
+    sendOrderShopMessage(order, `追加請求のお支払い確認（注文番号 ${order.number}）`,
+      `注文番号 ${order.number} の追加請求（${charge.reason}・${yen(charge.amount).toLocaleString('ja-JP')}円）のお支払いを確認いたしました。ありがとうございました。`);
+  }
+  saveDB();
+  send(res, 200, { ok: true, charge: additionalChargeAdminView(charge), order: order ? orderAdminView(order) : null });
+});
+/* 追加請求の Stripe Checkout 開始（お客様本人：会員ログイン、または注文番号＋電話番号）。
+   金額はサーバー側の請求レコードから取り、クライアント指定は受け付けない。
+   既に開いているセッションがあればそれを再利用し、二重の決済リンクを作らない */
+route('POST', '/api/orders/additional-charges/checkout', async (req, res) => {
+  const stripe = stripeClient();
+  if (!stripe) return send(res, 400, { ok: false, error: 'オンライン決済は現在利用できません。お支払い方法は店舗からの案内をお待ちください' });
+  const b = await readBody(req);
+  const order = findCustomerOrder(req, b.number, b.phone);
+  if (!order) return send(res, 404, { ok: false, error: '注文が見つかりません。注文番号と電話番号をご確認ください' });
+  const charge = ensureAdditionalCharges().find((c) => c.id === String(b.chargeId || '') && c.orderId === order.id);
+  if (!charge) return send(res, 404, { ok: false, error: '追加請求が見つかりません' });
+  if (charge.status === 'paid') return send(res, 400, { ok: false, error: 'この追加請求はお支払い済みです' });
+  if (charge.status === 'cancelled') return send(res, 400, { ok: false, error: 'この追加請求は取り消されています' });
+  if (order.status === 'キャンセル') return send(res, 400, { ok: false, error: 'キャンセルされた注文の追加請求はお支払いできません' });
+  try {
+    if (charge.stripeSessionId) {
+      const existing = await stripe.checkout.sessions.retrieve(charge.stripeSessionId);
+      if (existing && existing.status === 'open' && existing.url) {
+        return send(res, 200, { ok: true, url: existing.url });
+      }
+      if (existing && existing.payment_status === 'paid') {
+        // 既に支払われているのに未反映の場合は、ここで支払い済みに確定する（二重請求防止）
+        charge.status = 'paid';
+        charge.paidAt = charge.paidAt || new Date().toISOString();
+        charge.payMethod = 'stripe';
+        charge.stripePaymentIntentId = typeof existing.payment_intent === 'string' ? existing.payment_intent : charge.stripePaymentIntentId;
+        saveDB();
+        return send(res, 400, { ok: false, error: 'この追加請求はお支払い済みです' });
+      }
+    }
+    const origin = reqOrigin(req);
+    const session = await stripe.checkout.sessions.create({
+      mode: 'payment',
+      line_items: [{
+        price_data: { currency: 'jpy', product_data: { name: ('追加請求：' + charge.reason).slice(0, 120) }, unit_amount: yen(charge.amount) },
+        quantity: 1,
+      }],
+      customer_email: (order.customer && order.customer.email) || undefined,
+      success_url: origin + '/?paid=1&number=' + encodeURIComponent(order.number) + '&charge_id=' + encodeURIComponent(charge.id) + '&session_id={CHECKOUT_SESSION_ID}',
+      cancel_url: origin + '/?paid=0&number=' + encodeURIComponent(order.number) + '&charge_id=' + encodeURIComponent(charge.id),
+      metadata: { type: 'additionalCharge', chargeId: charge.id, orderId: order.id, orderNumber: order.number },
+    });
+    charge.stripeSessionId = session.id;
+    saveDB();
+    send(res, 200, { ok: true, url: session.url });
+  } catch (e) {
+    send(res, 502, { ok: false, error: '決済の開始に失敗しました：' + e.message });
+  }
+});
+/* 追加請求の支払い検証（Stripe成功URLからの戻り）。Webhookは使わず、
+   セッションを取得して支払い・金額・紐付けを確認してから支払い済みにする。
+   session_id 自体が推測困難なため、注文番号＋charge_id＋session_id の一致を本人の戻りとみなす。
+   既に支払い済みなら冪等に成功を返す（二重計上しない） */
+route('POST', '/api/orders/additional-charges/verify', async (req, res) => {
+  const stripe = stripeClient();
+  if (!stripe) return send(res, 400, { ok: false, error: 'オンライン決済は現在利用できません' });
+  const b = await readBody(req);
+  const order = db.orders.find((x) => x.number === String(b.number || '').trim());
+  const charge = order ? ensureAdditionalCharges().find((c) => c.id === String(b.chargeId || '') && c.orderId === order.id) : null;
+  if (!order || !charge || !b.sessionId || charge.stripeSessionId !== b.sessionId) {
+    return send(res, 404, { ok: false, error: '決済情報が見つかりません' });
+  }
+  if (charge.status === 'paid') {
+    return send(res, 200, { ok: true, paid: true, charge: additionalChargeCustomerView(charge), order: orderPublic(order) });
+  }
+  try {
+    const session = await stripe.checkout.sessions.retrieve(b.sessionId);
+    const metaOk = session.metadata && session.metadata.type === 'additionalCharge'
+      && session.metadata.chargeId === charge.id && session.metadata.orderId === order.id;
+    const amountOk = session.amount_total == null || Number(session.amount_total) === yen(charge.amount);
+    if (session.payment_status === 'paid' && metaOk && amountOk && charge.status === 'unpaid') {
+      charge.status = 'paid';
+      charge.paidAt = new Date().toISOString();
+      charge.payMethod = 'stripe';
+      charge.stripePaymentIntentId = typeof session.payment_intent === 'string' ? session.payment_intent : null;
+      saveDB();
+      return send(res, 200, { ok: true, paid: true, charge: additionalChargeCustomerView(charge), order: orderPublic(order) });
+    }
+    send(res, 200, { ok: true, paid: false, charge: additionalChargeCustomerView(charge), order: orderPublic(order) });
+  } catch (e) {
+    send(res, 502, { ok: false, error: '決済の確認に失敗しました：' + e.message });
+  }
+});
+
 /* ---- 店舗管理 API ---- */
 route('GET', '/api/admin/state', async (req, res) => {
   send(res, 200, { ok: true, passwordSet: !!db.settings.adminPassHash });
@@ -3258,6 +3553,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   if (wipe) {
     db.products = []; db.orders = []; db.members = []; db.pointLedger = []; db.linkActivity = []; db.linkStockMirror = [];
     db.inquiries = []; db.settings.inquirySeq = 0; // お問い合わせ・メッセージも全消去（データ保持モードでは店舗の記録として残る）
+    db.additionalCharges = []; db.settings.additionalChargeSeq = 0; // 追加請求も全消去（データ保持モードでは店舗の記録として残る）
     db.auctions = []; db.notices = [];
     db.settings.orderSeq = 0;
     db.settings.memberSeq = 0; // 会員を全消去したときだけ連番も初期化（データ保持時は番号・連番とも保持）
@@ -4947,6 +5243,7 @@ route('POST', '/api/admin/labels/undo', async (req, res) => {
    譲渡用リセットの扱いは元データに従う）。公開API・お客様画面には一切出さない。
    売上＝支払い済み（paid）かつキャンセル以外・取消／返金なしの注文＋店頭販売（POS）。
    金額は税込合計（o.total、送料・梱包料金・消費税込み）で、ランク実績と同じ数え方。
+   支払い済みの追加請求は支払い日のオンライン売上に含める（注文件数には数えず、KPIに内訳を出す）。
    日付は支払い日時（paidAt、無い旧注文は注文日時）を日本時間の日付で数える。
    商品別・カテゴリ別は明細金額（単価×数量）の合計で、送料・梱包料金・消費税の加算分は含まない。
    仕入・備品レシートは購入日（date）で集計し、購入日が無いものは全期間のときだけ含める。
@@ -5032,7 +5329,13 @@ function salesAnalytics(params, forceGranularity) {
   const dated = eligible
     .map((o) => ({ o, date: analyticsJstDate(o.paidAt || o.createdAt) }))
     .filter((x) => x.date);
-  const earliest = dated.length ? dated.map((x) => x.date).sort()[0] : null;
+  // 支払い済みの追加請求は支払い日の売上に含める（オンライン売上扱い。注文件数には数えない）
+  const paidCharges = ensureAdditionalCharges()
+    .filter((c) => c.status === 'paid')
+    .map((c) => ({ c, order: db.orders.find((o) => o.id === c.orderId), date: analyticsJstDate(c.paidAt || c.createdAt) }))
+    .filter((x) => x.date && x.order && x.order.status !== 'キャンセル' && !x.order.voidedAt && !x.order.stripeRefundId);
+  const allDates = [...dated.map((x) => x.date), ...paidCharges.map((x) => x.date)].sort();
+  const earliest = allDates.length ? allDates[0] : null;
   const range = analyticsPeriod(params, earliest);
   if (range.error) return range;
   if (forceGranularity) range.granularity = forceGranularity;
@@ -5072,6 +5375,21 @@ function salesAnalytics(params, forceGranularity) {
       productMap.set(name, pr);
     }
   }
+  const additionalChargesKpi = { count: 0, total: 0 };
+  for (const { c, date } of paidCharges) {
+    if (date < range.from || date > range.to) continue;
+    const amount = yen(c.amount);
+    additionalChargesKpi.count += 1;
+    additionalChargesKpi.total += amount;
+    kpi.total += amount;
+    kpi.onlineTotal += amount;
+    const bucket = byKey.get(analyticsBucketKey(range, date));
+    if (bucket) { bucket.total += amount; bucket.online += amount; }
+    const payLabel = c.payMethod === 'stripe' ? '追加請求（Stripe）' : '追加請求（店舗案内）';
+    const pay = paymentMap.get(payLabel) || { label: payLabel, total: 0, count: 0 };
+    pay.total += amount; pay.count += 1;
+    paymentMap.set(payLabel, pay);
+  }
   const receipts = { purchase: { count: 0, total: 0 }, supplies: { count: 0, total: 0 } };
   for (const r of ensurePurchaseReceipts()) {
     const date = analyticsValidDate(r.date) ? r.date : null;
@@ -5086,6 +5404,7 @@ function salesAnalytics(params, forceGranularity) {
     period: range.period, from: range.from, to: range.to, granularity: range.granularity,
     kpi: {
       ...kpi,
+      additionalCharges: additionalChargesKpi,
       average: kpi.count ? Math.round(kpi.total / kpi.count) : 0,
       receipts,
       diff: kpi.total - receipts.purchase.total - receipts.supplies.total,
