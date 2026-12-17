@@ -345,15 +345,32 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
 /* 会員証（マイページ）：白地のカードに店名・氏名・Code 128バーコード・会員番号。
    バーコードはスマホ画面から店頭リーダーで読めるよう横幅いっぱいに大きく出す */
 .memberCard{background:#fff;border:1px solid var(--line);border-radius:8px;padding:16px;margin:0 0 12px;text-align:center}
-.memberCardShop{display:flex;align-items:center;justify-content:center;gap:8px;font-size:17px;font-weight:800;color:var(--ink)}
+.memberCardShop{display:flex;align-items:center;justify-content:center;gap:8px;font-size:17px;font-weight:800;color:var(--mc-ink,var(--ink))}
 .memberCardShop img{width:36px;height:36px;border-radius:50%;object-fit:cover;border:1px solid var(--line);background:#fff}
-.memberCardLabel{font-size:12px;color:var(--mut);letter-spacing:.2em;margin-top:2px}
-.memberCardName{font-size:17px;font-weight:700;color:var(--ink);margin:10px 0 4px}
-.memberCardRank{display:inline-block;background:var(--acc-soft);color:var(--acc);border-radius:4px;padding:2px 10px;font-size:13px;font-weight:700;margin:0 0 6px}
-.memberCardBarcode{background:#fff;padding:8px 4px 2px}
+.memberCardLabel{font-size:12px;color:var(--mc-sub,var(--mut));letter-spacing:.2em;margin-top:2px}
+.memberCardName{font-size:17px;font-weight:700;color:var(--mc-ink,var(--ink));margin:10px 0 4px}
+.memberCardRank{display:inline-block;background:var(--mc-badge-bg,var(--acc-soft));color:var(--mc-badge-ink,var(--acc));border-radius:4px;padding:2px 10px;font-size:13px;font-weight:700;margin:0 0 6px}
+.memberCardBarcode{background:#fff;border-radius:6px;padding:10px 8px 4px;margin-top:6px}
 .memberCardBarcode svg{display:block;width:100%;max-width:440px;height:88px;margin:0 auto}
-.memberCardNumber{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:20px;font-weight:700;letter-spacing:.18em;color:var(--ink);font-variant-numeric:tabular-nums;margin-top:2px}
-.memberCardNote{font-size:12px;color:var(--mut);margin:6px 0 0}
+.memberCardNumber{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:20px;font-weight:700;letter-spacing:.18em;color:var(--mc-ink,var(--ink));font-variant-numeric:tabular-nums;margin-top:6px}
+.memberCardNote{font-size:12px;color:var(--mc-sub,var(--mut));margin:6px 0 0}
+/* ランク別会員証デザイン（常時有効・管理設定なし）：ランクの相対位置で柄が変わる。
+   バーコード自体は読み取りのため白地に黒のまま（クワイエットゾーン含む）で、
+   柄はカードの背景・枠・ランクバッジだけに付ける。文字色は柄ごとに固定し、
+   端末の表示モードによらずコントラストを保つ */
+.memberCard--rank0{--mc-ink:#111827;--mc-sub:#475569;--mc-badge-bg:#475569;--mc-badge-ink:#fff;background:linear-gradient(135deg,#e5e7eb,#cbd5e1);border-color:#94a3b8;box-shadow:0 2px 8px rgba(0,0,0,.15)}
+.memberCard--rank0 .memberCardBarcode{border:1px solid #d1d5db}
+.memberCard--rank1{--mc-ink:#4a2f14;--mc-sub:#7a5a33;--mc-badge-bg:rgba(176,116,52,.18);--mc-badge-ink:#6b4218;background:radial-gradient(circle at 8px 8px,rgba(176,116,52,.28) 3px,transparent 4px) 0 0/22px 22px,linear-gradient(135deg,#fff8ef,#f3e2c7);border-color:#d9b98a}
+.memberCard--rank2{--mc-ink:#fff;--mc-sub:rgba(255,255,255,.88);--mc-badge-bg:rgba(255,255,255,.22);--mc-badge-ink:#fff;background:repeating-linear-gradient(45deg,rgba(255,255,255,.10) 0 10px,transparent 10px 20px),linear-gradient(135deg,#8c5a2b,#c98a4b 45%,#7a4a21);border-color:#6e441e}
+.memberCard--rank3{--mc-ink:#3d362b;--mc-sub:#6b6152;--mc-badge-bg:rgba(255,255,255,.45);--mc-badge-ink:#4a4033;background:repeating-linear-gradient(90deg,rgba(255,255,255,.35) 0 2px,transparent 2px 6px),linear-gradient(135deg,#e6ded2,#b8ab96 50%,#d8cfc2);border-color:#a89a83}
+.memberCard--rank4{--mc-ink:#26313c;--mc-sub:#55636f;--mc-badge-bg:rgba(255,255,255,.55);--mc-badge-ink:#33424f;background:repeating-linear-gradient(45deg,rgba(255,255,255,.35) 0 10px,transparent 10px 20px),linear-gradient(135deg,#f4f6f8,#c9d1d9 45%,#eef2f5 70%,#aeb9c4);border-color:#9fb0bd}
+.memberCard--rank5{--mc-ink:#5a3d00;--mc-sub:#7a5c14;--mc-badge-bg:rgba(255,255,255,.5);--mc-badge-ink:#6b4a00;background:radial-gradient(circle at 10px 10px,rgba(255,255,255,.55) 2px,transparent 3px) 0 0/26px 26px,linear-gradient(135deg,#fff3c4,#f2c94c 50%,#ffe9a3);border-color:#d9ae3a}
+.memberCard--rank6{--mc-ink:#3a2700;--mc-sub:#5c430a;--mc-badge-bg:rgba(255,255,255,.45);--mc-badge-ink:#4a3200;background:repeating-linear-gradient(45deg,rgba(255,255,255,.16) 0 10px,transparent 10px 20px),linear-gradient(135deg,#b57f06,#d4a017 40%,#f6d365 62%,#c9930a);border-color:#9a6a00}
+.memberCard--rank7{--mc-ink:#fff;--mc-sub:rgba(255,255,255,.88);--mc-badge-bg:rgba(255,255,255,.22);--mc-badge-ink:#fff;background:linear-gradient(135deg,#1b2a6b,#6b1b8f 55%,#c8102e);border-color:#141f4d}
+.memberCard--rank8{--mc-ink:#fff;--mc-sub:rgba(220,240,255,.9);--mc-badge-bg:rgba(255,255,255,.22);--mc-badge-ink:#fff;background:radial-gradient(circle at 18% 22%,rgba(255,255,255,.95) 1.5px,transparent 2.5px),radial-gradient(circle at 78% 16%,rgba(255,255,255,.8) 1.5px,transparent 2.5px),radial-gradient(circle at 62% 72%,rgba(255,255,255,.85) 1.5px,transparent 2.5px),radial-gradient(circle at 30% 84%,rgba(255,255,255,.7) 1.5px,transparent 2.5px),linear-gradient(135deg,#0f2027,#2a2a72 55%,#4a1d6b);border-color:#0b1620}
+.memberCard--rank9{--mc-ink:#1d3557;--mc-sub:#47617f;--mc-badge-bg:rgba(255,255,255,.65);--mc-badge-ink:#1d4e79;background:radial-gradient(circle at 16% 20%,rgba(255,255,255,.95) 2px,transparent 3px),radial-gradient(circle at 82% 14%,rgba(255,255,255,.9) 2px,transparent 3px),radial-gradient(circle at 66% 78%,rgba(255,255,255,.9) 2px,transparent 3px),radial-gradient(circle at 28% 86%,rgba(255,255,255,.85) 2px,transparent 3px),linear-gradient(135deg,#d9f2ff,#f3e8ff 40%,#fff3cf 72%,#d9fbe8);border-color:#a8d8f0;box-shadow:inset 0 0 0 2px rgba(255,255,255,.7),0 2px 10px rgba(90,160,220,.25)}
+.rankDesignBadge{display:inline-block;border:1px solid rgba(0,0,0,.18);border-radius:4px;padding:1px 8px;font-weight:700;color:var(--mc-ink,var(--ink))}
+
 /* お客様一覧の会員番号検索で完全一致した行の強調 */
 tr.memberExact td{background:var(--acc-soft)}
 /* 店舗限定ポイント（マイページ残高・履歴／管理画面の会員詳細） */
@@ -1594,13 +1611,32 @@ function code128Svg(text){
   const total=x+quiet;
   return `<svg viewBox="0 0 ${total} 56" preserveAspectRatio="none" role="img" aria-label="会員番号 ${esc(text)} のバーコード"><rect x="0" y="0" width="${total}" height="56" fill="#fff"/>${rects}</svg>`;
 }
+/* RANK_CARD_DESIGN_START */
+/* ランク別会員証デザイン：ランクの相対位置（0=一番下 … count-1=一番上）を
+   10段階パレット（0シンプル／1淡ブロンズ／2ブロンズ／3銀ブロンズ／4シルバー／
+   5ゴールド／6濃ゴールド／7プラチナ濃グラデーション／8プリズム濃／9ダイヤモンド）
+   へ割り当てる。最下位は常にシンプル、最上位は常にダイヤモンド柄。
+   6段階（ノーマル〜ダイヤモンド）では 0,2,4,6,7,9 になる */
+const RANK_CARD_PALETTE_BY_COUNT={2:[0,9],3:[0,4,9],4:[0,2,6,9],5:[0,2,4,6,9],6:[0,2,4,6,7,9],7:[0,1,2,4,6,7,9],8:[0,1,2,3,4,6,7,9],9:[0,1,2,3,4,5,6,7,9],10:[0,1,2,3,4,5,6,7,8,9]};
+function rankCardPaletteIndex(level,count){
+  const n=Math.max(1,Math.min(10,parseInt(count,10)||1));
+  const i=Math.max(0,Math.min(n-1,parseInt(level,10)||0));
+  if(n===1)return 0;
+  return RANK_CARD_PALETTE_BY_COUNT[n][i];
+}
+function rankCardClass(level,count){return 'memberCard--rank'+rankCardPaletteIndex(level,count);}
+/* RANK_CARD_DESIGN_END */
+/* 会員の現在ランクの段階（level優先、無ければランク一覧での位置） */
+function memberRankLevel(member){const r=member&&member.rank;if(!r||!r.tier)return 0;if(Number.isInteger(r.level))return r.level;const i=rankCardTiers().findIndex(t=>t.id===r.tier.id);return i>=0?i:0;}
+/* ランク一覧：公開API優先、管理画面で未取得なら管理データ（overviewのrankTiers） */
+function rankCardTiers(){if(pub&&Array.isArray(pub.rankTiers)&&pub.rankTiers.length)return pub.rankTiers;if(typeof adminData!=='undefined'&&adminData&&Array.isArray(adminData.rankTiers)&&adminData.rankTiers.length)return adminData.rankTiers;return rankTiers();}
 /* 会員証カード（マイページ）：店名（＋店舗アイコン）・氏名・バーコード・会員番号。
    会員番号が無い旧データでは従来の氏名・メール表示にフォールバックする */
 function memberCardHtml(member){
   if(!member||!member.memberNumber)return `<div class="card">${esc(member?member.name:'')} 様（${esc(member?member.email:'')})</div>`;
   const shop=(typeof pub!=='undefined'&&pub&&pub.shop)?pub.shop:{};
   const icon=shop.icon?`<img src="${esc(shop.icon)}" alt="">`:'';
-  return `<div class="memberCard">
+  return `<div class="memberCard ${rankCardClass(memberRankLevel(member),rankCardTiers().length)}">
     <div class="memberCardShop">${icon}<span>${esc(shop.name||'')}</span></div>
     <div class="memberCardLabel">会員証</div>
     <div class="memberCardName">${esc(member.name)} 様</div>
@@ -4772,7 +4808,7 @@ function renderRegister(){
   const memberBox=$('#regMember'),linesBox=$('#regLines'),totalsBox=$('#regTotals');
   if(!memberBox||!linesBox||!totalsBox)return;
   memberBox.innerHTML=registerMember
-    ? `<div class="regMemberBox">会員：<b>${esc(registerMember.name)} 様</b>（${esc(registerMember.memberNumber)}）${registerMember.rank&&registerMember.rank.tier?'／ランク '+rankIconHtml(registerMember.rank.tier)+esc(rankDisplayName(registerMember.rank.tier)):''}／ポイント残高 ${Number(registerMember.pointBalance||0).toLocaleString('ja-JP')}ポイント <button type="button" class="btn" id="regMemberClear">紐付けを外す</button></div>`
+    ? `<div class="regMemberBox">会員：<b>${esc(registerMember.name)} 様</b>（${esc(registerMember.memberNumber)}）${registerMember.rank&&registerMember.rank.tier?'／ランク <span class="rankDesignBadge '+rankCardClass(memberRankLevel(registerMember),rankCardTiers().length)+'">'+rankIconHtml(registerMember.rank.tier)+esc(rankDisplayName(registerMember.rank.tier))+'</span>':''}／ポイント残高 ${Number(registerMember.pointBalance||0).toLocaleString('ja-JP')}ポイント <button type="button" class="btn" id="regMemberClear">紐付けを外す</button></div>`
     : '<p class="mut">会員証を読み取ると、会計時にポイントが付きます（任意）。</p>';
   const clearBtn=$('#regMemberClear');
   if(clearBtn)clearBtn.onclick=()=>{registerMember=null;renderRegister();focusRegisterInput();};
@@ -5348,7 +5384,7 @@ function renderAdminMemberDetail(r){
     <div>会員番号：<b>${esc(m.memberNumber||'―')}</b>／${esc(m.name)} 様${m.withdrawn?'（退会済み）':''}</div>
     <div class="mut">${esc(m.email)}${m.phone?`／${esc(m.phone)}`:''}／注文 ${m.orderCount}件／登録 ${fmtDate(m.createdAt)}</div>
     <div>${m.emailVerified?'<span class="badge">メール認証済み</span>'+(m.emailVerifiedAt?` <span class="mut">（${fmtDate(m.emailVerifiedAt)}）</span>`:''):'<span class="badge stop">メール未認証</span>'}</div>
-    ${m.rank&&m.rank.tier?`<div>ランク：${rankIconHtml(m.rank.tier)}<b>${esc(rankDisplayName(m.rank.tier))}</b>（購入実績 ${Number(m.rank.count||0)}回・累計 ${yen(m.rank.amount||0)}）</div>`:''}
+    ${m.rank&&m.rank.tier?`<div>ランク：<span class="rankDesignBadge ${rankCardClass(memberRankLevel(m),rankCardTiers().length)}">${rankIconHtml(m.rank.tier)}<b>${esc(rankDisplayName(m.rank.tier))}</b></span>（購入実績 ${Number(m.rank.count||0)}回・累計 ${yen(m.rank.amount||0)}）</div>`:''}
     <div class="pointBalance" style="margin-top:8px">${Number(r.balance||0).toLocaleString('ja-JP')} <small>ポイント</small></div>
     ${forms}
     <h4 style="margin:16px 0 4px">ポイント履歴</h4>
