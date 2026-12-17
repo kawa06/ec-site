@@ -808,7 +808,8 @@ tr.memberExact td{background:var(--acc-soft)}
           <p class="mut">店舗でのお買い物専用です。オンライン注文へのポイント付与・使用は行いません。設定の変更は今後の付与にだけ効き、過去の付与・残高は変わりません。有効期限はありません（退会時に失効します）。</p>
           <label>会員ランク設定</label>
           <div id="rankTierRows"></div>
-          <p class="mut">ランク名・条件・アイコンをランクごとに変更できます。アイコンは画像を選んで「アイコンを設定」を押すと正方形の切り取り調整が開き、マイページ・会員証・管理画面・ランク制限バッジのランク名の横に表示されます（未設定ならランク名のみ）。ランクは、支払い済み注文（店頭販売を含む。キャンセル・未払いは除く）の購入回数と累計金額（税込合計）の両方を満たした最高ランクになります。商品ごとに「ランク制限」を付けると、そのランク以上の会員だけが購入できます。初期ランクの条件は0回・0円に固定です。</p>
+          <div class="row" style="margin:0 0 8px"><button type="button" class="btn" id="rankTierAdd">ランクを追加</button></div>
+          <p class="mut">ランクは2〜10段階で、追加・削除できます（初期ランクは削除できず、条件は0回・0円に固定です）。商品のランク制限に使われているランクは削除できません。ランク名・条件・アイコンをランクごとに変更できます。アイコンは画像を選んで「アイコンを設定」を押すと正方形の切り取り調整が開き、マイページ・会員証・管理画面・ランク制限バッジのランク名の横に表示されます（未設定ならランク名のみ。追加したランクのアイコンは保存後に設定できます）。ランクは、支払い済み注文（店頭販売を含む。キャンセル・未払いは除く）の購入回数と累計金額（税込合計）の両方を満たした最高ランクになります。商品ごとに「ランク制限」を付けると、そのランク以上の会員だけが購入できます。</p>
           <button type="button" class="btn" id="rankTiersSave">ランク設定を保存</button>
           <label>所在地</label><input id="sAddress">
           <label>電話番号（任意・領収書に表示されます）</label><input id="sPhone">
@@ -981,23 +982,26 @@ const orderShippingTaxSuffix=o=>orderShippingTaxExcl(o)?'（税別）':'';
 /* PURCHASE_LIMIT_START */
 /* 会員ランク・個数制限・ランク制限（表示用。確定判定はサーバー側で行う）。
    ランク名・条件は公開APIの rankTiers、自分のランクは会員情報（myMember.rank）から取る */
-const DEFAULT_RANK_TIERS_CLIENT=[{id:'regular',name:'一般会員',minCount:0,minAmount:0,icon:''},{id:'bronze',name:'ブロンズ',minCount:3,minAmount:30000,icon:''},{id:'silver',name:'シルバー',minCount:10,minAmount:150000,icon:''},{id:'gold',name:'ゴールド',minCount:25,minAmount:500000,icon:''}];
+const DEFAULT_RANK_TIERS_CLIENT=[{id:'regular',name:'ノーマル',minCount:0,minAmount:0,icon:''},{id:'bronze',name:'ブロンズ',minCount:3,minAmount:30000,icon:''},{id:'silver',name:'シルバー',minCount:10,minAmount:150000,icon:''},{id:'gold',name:'ゴールド',minCount:25,minAmount:500000,icon:''},{id:'secret',name:'シークレット',minCount:50,minAmount:1000000,icon:''}];
 const rankTiers=()=>(pub&&Array.isArray(pub.rankTiers)&&pub.rankTiers.length)?pub.rankTiers:DEFAULT_RANK_TIERS_CLIENT;
 const rankTierById=id=>rankTiers().find(t=>t.id===id)||null;
-const rankDisplayName=tier=>!tier?'':(tier.id==='regular'?tier.name:tier.name+'会員');
+/* ランク表示名「◯◯会員」。名前が既に「会員」で終わる場合（既存の「一般会員」等）はそのまま */
+const rankDisplayName=tier=>!tier||!tier.name?'':(tier.name.endsWith('会員')?tier.name:tier.name+'会員');
 /* ランクアイコン画像（設定時のみ。未設定・不正値は空文字で従来表示） */
 const rankIconHtml=(tier,cls)=>{const u=tier&&typeof tier.icon==='string'&&tier.icon.startsWith('/uploads/')?tier.icon:'';return u?`<img class="rankIcon${cls?' '+cls:''}" src="${escAttr(u)}" alt="">`:'';};
 function minRankLevelClient(minRank){
   if(!minRank)return -1;
-  if(minRank==='member'||minRank==='regular')return 0;
+  if(minRank==='member')return 0;
   const i=rankTiers().findIndex(t=>t.id===minRank);
   return i>=0?i:-1;
 }
 function minRankLabel(p){
   if(!p||!p.minRank)return '';
-  if(p.minRank==='member'||p.minRank==='regular')return '会員限定';
-  const t=rankTierById(p.minRank);
-  return (t?t.name:p.minRank)+'会員以上限定';
+  if(p.minRank==='member')return '会員限定';
+  const tiers=rankTiers(), i=tiers.findIndex(t=>t.id===p.minRank);
+  if(i===0)return '会員限定';
+  const t=i>0?tiers[i]:null;
+  return (t?rankDisplayName(t):p.minRank+'会員')+'以上限定';
 }
 function limitBadgesHtml(p){
   if(!p)return '';
@@ -1016,7 +1020,7 @@ function purchaseBlockReason(p){
   if(lvl>=0){
     if(!myMember)return minRankLabel(p)+'（ログインが必要です）';
     const myLevel=myMember.rank?Number(myMember.rank.level||0):0;
-    if(myLevel<lvl)return minRankLabel(p)+'（現在のランク：'+(myMember.rank&&myMember.rank.tier?rankDisplayName(myMember.rank.tier):'一般会員')+'）';
+    if(myLevel<lvl)return minRankLabel(p)+'（現在のランク：'+(myMember.rank&&myMember.rank.tier?rankDisplayName(myMember.rank.tier):rankDisplayName(rankTiers()[0]))+'）';
   }
   if(Number(p.maxQtyPerMember||0)>0&&!myMember)return 'お一人様合計'+Number(p.maxQtyPerMember)+'点まで（ログインが必要です）';
   return '';
@@ -1034,11 +1038,11 @@ function productLimitNote(p){
 /* ランク制限セレクトの選択肢（ランク名は設定に追随する） */
 function renderMinRankOptions(){
   const opts=[['','制限なし'],['member','会員限定（ログイン必須）']]
-    .concat(rankTiers().filter(t=>t.id!=='regular').map(t=>[t.id,t.name+'会員以上限定']));
+    .concat(rankTiers().slice(1).map(t=>[t.id,rankDisplayName(t)+'以上限定']));
   for(const id of ['aMinRank','eMinRank']){
     const el=document.getElementById(id); if(!el)continue;
     const cur=el.value;
-    el.innerHTML=opts.map(o=>`<option value="${o[0]}">${esc(o[1])}</option>`).join('');
+    el.innerHTML=opts.map(o=>`<option value="${escAttr(o[0])}">${esc(o[1])}</option>`).join('');
     el.value=opts.some(o=>o[0]===cur)?cur:'';
   }
 }
@@ -2173,7 +2177,7 @@ window.editProduct=id=>{
   $('#eCondition').value=p.condition||''; $('#eDesc').value=p.description||'';
   $('#eTaxMode').value=(p.taxMode==='incl'||p.taxMode==='excl')?p.taxMode:''; updateProductTaxNotes();
   $('#eMaxQty').value=Number(p.maxQtyPerOrder||0); $('#eMaxQtyMember').value=Number(p.maxQtyPerMember||0);
-  renderMinRankOptions(); $('#eMinRank').value=p.minRank==='regular'?'member':(p.minRank||'');
+  renderMinRankOptions(); $('#eMinRank').value=(rankTiers()[0]&&p.minRank===rankTiers()[0].id)?'member':(p.minRank||'');
   $('#eNewBadge').checked=!!p.newBadge; $('#eNoSmall').checked=!!p.noSmallDelivery; $('#eSmallQtyTh').value=Number(p.smallDeliveryQtyThreshold||0);
   $('#eActive').value=p.active?'1':'0'; $('#eImageUrl').value='';
   $('#eBarcode').innerHTML=p.barcode?`${code128Svg(p.barcode)}<div class="productBarcode">${esc(p.barcode)}</div>`:'<span class="mut">未発行</span>';
@@ -2770,19 +2774,61 @@ function renderAdminSettings(){
   updateTaxNotes();
   renderDmList();
 }
-/* 会員ランク設定の編集行（名前・購入回数・累計金額）。保存は専用APIで行う */
+/* 会員ランク設定の編集行（名前・購入回数・累計金額・アイコン、追加・削除）。
+   ランクは2〜10段階。初期ランク（先頭）は削除できず条件0固定。
+   追加・削除・アイコン操作の前に未保存の編集を adminData へ取り込み、消えないようにする。
+   保存は専用APIで行う（商品のランク制限に使われているランクの削除はサーバーでも止める） */
+const RANK_TIER_MIN_CLIENT=2, RANK_TIER_MAX_CLIENT=10;
+function collectRankTierEdits(){
+  if(!adminData||!Array.isArray(adminData.rankTiers))return [];
+  adminData.rankTiers=adminData.rankTiers.map(t=>{
+    const n=$('#rtName-'+t.id),c=$('#rtCount-'+t.id),a=$('#rtAmount-'+t.id);
+    if(!n)return t;
+    return {...t,name:n.value,minCount:c?Number(c.value||0):t.minCount,minAmount:a?Number(a.value||0):t.minAmount};
+  });
+  return adminData.rankTiers;
+}
 function renderRankTierRows(){
   const box=$('#rankTierRows'); if(!box||!adminData)return;
   const tiers=adminData.rankTiers||rankTiers();
-  box.innerHTML=tiers.map((t,i)=>`<div class="card" style="margin-bottom:8px"><div class="row" style="align-items:center"><span style="min-width:84px">${i===0?'初期ランク':'ランク'+(i+1)}</span><input id="rtName-${t.id}" value="${escAttr(t.name)}" style="flex:1;margin:0" aria-label="ランク名"><label style="margin:0">購入</label><input id="rtCount-${t.id}" type="number" min="0" step="1" value="${Number(t.minCount||0)}" style="width:80px;margin:0" ${i===0?'disabled':''}><span>回以上・累計</span><input id="rtAmount-${t.id}" type="number" min="0" step="1" value="${Number(t.minAmount||0)}" style="width:120px;margin:0" ${i===0?'disabled':''}><span>円以上</span></div><div class="row" style="align-items:center;margin-top:6px"><span>${t.icon?`<img class="rankIconPreview" src="${escAttr(t.icon)}" alt="">`:'<span class="mut">アイコン未設定</span>'}</span><input id="rtIconFile-${t.id}" type="file" accept="image/jpeg,image/png" style="flex:1;margin:0" aria-label="ランクアイコン画像"><button type="button" class="btn" onclick="setRankIcon('${t.id}')">アイコンを設定（切り取り）</button>${t.icon?`<button type="button" class="btn" onclick="delRankIcon('${t.id}')">アイコンを削除</button>`:''}</div></div>`).join('');
+  box.innerHTML=tiers.map((t,i)=>`<div class="card" style="margin-bottom:8px"><div class="row" style="align-items:center"><span style="min-width:84px">${i===0?'初期ランク':'ランク'+(i+1)}</span><input id="rtName-${t.id}" value="${escAttr(t.name)}" style="flex:1;margin:0" aria-label="ランク名"><label style="margin:0">購入</label><input id="rtCount-${t.id}" type="number" min="0" step="1" value="${Number(t.minCount||0)}" style="width:80px;margin:0" ${i===0?'disabled':''}><span>回以上・累計</span><input id="rtAmount-${t.id}" type="number" min="0" step="1" value="${Number(t.minAmount||0)}" style="width:120px;margin:0" ${i===0?'disabled':''}><span>円以上</span>${i>0?`<button type="button" class="btn" onclick="delRankTier('${t.id}')" ${tiers.length<=RANK_TIER_MIN_CLIENT?'disabled title="ランクは最低2段階必要です"':''}>このランクを削除</button>`:''}</div><div class="row" style="align-items:center;margin-top:6px">${t.isNew?'<span class="mut">追加したランクです。「ランク設定を保存」の後にアイコンを設定できます。</span>':`<span>${t.icon?`<img class="rankIconPreview" src="${escAttr(t.icon)}" alt="">`:'<span class="mut">アイコン未設定</span>'}</span><input id="rtIconFile-${t.id}" type="file" accept="image/jpeg,image/png" style="flex:1;margin:0" aria-label="ランクアイコン画像"><button type="button" class="btn" onclick="setRankIcon('${t.id}')">アイコンを設定（切り取り）</button>${t.icon?`<button type="button" class="btn" onclick="delRankIcon('${t.id}')">アイコンを削除</button>`:''}`}</div></div>`).join('');
+  const addBtn=$('#rankTierAdd');
+  if(addBtn){addBtn.disabled=tiers.length>=RANK_TIER_MAX_CLIENT;addBtn.title=addBtn.disabled?'ランクは最大10段階までです':'';}
 }
+$('#rankTierAdd').onclick=()=>{
+  if(!adminData||!Array.isArray(adminData.rankTiers))return;
+  const tiers=collectRankTierEdits();
+  if(tiers.length>=RANK_TIER_MAX_CLIENT){msg('ランクは最大10段階までです');return;}
+  const top=tiers[tiers.length-1]||{minCount:0,minAmount:0};
+  let id='';
+  do{id='tier-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);}while(tiers.some(t=>t.id===id));
+  tiers.push({id,name:'新しいランク',
+    minCount:Math.min(100000,Math.max(Number(top.minCount||0)*2,Number(top.minCount||0)+1)),
+    minAmount:Math.min(100000000,Math.max(Number(top.minAmount||0)*2,Number(top.minAmount||0)+10000)),
+    icon:'',isNew:true});
+  renderRankTierRows();
+  msg('ランクを追加しました。名前と条件を直して「ランク設定を保存」を押してください',1);
+};
+window.delRankTier=id=>{
+  if(!adminData||!Array.isArray(adminData.rankTiers))return;
+  const tiers=collectRankTierEdits();
+  const i=tiers.findIndex(t=>t.id===id);
+  if(i<=0)return;
+  if(tiers.length<=RANK_TIER_MIN_CLIENT){msg('ランクは最低2段階必要です');return;}
+  const used=(adminData.products||[]).filter(p=>p.minRank===id).length;
+  if(used>0){msg('「'+tiers[i].name+'」ランクは'+used+'件の商品のランク制限に使われているため削除できません。先にその商品のランク制限を変更してください');return;}
+  if(!confirm('「'+tiers[i].name+'」ランクを削除しますか？\n「ランク設定を保存」を押すと確定します。'))return;
+  tiers.splice(i,1);
+  renderRankTierRows();
+  msg('ランクを削除しました。「ランク設定を保存」を押すと確定します',1);
+};
 $('#rankTiersSave').onclick=async()=>{
   if(!adminData||!adminData.rankTiers)return;
-  const tiers=adminData.rankTiers.map(t=>({
+  const tiers=collectRankTierEdits().map(t=>({
     id:t.id,
-    name:$('#rtName-'+t.id).value.trim(),
-    minCount:Number($('#rtCount-'+t.id).value||0),
-    minAmount:Number($('#rtAmount-'+t.id).value||0),
+    name:String(t.name||'').trim(),
+    minCount:Number(t.minCount||0),
+    minAmount:Number(t.minAmount||0),
   }));
   try{
     await api('/api/admin/rank-tiers',{method:'PUT',headers:aHead(),body:JSON.stringify({tiers})});
@@ -2790,19 +2836,19 @@ $('#rankTiersSave').onclick=async()=>{
   }catch(e){msg(e.message);}
 };
 /* ランクアイコンの設定・削除（店舗アイコンと同じ正方形切り取り256×256）。
-   名前・条件の未保存編集を消さないよう、アイコン操作後は管理画面全体を再読み込みせず
-   プレビューだけ差し替える（loadPublic でバッジ等へは即反映） */
-function refreshRankTierRowsPreservingEdits(){
-  const keep={};
-  if(adminData&&adminData.rankTiers)for(const t of adminData.rankTiers){
-    const n=$('#rtName-'+t.id),c=$('#rtCount-'+t.id),a=$('#rtAmount-'+t.id);
-    if(n)keep[t.id]={name:n.value,count:c?c.value:'',amount:a?a.value:''};
-  }
+   名前・条件の未保存編集や追加した未保存ランクを消さないよう、アイコン操作後は
+   管理画面全体を再読み込みせず、サーバーのアイコン状態と未保存編集を合わせて再描画する
+   （loadPublic でバッジ等へは即反映） */
+function refreshRankTierRowsPreservingEdits(localTiers,serverTiers){
+  const local=Array.isArray(localTiers)?localTiers:[];
+  /* ローカルで削除済み（未保存）のランクはサーバー応答で復活させない */
+  const merged=(serverTiers||[]).filter(t=>!local.length||local.some(x=>x.id===t.id)).map(t=>{
+    const l=local.find(x=>x.id===t.id);
+    return l?{...t,name:l.name,minCount:l.minCount,minAmount:l.minAmount}:t;
+  });
+  for(const l of local)if(l.isNew&&!merged.some(t=>t.id===l.id))merged.push(l);
+  if(adminData)adminData.rankTiers=merged;
   renderRankTierRows();
-  for(const id of Object.keys(keep)){
-    const n=$('#rtName-'+id),c=$('#rtCount-'+id),a=$('#rtAmount-'+id);
-    if(n)n.value=keep[id].name; if(c)c.value=keep[id].count; if(a)a.value=keep[id].amount;
-  }
 }
 async function setRankIcon(id){
   const inp=$('#rtIconFile-'+id); const f=inp&&inp.files[0];
@@ -2811,18 +2857,18 @@ async function setRankIcon(id){
     hintCrop:'画像をドラッグして位置を調整し、スライダーで拡大・縮小できます。枠（正方形）がランク名の横のアイコン表示範囲です。',
     hintFit:'写真全体を枠（正方形）に収めて表示します。余白の色を選べます。'});
   if(!data){msg('アイコンの設定をキャンセルしました');return;}
+  const local=collectRankTierEdits().map(t=>({...t}));
   try{
     const r=await api('/api/admin/rank-tiers/'+encodeURIComponent(id)+'/icon',{method:'POST',headers:aHead(),body:JSON.stringify({data})});
-    if(adminData&&r.rankTiers)adminData.rankTiers=r.rankTiers;
-    msg('ランクアイコンを設定しました',1); refreshRankTierRowsPreservingEdits(); loadPublic();
+    msg('ランクアイコンを設定しました',1); refreshRankTierRowsPreservingEdits(local,r.rankTiers); loadPublic();
   }catch(e){msg(e.message);}
 }
 async function delRankIcon(id){
   if(!confirm('このランクのアイコンを削除しますか？\nランク名のみの表示に戻ります。'))return;
+  const local=collectRankTierEdits().map(t=>({...t}));
   try{
     const r=await api('/api/admin/rank-tiers/'+encodeURIComponent(id)+'/icon',{method:'DELETE',headers:aHead()});
-    if(adminData&&r.rankTiers)adminData.rankTiers=r.rankTiers;
-    msg('ランクアイコンを削除しました',1); refreshRankTierRowsPreservingEdits(); loadPublic();
+    msg('ランクアイコンを削除しました',1); refreshRankTierRowsPreservingEdits(local,r.rankTiers); loadPublic();
   }catch(e){msg(e.message);}
 }
 /* 価格入力欄の税表示メモ：入力ミスを防ぐ。オークションは全体設定、商品は商品ごとの消費税選択
