@@ -521,6 +521,7 @@ tr.memberExact td{background:var(--acc-soft)}
       <label>配送方法 *</label>
       <div id="zMethodArea"></div>
       <label>備考</label><textarea id="zNote" rows="2"></textarea>
+      <div id="prizePointsArea"></div>
       <div id="prizeSummary"></div>
       <p class="mut" id="prizePayNote"></p>
       <div class="packingNoteSlot"></div>
@@ -546,6 +547,7 @@ tr.memberExact td{background:var(--acc-soft)}
         <label>配送方法 *</label>
         <div id="cMethodArea"></div>
         <label>備考</label><textarea id="cNote" rows="2"></textarea>
+        <div id="pointsArea"></div>
         <div id="orderSummary"></div>
         <p class="mut" id="payNote"></p>
         <div class="packingNoteSlot"></div>
@@ -605,6 +607,19 @@ tr.memberExact td{background:var(--acc-soft)}
       <label>パスワード（4文字以上）</label><input id="rPass" type="password">
       <label><input type="checkbox" id="rAgree" style="width:auto"> <a href="#" onclick="show('terms');return false;">利用規約</a>と<a href="#" onclick="show('privacy');return false;">プライバシーポリシー</a>を確認し、同意します（必須）</label>
       <button class="btn primary" id="regBtn">登録する</button>
+      <p class="mut hidden" id="regVerifyNote">登録時に、入力したメールアドレスへ6桁の認証コードを送ります。コードを入力すると登録が完了します。</p>
+      <div id="regVerifyBox" class="hidden" style="margin-top:12px;border-top:1px solid #eee;padding-top:12px">
+        <h3 style="margin:0 0 6px">メール認証コードの入力</h3>
+        <p class="mut" id="regVerifyText">認証コードをメールで送りました。</p>
+        <label>認証コード（6桁）</label>
+        <input id="regVerifyCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="例：123456">
+        <button class="btn primary" id="regVerifyBtn">コードを確認して登録を完了する</button>
+        <div class="row" style="margin-top:8px">
+          <button class="btn" id="regVerifyResend">コードを再送する</button>
+          <button class="btn" id="regVerifyBack">入力に戻る</button>
+        </div>
+        <p class="mut">メールが届かない場合は、迷惑メールフォルダもご確認ください。コードの有効期限は10分です。</p>
+      </div>
     </div>
     <h2>ログイン</h2>
     <div class="card">
@@ -967,7 +982,7 @@ tr.memberExact td{background:var(--acc-soft)}
       </div>
       <div id="aSecAnalytics">
         <h3>売上集計</h3>
-        <p class="mut">売上は「支払い済みで、キャンセル・取消・返金されていない注文＋店頭販売」の税込合計（送料・梱包料金・消費税込み）に、支払い済みの追加請求（支払い日のオンライン売上。注文件数には数えません）を加えたものです。支払い日時（無い旧注文は注文日時）を日本時間の日付で集計します。商品別・カテゴリ別は明細金額（単価×数量）の合計で、送料・梱包料金・消費税の加算分は含みません。仕入・備品・送料はレシート保管の購入日で集計します（購入日が無いレシートは全期間のときだけ含みます）。純売上は総売上からStripe手数料・返金・紛争を引いたもので、Stripeの実額を取得して計算します（取得できない場合は手数料率による概算と表示します。現金等の店頭売上には手数料を引きません）。差引（純売上−仕入−備品−送料レシート）は在庫の増減や未払い分を考えない大まかな目安です。送料レシートは発送時に払った運賃の実費で、お客様から受け取った送料とは別に引いています。</p>
+        <p class="mut">売上は「支払い済みで、キャンセル・取消・返金されていない注文＋店頭販売」の税込合計（送料・梱包料金・消費税込み。オンライン注文のポイント利用分は差し引かれた実際に受け取る額）に、支払い済みの追加請求（支払い日のオンライン売上。注文件数には数えません）を加えたものです。支払い日時（無い旧注文は注文日時）を日本時間の日付で集計します。商品別・カテゴリ別は明細金額（単価×数量）の合計で、送料・梱包料金・消費税の加算分は含みません。仕入・備品・送料はレシート保管の購入日で集計します（購入日が無いレシートは全期間のときだけ含みます）。純売上は総売上からStripe手数料・返金・紛争を引いたもので、Stripeの実額を取得して計算します（取得できない場合は手数料率による概算と表示します。現金等の店頭売上には手数料を引きません）。差引（純売上−仕入−備品−送料レシート）は在庫の増減や未払い分を考えない大まかな目安です。送料レシートは発送時に払った運賃の実費で、お客様から受け取った送料とは別に引いています。</p>
         <div class="analyticsPeriod" id="salesPeriodChips"></div>
         <div class="row hidden" id="salesCustomRow" style="align-items:center">
           <label style="margin:0">開始日<input id="salesFrom" type="date" style="width:auto;margin:0 4px"></label>
@@ -1080,10 +1095,13 @@ tr.memberExact td{background:var(--acc-soft)}
           <p class="mut">JPEG/PNG。画像を選んで「アイコンを設定」を押すと、正方形の切り取り調整が開きます。</p>
           <label>価格表示（消費税）</label><select id="sTaxMode"><option value="incl">消費税込み（デフォルト）</option><option value="excl">消費税別（注文時に消費税10%を加算）</option></select>
           <p class="mut">全体設定です。商品ごとに「消費税：税込み／税別」を選んだ商品は、そちらが優先されます（未選択の商品はこの全体設定に従います）。税別の商品は登録価格が税抜として扱われ、お客様画面に「税別」と表示されます。注文時は、税別商品の合計と、全体設定が税別の場合の送料・梱包料金を合わせた課税対象額に、消費税10%（切り捨て）が1回だけ加わります。過去の注文は変わりません。</p>
-          <label>店舗限定ポイント</label>
+          <label>ポイント（店頭・オンライン共通）</label>
           <label style="font-weight:400"><input type="checkbox" id="sPointsEnabled" style="width:auto"> ポイントを有効にする（店頭で会員証バーコードを読み取って付与・使用）</label>
-          <div class="row" style="align-items:center"><span>購入金額</span><input id="sPointEarnAmount" type="number" min="1" step="1" style="width:110px;margin:0"><span>円ごとに</span><input id="sPointEarnPoints" type="number" min="1" step="1" style="width:90px;margin:0"><span>ポイント付与（端数切り捨て）</span></div>
-          <p class="mut">店舗でのお買い物専用です。オンライン注文へのポイント付与・使用は行いません。設定の変更は今後の付与にだけ効き、過去の付与・残高は変わりません。有効期限はありません（退会時に失効します）。</p>
+          <div class="row" style="align-items:center"><span>対象額</span><input id="sPointEarnAmount" type="number" min="1" step="1" style="width:110px;margin:0"><span>円ごとに</span><input id="sPointEarnPoints" type="number" min="1" step="1" style="width:90px;margin:0"><span>ポイント付与（端数切り捨て・店頭／オンライン共通レート）</span></div>
+          <label style="font-weight:400"><input type="checkbox" id="sOnlinePointsEarn" style="width:auto"> オンライン注文でポイント付与（初期値は有効。会員の注文のみ、支払い確定時に付与）</label>
+          <label style="font-weight:400"><input type="checkbox" id="sOnlinePointsRedeem" style="width:auto"> オンライン注文でポイント利用（初期値は有効。1ポイント=1円）</label>
+          <div class="row" style="align-items:center"><span>最低利用</span><input id="sPointRedeemMin" type="number" min="1" step="1" style="width:110px;margin:0"><span>ポイントから／上限は商品小計の</span><input id="sPointRedeemMaxPercent" type="number" min="1" max="100" step="1" style="width:80px;margin:0"><span>%まで（初期値：最低1ポイント・上限100%）</span></div>
+          <p class="mut">オンライン注文の付与対象は、ポイント利用後の商品代金（税込換算）です。送料・梱包料金は付与対象にも利用対象にも含みません。利用分は注文確定時に差し引かれ、キャンセル・強制キャンセルで返還されます。支払い済み注文をキャンセルすると付与分は取り消されます（残高がマイナスになる場合も履歴に残ります）。追加請求も支払い確定時に請求額を対象に付与します。設定の変更は今後の注文にだけ効き、過去の付与・残高は変わりません。有効期限はありません（退会時に失効します）。</p>
           <label>会員ランク設定</label>
           <div id="rankTierRows"></div>
           <div class="row" style="margin:0 0 8px"><button type="button" class="btn" id="rankTierAdd">ランクを追加</button></div>
@@ -1173,6 +1191,8 @@ tr.memberExact td{background:var(--acc-soft)}
 <p class="mut"><b>お客様へ送るには、Resendで送信元ドメインの認証（DNS設定）が必要です。</b>認証前のテスト用アドレス（onboarding@resend.dev）は、Resendアカウント本人のメールアドレス宛てにしか届きません。送信元アドレスには、認証済みドメインのアドレス（例：info@あなたのドメイン）を入力してください。</p>
 <p id="emailStatus" class="mut">読み込み中…</p>
 <label><input type="checkbox" id="emailEnabled" style="width:auto"> メール通知を有効にする</label>
+<label><input type="checkbox" id="emailRegisterVerify" style="width:auto"> 会員登録時のメール認証（登録時に認証コードをメールで送る）</label>
+<p class="mut" id="emailRegisterVerifyNote">メール送信が未設定・無効の間は、認証なしで登録できます（登録が止まらないための自動切り替え）。</p>
 <label>Resend APIキー（re_…）</label>
 <input id="emailApiKey" type="password" placeholder="変更する場合のみ入力" autocomplete="off">
 <p class="mut">キーはサーバー側にのみ保存され、画面には再表示されません（設定済みかどうかと末尾4文字だけが分かります）。譲渡用リセットで消去されます。</p>
@@ -1523,7 +1543,7 @@ function msg(t,ok){
   $('#msg').innerHTML=`<div class="${ok?'ok':'err'}">${t}</div>`;
   window.scrollTo(0,0);
 }
-async function api(path,opts={}){const r=await fetch(path,{headers:{'Content-Type':'application/json',...(opts.headers||{})},...opts});const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(j.error||('HTTP '+r.status));e.status=r.status;throw e;}return j;}
+async function api(path,opts={}){const r=await fetch(path,{headers:{'Content-Type':'application/json',...(opts.headers||{})},...opts});const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(j.error||('HTTP '+r.status));e.status=r.status;Object.assign(e,j);throw e;}return j;}
 const mHead=()=>({Authorization:'Bearer '+memberToken});
 const aHead=()=>({Authorization:'Bearer '+adminToken});
 function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
@@ -1672,7 +1692,7 @@ function registerReceiptHtml(order,shop,points,copyLabel){
   </div>`;
 }
 /* REGISTER_RECEIPT_END */
-/* 店舗限定ポイントの表示（マイページ／管理画面共通）。オンライン注文は対象外 */
+/* ポイントの表示（マイページ／管理画面共通）。店頭・オンライン注文どちらでも貯まる */
 const pointTypeLabel=t=>({grant:'付与',use:'使用',adjust:'調整',void:'失効'}[t]||t);
 function pointHistoryHtml(history){
   if(!history||!history.length)return '<p class="mut">ポイント履歴はまだありません。</p>';
@@ -1697,9 +1717,9 @@ function myPointsHtml(points){
   const st=points.settings||{enabled:true,earnAmount:100,earnPoints:1};
   const history=points.history||[];
   if(!st.enabled&&!points.balance&&!history.length)return '';
-  return `<div class="pointCard"><h3 style="margin-top:0">店舗ポイント</h3>
+  return `<div class="pointCard"><h3 style="margin-top:0">ポイント</h3>
     <div class="pointBalance">${Number(points.balance||0).toLocaleString('ja-JP')} <small>ポイント</small></div>
-    <p class="mut">${st.enabled?`店頭でのお買い物 ${Number(st.earnAmount).toLocaleString('ja-JP')}円ごとに ${Number(st.earnPoints).toLocaleString('ja-JP')}ポイント付与されます（会員証バーコードをご提示ください）。`:'ポイントの付与・使用は現在休止中です。'}オンライン注文はポイント対象外です。</p>
+    <p class="mut">${st.enabled?`お買い物 ${Number(st.earnAmount).toLocaleString('ja-JP')}円ごとに ${Number(st.earnPoints).toLocaleString('ja-JP')}ポイント付与されます。店頭では会員証バーコードをご提示ください。${st.onlineEarnEnabled!==false?'オンライン注文でも貯まります（お支払い確定時に付与。対象はポイント利用後の商品代金で、送料・梱包料金は除きます）。':''}${st.onlineRedeemEnabled!==false?`オンライン注文では1ポイント=1円で使えます（${Number(st.redeemMin||1).toLocaleString('ja-JP')}ポイントから、商品小計の${Number(st.redeemMaxPercent||100)}%まで）。`:''}`:'ポイントの付与・使用は現在休止中です。'}</p>
     ${pointHistoryHtml(history)}</div>`;
 }
 
@@ -1778,6 +1798,7 @@ function renderShopIcon(url){
 }
 async function loadPublic(){
   pub=await api('/api/public');
+  updateRegVerifyNote();
   $('#shopTitle').textContent=pub.shop.name+' トレカ販売';
   $('#footShop').textContent=pub.shop.name;
   const tsn=$('#topShopName'); if(tsn)tsn.textContent=pub.shop.name;
@@ -1878,6 +1899,63 @@ function applyCardView(){
 document.querySelectorAll('#viewSeg button').forEach(b=>b.onclick=()=>{cardView=b.dataset.v;try{localStorage.setItem('ecCardView',cardView);}catch(e){} applyCardView();});
 applyCardView();
 
+/* ---- オンライン注文のポイント（付与・利用） ---- */
+let myPointsBalance=null;
+function pointSettingsClient(){
+  return (pub&&pub.points)?pub.points:{enabled:true,earnAmount:100,earnPoints:1,onlineEarnEnabled:true,onlineRedeemEnabled:true,redeemMin:1,redeemMaxPercent:100};
+}
+/* 獲得予定ポイント（会員ログイン中のみ。対象額＝ポイント利用後の商品代金・税込換算） */
+function onlineEarnForecast(base){
+  const st=pointSettingsClient();
+  if(!memberToken||!st.enabled||st.onlineEarnEnabled===false)return null;
+  return Math.floor(Math.max(0,Number(base||0))/Math.max(1,Number(st.earnAmount||100)))*Math.max(1,Number(st.earnPoints||1));
+}
+function readPointsUsed(id){
+  const el=document.getElementById(id);
+  if(!el)return 0;
+  const v=Number(el.value);
+  return Number.isInteger(v)&&v>0?v:0;
+}
+/* 注文画面のポイント利用欄（残高・条件・全て使うボタン） */
+function pointsAreaHtml(inputId){
+  const st=pointSettingsClient();
+  if(!st.enabled||st.onlineRedeemEnabled===false)return '';
+  if(!memberToken)return '<p class="mut">ログインすると、オンライン注文でもポイントが貯まり、1ポイント=1円で使えます。</p>';
+  const bal=myPointsBalance!=null?myPointsBalance:(myMember?Number(myMember.pointBalance||0):null);
+  return `<label>ポイント利用（1ポイント=1円・${Number(st.redeemMin||1).toLocaleString('ja-JP')}ポイントから・商品小計の${Number(st.redeemMaxPercent||100)}%まで。送料・梱包料金には使えません）</label>
+    <div class="row" style="align-items:center"><input id="${inputId}" type="number" min="0" step="1" value="0" style="width:140px;margin:0"><span>ポイント使う</span>
+    <button type="button" class="btn" data-points-all="${inputId}">使える分を全て使う</button></div>
+    <p class="mut" style="margin:4px 0 0">ポイント残高：${bal!=null?Number(bal).toLocaleString('ja-JP')+'ポイント':'確認中…'}。利用分は注文確定時に差し引かれ、キャンセル時は返還されます。</p>`;
+}
+function bindPointsArea(areaId,inputId,subtotalFn,onChange){
+  const area=document.getElementById(areaId); if(!area)return;
+  const prev=readPointsUsed(inputId);
+  area.innerHTML=pointsAreaHtml(inputId);
+  const inp=document.getElementById(inputId);
+  if(inp){
+    if(prev)inp.value=prev;
+    inp.addEventListener('input',onChange);
+    const allBtn=area.querySelector('[data-points-all]');
+    if(allBtn)allBtn.onclick=()=>{
+      const st=pointSettingsClient();
+      const bal=myPointsBalance!=null?myPointsBalance:(myMember?Number(myMember.pointBalance||0):0);
+      const maxByPercent=Math.floor(subtotalFn()*Number(st.redeemMaxPercent||100)/100);
+      inp.value=Math.max(0,Math.min(bal,maxByPercent));
+      onChange();
+    };
+  }
+}
+/* 注文詳細・管理カードのポイント行（利用・付与） */
+function orderPointsLines(o){
+  const used=Number(o.pointsUsed||0);
+  const granted=Number(o.pointsGranted||0)>0&&!o.pointsGrantRevokedAt?Number(o.pointsGranted):0;
+  let h='';
+  if(used>0)h+=`ポイント利用（${used.toLocaleString('ja-JP')}ポイント）：−${yen(used)}<br>`;
+  if(granted>0)h+=`<span class="mut">付与ポイント：${granted.toLocaleString('ja-JP')}ポイント</span><br>`;
+  else if(o.channel!=='store'&&o.onlinePointsEligible&&o.paid&&o.status!=='キャンセル'&&Number(o.pointsEarnBase||0)>0)h+='';
+  return h;
+}
+
 /* ---- 商品詳細 ---- */
 function showDetail(id){
   const p=pub.products.find(x=>x.id===id);
@@ -1890,6 +1968,7 @@ function showDetail(id){
     <h2 style="margin-top:4px">${esc(p.name)}</h2>
     <p class="mut">${esc(p.category||'')}</p>
     <div class="price" style="font-size:26px">${priceHtml(p)}</div>
+    ${(()=>{const base=itemTaxExcl(p)?Number(p.effectivePrice||0)+Math.floor(Number(p.effectivePrice||0)/10):Number(p.effectivePrice||0);const f=onlineEarnForecast(base);return f!=null?`<p class="mut" style="margin:2px 0">獲得予定ポイント：${f.toLocaleString('ja-JP')}ポイント（1点・オンライン注文のお支払い確定時に付与）</p>`:'';})()}
     <p>${stockHtml(p)}${p.stock>0?` <span class="mut">在庫 ${p.stock} 点</span>`:''}</p>
     ${productLimitNote(p)}
     ${p.condition?`<p><b>状態</b>：${esc(p.condition)}</p>`:''}
@@ -2079,6 +2158,7 @@ function openPrizeCheckout(entry){
     ? 'お支払いは、ご注文の確定後にそのままクレジットカード決済（Stripe）のページへ進みます。'
     : 'この店舗ではオンライン決済を行っていません。ご注文後、お支払い方法は店舗からの案内をお待ちください。')
     +'落札分は落札者専用の在庫です。購入期限（落札確定から7日間）までにお支払いください。';
+  bindPointsArea('prizePointsArea','zPointsUsed',()=>prizeEntry?Number(prizeEntry.prizePrice||0):0,updatePrizeSummary);
   renderPrizeMethods();
   show('prize');
 }
@@ -2121,9 +2201,14 @@ function updatePrizeSummary(){
      梱包料金は通常注文と同じ計算（配送方法分1回＋商品指定分）で、送料無料でも請求する */
   const prizeExcl=itemTaxExcl({taxMode:prizeEntry.prizeTaxMode});
   const packing=clientPackingFee(method,[{product:{packingFeeMode:prizeEntry.prizePackingFeeMode,packingFee:prizeEntry.prizePackingFee},qty:1}]);
+  const used=readPointsUsed('zPointsUsed');
+  const discountedExcl=prizeExcl?Math.max(0,subtotal-used):0;
+  const discountedIncl=prizeExcl?0:Math.max(0,subtotal-used);
   const taxKnown=ship!==null||!taxExcl();
-  const tax=taxAmountForBase((prizeExcl?subtotal:0)+(taxExcl()?(ship!==null?ship:0)+packing:0));
-  box.innerHTML=`<div class="card" style="background:#faf8f3">落札額：${yen(subtotal)}${prizeExcl?'（税別）':''}<br>送料${method?'（'+esc(deliveryMethodDisplayName(method,prizeSize))+'）':''}：${shipText}${taxExcl()&&ship!==null&&ship>0?'（税別）':''}<br>梱包料金：${yen(packing)}${taxExcl()&&packing>0?'（税別）':''}<br>${taxKnown&&tax>0?`消費税（10%）：${yen(tax)}<br>`:''}<b>総合計：${ship===null?'―':yen(subtotal+ship+packing+tax)}</b></div>`;
+  const tax=taxAmountForBase(discountedExcl+(taxExcl()?(ship!==null?ship:0)+packing:0));
+  const earnBase=discountedIncl+discountedExcl+Math.floor(discountedExcl/10);
+  const forecast=onlineEarnForecast(earnBase);
+  box.innerHTML=`<div class="card" style="background:#faf8f3">落札額：${yen(subtotal)}${prizeExcl?'（税別）':''}<br>${used>0?`ポイント利用（${used.toLocaleString('ja-JP')}ポイント）：−${yen(used)}<br>`:''}送料${method?'（'+esc(deliveryMethodDisplayName(method,prizeSize))+'）':''}：${shipText}${taxExcl()&&ship!==null&&ship>0?'（税別）':''}<br>梱包料金：${yen(packing)}${taxExcl()&&packing>0?'（税別）':''}<br>${taxKnown&&tax>0?`消費税（10%）：${yen(tax)}<br>`:''}<b>総合計：${ship===null?'―':yen(subtotal-used+ship+packing+tax)}</b>${forecast!=null?`<br><span class="mut">獲得予定ポイント：${forecast.toLocaleString('ja-JP')}ポイント（お支払い確定時に付与）</span>`:''}</div>`;
 }
 $('#zPrefecture').addEventListener('change',updatePrizeSummary);
 attachZipFill('zPostal','zPrefecture','zAddress');
@@ -2137,7 +2222,7 @@ $('#prizeSubmit').onclick=async()=>{
   if(!method){msg('配送方法を選択してください');return;}
   const btn=$('#prizeSubmit'); btn.disabled=true;
   try{
-    const r=await api('/api/orders',{method:'POST',headers:mHead(),body:JSON.stringify({items:[{productId:prizeEntry.prizeProductId,qty:1}],customer,deliveryMethodId:method.id})});
+    const r=await api('/api/orders',{method:'POST',headers:mHead(),body:JSON.stringify({items:[{productId:prizeEntry.prizeProductId,qty:1}],customer,deliveryMethodId:method.id,pointsUsed:readPointsUsed('zPointsUsed')})});
     const o=r.order;
     myMember=null; loadPublic();
     if(r.checkoutUrl){
@@ -2282,9 +2367,16 @@ function updateOrderSummary(){
   const packing=clientPackingFee(method,entries);
   const exclBase=entries.reduce((s,e)=>s+(itemTaxExcl(e.product)?e.product.effectivePrice*e.qty:0),0);
   const anyExcl=entries.some(e=>itemTaxExcl(e.product)), anyIncl=entries.some(e=>!itemTaxExcl(e.product));
+  /* ポイント利用：値引きを税別／税込明細へ金額比で按分し、税別分だけ課税対象を減らす（サーバーと同じ計算） */
+  const used=readPointsUsed('cPointsUsed');
+  const pointsOnExcl=subtotal>0?Math.round(used*exclBase/subtotal):0;
+  const discountedExcl=Math.max(0,exclBase-pointsOnExcl);
+  const discountedIncl=Math.max(0,(subtotal-exclBase)-(used-pointsOnExcl));
   const taxKnown=ship!==null||!taxExcl();
-  const tax=taxAmountForBase(exclBase+(taxExcl()?(ship!==null?ship:0)+packing:0));
-  box.innerHTML=`<div class="card" style="background:#faf8f3">商品小計：${yen(subtotal)}${anyExcl?(anyIncl?'（一部税別）':'（税別）'):''}<br>荷物サイズ：${cartSize.effectiveSize}サイズ${cartSize.sizedUp?`<span class="mut">（${cartSize.smallOnly?`小型商品${cartSize.smallQty}個の合算（${cartSize.units} 単位）のため`:`合算 ${cartSize.units} 単位${cartSize.smallUnits>0?`・小型${cartSize.smallQty}個分を含む`:''}のため、最大の${cartSize.baseSize}サイズから`}サイズアップ）</span>`:`<span class="mut">（カート内で一番大きい商品のサイズ${cartSize.baseSize==='small'?'・小型は60サイズ基準':''}）</span>`}<br>送料${method?'（'+esc(deliveryMethodDisplayName(method,cartSize))+'）':''}：${shipText}${taxExcl()&&ship!==null&&ship>0?'（税別）':''}<br>梱包料金：${yen(packing)}${taxExcl()&&packing>0?'（税別）':''}<br>${taxKnown&&tax>0?`消費税（10%）：${yen(tax)}<br>`:''}<b>総合計：${ship===null?'―':yen(subtotal+ship+packing+tax)}</b></div>`;
+  const tax=taxAmountForBase(discountedExcl+(taxExcl()?(ship!==null?ship:0)+packing:0));
+  const earnBase=discountedIncl+discountedExcl+Math.floor(discountedExcl/10);
+  const forecast=onlineEarnForecast(earnBase);
+  box.innerHTML=`<div class="card" style="background:#faf8f3">商品小計：${yen(subtotal)}${anyExcl?(anyIncl?'（一部税別）':'（税別）'):''}<br>${used>0?`ポイント利用（${used.toLocaleString('ja-JP')}ポイント）：−${yen(used)}<br>`:''}荷物サイズ：${cartSize.effectiveSize}サイズ${cartSize.sizedUp?`<span class="mut">（${cartSize.smallOnly?`小型商品${cartSize.smallQty}個の合算（${cartSize.units} 単位）のため`:`合算 ${cartSize.units} 単位${cartSize.smallUnits>0?`・小型${cartSize.smallQty}個分を含む`:''}のため、最大の${cartSize.baseSize}サイズから`}サイズアップ）</span>`:`<span class="mut">（カート内で一番大きい商品のサイズ${cartSize.baseSize==='small'?'・小型は60サイズ基準':''}）</span>`}<br>送料${method?'（'+esc(deliveryMethodDisplayName(method,cartSize))+'）':''}：${shipText}${taxExcl()&&ship!==null&&ship>0?'（税別）':''}<br>梱包料金：${yen(packing)}${taxExcl()&&packing>0?'（税別）':''}<br>${taxKnown&&tax>0?`消費税（10%）：${yen(tax)}<br>`:''}<b>総合計：${ship===null?'―':yen(subtotal-used+ship+packing+tax)}</b>${forecast!=null?`<br><span class="mut">獲得予定ポイント：${forecast.toLocaleString('ja-JP')}ポイント（お支払い確定時に付与。対象はポイント利用後の商品代金で、送料・梱包料金は除きます）</span>`:''}</div>`;
 }
 function renderCart(){
   const area=$('#cartArea');
@@ -2313,6 +2405,7 @@ function renderCart(){
   });
   area.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{delete cart[b.dataset.del];saveCart();updateCartCount();renderCart();});
   renderMethodOptions();
+  bindPointsArea('pointsArea','cPointsUsed',()=>cartEntries().reduce((s,e)=>s+e.product.effectivePrice*e.qty,0),updateOrderSummary);
   updateOrderSummary();
   prefillCustomer();
 }
@@ -2352,9 +2445,12 @@ attachZipFill('cPostal','cPrefecture','cAddress');
 attachZipFill('rPostal','rPrefecture','rAddress');
 let myMember=null;
 async function prefillCustomer(){
-  if(!memberToken)return;
+  if(!memberToken){bindPointsArea('pointsArea','cPointsUsed',()=>cartEntries().reduce((s,e)=>s+e.product.effectivePrice*e.qty,0),updateOrderSummary);return;}
   try{
-    if(!myMember){const r=await api('/api/member/me',{headers:mHead()});myMember=r.member;}
+    const r=await api('/api/member/me',{headers:mHead()});myMember=r.member;
+    myPointsBalance=r.points?Number(r.points.balance||0):Number(r.member.pointBalance||0);
+    bindPointsArea('pointsArea','cPointsUsed',()=>cartEntries().reduce((s,e)=>s+e.product.effectivePrice*e.qty,0),updateOrderSummary);
+    updateOrderSummary();
     if(myMember){
       if(!$('#cName').value)$('#cName').value=myMember.name||'';
       if(!$('#cPhone').value)$('#cPhone').value=myMember.phone||'';
@@ -2375,7 +2471,7 @@ $('#submitOrder').onclick=async()=>{
   if(!method){msg('配送方法を選択してください');return;}
   const btn=$('#submitOrder'); btn.disabled=true;
   try{
-    const r=await api('/api/orders',{method:'POST',headers:memberToken?mHead():{},body:JSON.stringify({items,customer,deliveryMethodId:method.id})});
+    const r=await api('/api/orders',{method:'POST',headers:memberToken?mHead():{},body:JSON.stringify({items,customer,deliveryMethodId:method.id,pointsUsed:readPointsUsed('cPointsUsed')})});
     cart={}; saveCart(); updateCartCount(); myMember=null; loadPublic();
     const o=r.order;
     // Stripe有効で決済URLが返ってきた場合は、ボタンを押さなくても自動で決済ページへ進む
@@ -2979,7 +3075,7 @@ function orderHtml(o,allowPay){
     ${trackingLineHtml(o)}
     ${o.shipMemo?`<br>発送メモ：${esc(o.shipMemo)}`:''}
     <table><tr><th>商品</th><th>価格</th><th>数量</th><th>小計</th></tr>${items}</table>
-    <p style="text-align:right">商品小計：${yen(o.subtotal)}${orderSubtotalTaxSuffix(o)}<br>送料：${yen(o.shippingFee)}${orderShippingTaxSuffix(o)}<br>${orderPackingLine(o)}${orderTaxLine(o)}<b>総合計：${yen(o.total)}</b></p>
+    <p style="text-align:right">商品小計：${yen(o.subtotal)}${orderSubtotalTaxSuffix(o)}<br>送料：${yen(o.shippingFee)}${orderShippingTaxSuffix(o)}<br>${orderPackingLine(o)}${orderPointsLines(o)}${orderTaxLine(o)}<b>総合計：${yen(o.total)}</b></p>
     ${allowPay&&!o.paid&&pub.stripeEnabled&&o.payMethod==='stripe'&&o.status!=='キャンセル'?`<button class="btn primary" onclick="startCheckout('${o.number}','${esc(o.customer.phone)}')">カードで支払う（${yen(o.total)}）</button>`:''}
     ${additionalChargesHtml(o,allowPay)}
     ${o.channel==='store'?'':packingNoticeHtml()}
@@ -2998,15 +3094,61 @@ $('#lkBtn').onclick=async()=>{
 };
 
 /* ---- 会員登録・ログイン ---- */
+/* ---- 会員登録時のメール認証コード ---- */
+let regVerifyEmail='', regVerifyTimer=null;
+function updateRegVerifyNote(){
+  const el=$('#regVerifyNote'); if(!el)return;
+  el.classList.toggle('hidden',!(pub&&pub.memberRegisterEmailVerify));
+}
+function regVerifyCooldown(seconds){
+  const btn=$('#regVerifyResend'); if(!btn)return;
+  let left=Math.max(0,Number(seconds)||0);
+  if(regVerifyTimer)clearInterval(regVerifyTimer);
+  const tick=()=>{
+    if(left>0){btn.disabled=true;btn.textContent='コードを再送する（'+left+'秒後）';left--;}
+    else{btn.disabled=false;btn.textContent='コードを再送する';if(regVerifyTimer)clearInterval(regVerifyTimer);}
+  };
+  tick(); if(left>=0)regVerifyTimer=setInterval(tick,1000);
+}
+function showRegVerify(email,resendAfterSeconds){
+  regVerifyEmail=email;
+  const box=$('#regVerifyBox'); if(box)box.classList.remove('hidden');
+  const t=$('#regVerifyText');
+  if(t)t.textContent=email+' へ6桁の認証コードを送りました。メールに書かれたコードを入力してください（有効期限10分）。';
+  const c=$('#regVerifyCode'); if(c){c.value='';c.focus();}
+  regVerifyCooldown(resendAfterSeconds==null?60:resendAfterSeconds);
+  if(box)box.scrollIntoView({behavior:'smooth',block:'center'});
+}
+function finishRegistration(r){
+  memberToken=r.token; localStorage.setItem('memberToken',memberToken); myMember=r.member;
+  if(pub)renderProducts();
+  msg('会員登録が完了しました',1); show('mypage');
+}
+(function(){
+  const vb=$('#regVerifyBtn'), rb=$('#regVerifyResend'), bb=$('#regVerifyBack');
+  if(vb)vb.onclick=async()=>{
+    try{
+      const r=await api('/api/member/register/verify',{method:'POST',body:JSON.stringify({email:regVerifyEmail,code:$('#regVerifyCode').value.trim()})});
+      finishRegistration(r);
+    }catch(e){msg(e.message);}
+  };
+  if(rb)rb.onclick=async()=>{
+    try{
+      const r=await api('/api/member/register/resend',{method:'POST',body:JSON.stringify({email:regVerifyEmail})});
+      msg('認証コードを再送しました',1);
+      regVerifyCooldown(r.resendAfterSeconds==null?60:r.resendAfterSeconds);
+    }catch(e){msg(e.message); if(e.retryAfterSeconds)regVerifyCooldown(e.retryAfterSeconds);}
+  };
+  if(bb)bb.onclick=()=>{const box=$('#regVerifyBox'); if(box)box.classList.add('hidden');};
+})();
 $('#regBtn').onclick=async()=>{
   const body={name:$('#rName').value.trim(),email:$('#rEmail').value.trim(),phone:$('#rPhone').value.trim(),postal:$('#rPostal').value.trim(),prefecture:$('#rPrefecture').value,address:$('#rAddress').value.trim(),password:$('#rPass').value,agreed:$('#rAgree').checked};
   if(!body.agreed){msg('利用規約とプライバシーポリシーへの同意が必要です');return;}
   try{
     const r=await api('/api/member/register',{method:'POST',body:JSON.stringify(body)});
-    memberToken=r.token; localStorage.setItem('memberToken',memberToken); myMember=r.member;
-    if(pub)renderProducts();
-    msg('会員登録が完了しました',1); show('mypage');
-  }catch(e){msg(e.message);}
+    if(r.verificationRequired){msg('認証コードをメールで送りました',1);showRegVerify(r.email,r.resendAfterSeconds);return;}
+    finishRegistration(r);
+  }catch(e){msg(e.message); if(e.verificationRequired&&e.email)showRegVerify(e.email,e.retryAfterSeconds);}
 };
 $('#loginBtn').onclick=async()=>{
   try{
@@ -4079,6 +4221,7 @@ function renderSalesAnalytics(r){
       <div class="kpiCard"><div class="kpiLabel">${feeLabel}</div><div class="kpiValue">−${yen(net.fees)}</div><div class="kpiSub">${estimated?'概算です':'Stripe実額'}</div></div>
       <div class="kpiCard"><div class="kpiLabel">返金${net.disputes?'・紛争':''}</div><div class="kpiValue">−${yen((net.refunds||0)+(net.disputes||0))}</div><div class="kpiSub">返金 ${yen(net.refunds||0)}${net.disputes?'／紛争 '+yen(net.disputes):''}</div></div>
       <div class="kpiCard"><div class="kpiLabel">純売上${estimated?'（概算）':''}</div><div class="kpiValue">${yen(net.total)}</div><div class="kpiSub">総売上−手数料−返金</div></div>
+      <div class="kpiCard"><div class="kpiLabel">ポイント利用（売上から差引済み）</div><div class="kpiValue">−${yen(k.pointsDiscount||0)}</div><div class="kpiSub">${Number(k.pointsDiscountCount||0)}件の注文で利用</div></div>
       <div class="kpiCard"><div class="kpiLabel">平均単価</div><div class="kpiValue">${yen(k.average)}</div><div class="kpiSub">1件あたり</div></div>
       <div class="kpiCard"><div class="kpiLabel">オンライン売上</div><div class="kpiValue">${yen(k.onlineTotal)}</div><div class="kpiSub">${k.onlineCount}件</div></div>
       <div class="kpiCard"><div class="kpiLabel">店頭売上</div><div class="kpiValue">${yen(k.storeTotal)}</div><div class="kpiSub">${k.storeCount}件</div></div>
@@ -4808,7 +4951,7 @@ function adminOrderCardHtml(o,interactive){
     配送方法：${esc(o.deliveryMethodName||'―')}${o.parcelSize?`／荷物サイズ：${o.parcelSize==='small'?'小型':esc(o.parcelSize)+'サイズ'}`:''}${Number(o.parcelSizeUnits||0)>0&&o.effectiveParcelSize&&o.parcelSize&&o.effectiveParcelSize!==o.parcelSize?`／実効サイズ：${esc(o.effectiveParcelSize)}サイズ（合算 ${Number(o.parcelSizeUnits)} 単位のためサイズアップ）`:''}`}
     ${!isStore&&o.customer.note?`<br>備考：${esc(o.customer.note)}`:''}
     <table><tr><th>商品</th><th>価格</th><th>数量</th><th>小計</th></tr>${items}</table>
-    <p style="text-align:right">商品小計：${yen(o.subtotal)}${orderSubtotalTaxSuffix(o)}<br>${isStore?'':`送料：${yen(o.shippingFee)}${orderShippingTaxSuffix(o)}<br>${orderPackingLine(o)}`}${orderTaxLine(o)}<b>総合計：${yen(o.total)}</b></p>
+    <p style="text-align:right">商品小計：${yen(o.subtotal)}${orderSubtotalTaxSuffix(o)}<br>${isStore?'':`送料：${yen(o.shippingFee)}${orderShippingTaxSuffix(o)}<br>${orderPackingLine(o)}`}${isStore?'':orderPointsLines(o)}${orderTaxLine(o)}<b>総合計：${yen(o.total)}</b></p>
     ${isStore?`<div class="row" style="margin-top:6px"><button class="btn" onclick="printRegisterReceiptById('${o.id}')">レシートを再印刷</button>${cloudPrntEnabled('receipt')?`<button class="btn" onclick="queueOrderPrint('${o.id}','receipt')">プリンターへ送信</button>`:''}${o.status!=='キャンセル'?`<button class="btn danger" onclick="voidRegisterSale('${o.id}')">店頭販売を取消</button>`:''}</div>`:interactive?`<div class="row">
       <select id="ost-${o.id}" style="width:auto">${adminData.statuses.map(s=>`<option ${s===o.status?'selected':''}>${s}</option>`).join('')}</select>
       <input id="omemo-${o.id}" placeholder="発送メモ（任意）" value="${esc(o.shipMemo||'')}" style="flex:1;min-width:180px">
@@ -4975,7 +5118,7 @@ window.printReceipt=id=>{
   const grandTotal=Number(o.total||0)+paidChargeTotal;
   const tax=taxExclOrder?Number(o.taxAmount||0)+Math.floor(paidChargeTotal*10/110):Math.floor(grandTotal*10/110);
   const taxBase=(o.taxableBase!==undefined&&o.taxableBase!==null)?Number(o.taxableBase):Number(o.subtotal||0)+Number(o.shippingFee||0)+Number(o.packingFee||0);
-  const payLabel=o.channel==='store'?(o.paymentMethod||'現金'):(o.payMethod==='stripe'?'クレジットカード払い':'銀行振込等');
+  const payLabel=o.channel==='store'?(o.paymentMethod||'現金'):(o.payMethod==='points'?'ポイント払い':(o.payMethod==='stripe'?'クレジットカード払い':'銀行振込等'));
   const itemRows=(o.items||[]).map(it=>`<tr><td>${esc(it.name)}${orderItemTaxExcl(o,it)?'（税別）':''}</td><td class="r-num">${it.qty}</td><td class="r-num">${yen(it.unitPrice)}</td><td class="r-num">${yen(it.unitPrice*it.qty)}</td></tr>`).join('');
   // 1回の印刷でお客様用＋店用控えの2ページ（設定で店用控えを切ると1ページ）
   const receiptCopyHtml=copyLabel=>`<div class="receiptCopy"><div class="receipt">
@@ -4990,6 +5133,7 @@ window.printReceipt=id=>{
       ${itemRows}
       ${o.channel==='store'?'':`<tr><td colspan="3">送料（${esc(o.deliveryMethodName||'配送')}）${orderShippingTaxSuffix(o)}</td><td class="r-num">${yen(o.shippingFee)}</td></tr>`}
       ${Number(o.packingFee||0)>0?`<tr><td colspan="3">梱包料金${orderPackingTaxSuffix(o)}</td><td class="r-num">${yen(o.packingFee)}</td></tr>`:''}
+      ${Number(o.pointsUsed||0)>0?`<tr><td colspan="3">ポイント利用（${Number(o.pointsUsed).toLocaleString('ja-JP')}ポイント）</td><td class="r-num">−${yen(o.pointsUsed)}</td></tr>`:''}
       ${paidCharges.map(c=>`<tr><td colspan="3">追加請求（${esc(c.reason||'追加分')}）</td><td class="r-num">${yen(c.amount)}</td></tr>`).join('')}
       ${taxExclOrder?`<tr><td colspan="3">消費税（10%）</td><td class="r-num">${yen(tax)}</td></tr>`:''}
       <tr class="r-total"><td colspan="3">合計（税込）</td><td class="r-num">${yen(grandTotal)}</td></tr>
@@ -5120,7 +5264,7 @@ function renderAdminMembers(){
   if(!adminData.members.length){box.innerHTML='<p class="mut">会員はまだいません。</p>';return;}
   if(!list.length){box.innerHTML='<p class="mut">該当する会員はいません。会員番号をご確認ください。</p>';return;}
   box.innerHTML='<table><tr><th>会員番号</th><th>氏名</th><th>メール</th><th>電話</th><th>住所</th><th>ランク</th><th>注文件数</th><th>ポイント</th><th>登録日</th><th>状態</th><th></th></tr>'+
-    list.map(m=>`<tr${q&&normalizeMemberNumberQuery(m.memberNumber)===q?' class="memberExact"':''}><td>${esc(m.memberNumber||'―')}</td><td>${esc(m.name)}</td><td>${esc(m.email)}</td><td>${esc(m.phone)}</td><td>${m.withdrawn?'―':`〒${esc(m.postal||'')} ${esc(m.prefecture||'')} ${esc(m.address||'')}`}</td><td>${m.rank&&m.rank.tier?rankIconHtml(m.rank.tier)+esc(rankDisplayName(m.rank.tier)):'―'}</td><td>${m.orderCount}</td><td>${Number(m.pointBalance||0).toLocaleString('ja-JP')}</td><td>${fmtDate(m.createdAt)}</td><td>${m.withdrawn?`退会済み${m.withdrawnAt?`（${fmtDate(m.withdrawnAt)}）`:''}`:'会員'}</td><td><button type="button" class="btn" data-member-detail="${m.id}">詳細・ポイント</button></td></tr>`).join('')+'</table>';
+    list.map(m=>`<tr${q&&normalizeMemberNumberQuery(m.memberNumber)===q?' class="memberExact"':''}><td>${esc(m.memberNumber||'―')}</td><td>${esc(m.name)}</td><td>${esc(m.email)}</td><td>${esc(m.phone)}</td><td>${m.withdrawn?'―':`〒${esc(m.postal||'')} ${esc(m.prefecture||'')} ${esc(m.address||'')}`}</td><td>${m.rank&&m.rank.tier?rankIconHtml(m.rank.tier)+esc(rankDisplayName(m.rank.tier)):'―'}</td><td>${m.orderCount}</td><td>${Number(m.pointBalance||0).toLocaleString('ja-JP')}</td><td>${fmtDate(m.createdAt)}</td><td>${m.withdrawn?`退会済み${m.withdrawnAt?`（${fmtDate(m.withdrawnAt)}）`:''}`:(m.emailVerified?'<span class="badge">メール認証済み</span>':'<span class="badge stop">メール未認証</span>')}</td><td><button type="button" class="btn" data-member-detail="${m.id}">詳細・ポイント</button></td></tr>`).join('')+'</table>';
   box.querySelectorAll('[data-member-detail]').forEach(b=>b.onclick=()=>openAdminMemberDetail(b.dataset.memberDetail));
 }
 /* 会員詳細（ポイント残高・履歴・付与／使用／調整）。バーコード読取の完全一致でも開く */
@@ -5154,6 +5298,7 @@ function renderAdminMemberDetail(r){
   box.innerHTML=`<div class="pointCard"><h3 style="margin-top:0">会員詳細</h3>
     <div>会員番号：<b>${esc(m.memberNumber||'―')}</b>／${esc(m.name)} 様${m.withdrawn?'（退会済み）':''}</div>
     <div class="mut">${esc(m.email)}${m.phone?`／${esc(m.phone)}`:''}／注文 ${m.orderCount}件／登録 ${fmtDate(m.createdAt)}</div>
+    <div>${m.emailVerified?'<span class="badge">メール認証済み</span>'+(m.emailVerifiedAt?` <span class="mut">（${fmtDate(m.emailVerifiedAt)}）</span>`:''):'<span class="badge stop">メール未認証</span>'}</div>
     ${m.rank&&m.rank.tier?`<div>ランク：${rankIconHtml(m.rank.tier)}<b>${esc(rankDisplayName(m.rank.tier))}</b>（購入実績 ${Number(m.rank.count||0)}回・累計 ${yen(m.rank.amount||0)}）</div>`:''}
     <div class="pointBalance" style="margin-top:8px">${Number(r.balance||0).toLocaleString('ja-JP')} <small>ポイント</small></div>
     ${forms}
@@ -5246,6 +5391,10 @@ function renderAdminSettings(){
   $('#sPointsEnabled').checked=s.pointsEnabled!==false;
   $('#sPointEarnAmount').value=s.pointEarnAmount||100;
   $('#sPointEarnPoints').value=s.pointEarnPoints||1;
+  $('#sOnlinePointsEarn').checked=s.onlinePointsEarnEnabled!==false;
+  $('#sOnlinePointsRedeem').checked=s.onlinePointsRedeemEnabled!==false;
+  $('#sPointRedeemMin').value=s.pointRedeemMin||1;
+  $('#sPointRedeemMaxPercent').value=s.pointRedeemMaxPercent||100;
   updateTaxNotes();
   renderDmList();
 }
@@ -5385,7 +5534,7 @@ $('#sIconDel').onclick=async()=>{
 };
 $('#sSave').onclick=async()=>{
   try{
-    await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddress').value,hours:$('#sHours').value,phone:$('#sPhone').value.trim(),invoiceNumber:$('#sInvoice').value.trim(),legal:$('#sLegal').value,thankYouMessage:$('#sThankYou').value,packingNotice:$('#sPackingNotice').value,receiptStoreCopyEnabled:$('#sReceiptStoreCopy').checked,registerReceiptStoreCopyEnabled:$('#sRegisterReceiptStoreCopy').checked,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0),smallDeliveryTotalQtyThreshold:Number($('#sSmallTotalTh').value||0),sizeUpEnabled:$('#sSizeUpEnabled').checked,unpaidOrderExpiryHours:Number($('#sUnpaidExpiryHours').value||48),stripeFeeRatePercent:Number($('#sStripeFeeRate').value||0),taxMode:$('#sTaxMode').value,pointsEnabled:$('#sPointsEnabled').checked,pointEarnAmount:Number($('#sPointEarnAmount').value||0),pointEarnPoints:Number($('#sPointEarnPoints').value||0)})});
+    await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddress').value,hours:$('#sHours').value,phone:$('#sPhone').value.trim(),invoiceNumber:$('#sInvoice').value.trim(),legal:$('#sLegal').value,thankYouMessage:$('#sThankYou').value,packingNotice:$('#sPackingNotice').value,receiptStoreCopyEnabled:$('#sReceiptStoreCopy').checked,registerReceiptStoreCopyEnabled:$('#sRegisterReceiptStoreCopy').checked,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0),smallDeliveryTotalQtyThreshold:Number($('#sSmallTotalTh').value||0),sizeUpEnabled:$('#sSizeUpEnabled').checked,unpaidOrderExpiryHours:Number($('#sUnpaidExpiryHours').value||48),stripeFeeRatePercent:Number($('#sStripeFeeRate').value||0),taxMode:$('#sTaxMode').value,pointsEnabled:$('#sPointsEnabled').checked,pointEarnAmount:Number($('#sPointEarnAmount').value||0),pointEarnPoints:Number($('#sPointEarnPoints').value||0),onlinePointsEarnEnabled:$('#sOnlinePointsEarn').checked,onlinePointsRedeemEnabled:$('#sOnlinePointsRedeem').checked,pointRedeemMin:Number($('#sPointRedeemMin').value||0),pointRedeemMaxPercent:Number($('#sPointRedeemMaxPercent').value||0)})});
     msg('設定を保存しました',1); reloadAdminKeepingPlace(); loadPublic();
   }catch(e){msg(e.message);}
 };
@@ -5513,6 +5662,8 @@ $('#emailStatus').innerHTML='現在の状態：'+(e.enabled?'<b>有効</b>':'<b>
 +'<br>APIキー：'+(e.configured?'設定済み（末尾4文字：'+esc(e.last4||'')+'）':'未設定')
 +(e.fromAddress?'<br>送信元：'+esc(e.fromAddress):'<br>送信元：未設定');
 $('#emailEnabled').checked=!!e.enabled;
+$('#emailRegisterVerify').checked=e.registerVerifyEnabled!==false;
+{const note=$('#emailRegisterVerifyNote'); if(note)note.innerHTML=e.registerVerifyActive?'<b>会員登録時のメール認証は有効です。</b>新規登録では認証コードの入力が必要です。':(e.registerVerifyBypassed?'<b style="color:#c00">会員登録時のメール認証はONですが、メール送信が未設定・無効のため、現在は認証なしで登録できます。</b>メール通知を有効にすると認証コードが必要になります。':'会員登録時のメール認証はOFFです。認証なしで登録できます。');}
 $('#emailFromName').value=e.fromName||'';
 $('#emailFromAddress').value=e.fromAddress||'';
 $('#emailAdminEmail').value=e.adminEmail||'';
@@ -5532,7 +5683,7 @@ save.onclick=async()=>{
 try{
 const events={};
 document.querySelectorAll('.emailEventFlag').forEach(c=>{events[c.dataset.k]=c.checked;});
-const body={enabled:$('#emailEnabled').checked,fromName:$('#emailFromName').value.trim(),
+const body={enabled:$('#emailEnabled').checked,registerVerifyEnabled:$('#emailRegisterVerify').checked,fromName:$('#emailFromName').value.trim(),
 fromAddress:$('#emailFromAddress').value.trim(),adminEmail:$('#emailAdminEmail').value.trim(),
 siteUrl:$('#emailSiteUrl').value.trim(),events};
 const key=$('#emailApiKey').value.trim(); if(key)body.apiKey=key;
