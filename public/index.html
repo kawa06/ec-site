@@ -948,7 +948,7 @@ tr.memberExact td{background:var(--acc-soft)}
           <button class="btn primary" id="sSave">設定を保存</button>
         </div>
         <h3>配送方法</h3>
-        <p class="mut">配送方法ごとに「地域別（エリア別送料表）／全国一律／無料」と有効／無効、梱包料金（1注文につき1回。初期値は小型配送50円・大型配送160円・店頭受取0円）を設定できます。地域別の送料は、発送元に合わせた初期値をボタンで一括入力できます（初期値は目安です。実際の送料に合わせて変更してください）。商品ごとに梱包料金の追加・指定もできます（商品の登録・編集欄）。宅配便・ゆうパック等の地域別方法では「サイズ別送料」を有効にすると、荷物サイズ（60〜160）×エリアで送料を設定できます。初期値は現在のエリア別送料を全サイズにコピーしたものなので、実際の宅急便料金に合わせて必ず確認・変更してください（要確認）。注文の荷物サイズはカート内で一番大きい商品のサイズで決まり、個数では自動で大きくなりません。小型商品だけの注文は60サイズとして計算します。</p>
+        <p class="mut">配送方法ごとに「地域別（エリア別送料表）／全国一律／無料」と有効／無効、梱包料金（1注文につき1回。初期値は小型配送50円・大型配送160円・店頭受取0円）を設定できます。地域別の送料は、発送元に合わせた初期値をボタンで一括入力できます（初期値は目安です。実際の送料に合わせて変更してください）。商品ごとに梱包料金の追加・指定もできます（商品の登録・編集欄）。宅配便・ゆうパック等の地域別方法では「サイズ別送料」を有効にすると、荷物サイズ（60〜160）×エリアで送料を設定できます。宅配便の初期値はヤマト宅急便（関西発・キャッシュレス決済・税込）の公式運賃です（2026-12-17確認。東北は北東北運賃、東海は中部運賃。持込割引100円・同一県内運賃は未反映）。発送元が関西以外の場合や契約料金がある場合は表を編集してください。ゆうパック等の初期値は現在のエリア別送料を全サイズにコピーしたものなので、実際の料金に合わせて確認・変更してください（要確認）。注文の荷物サイズはカート内で一番大きい商品のサイズで決まり、個数では自動で大きくなりません。小型商品だけの注文は60サイズとして計算します。</p>
         <div id="dmList"></div>
         <div class="card">
           <h4 style="margin:0 0 6px">配送方法を追加</h4>
@@ -3732,7 +3732,9 @@ function renderDmList(){
       <span class="mut">※押した時だけ上の表に目安の初期値が入ります。保存するまで反映されません。</span>
       <label style="margin-top:8px"><input type="checkbox" id="dmuse-size-${d.id}" style="width:auto" ${d.sizeTable?'checked':''}> サイズ別送料を使う（宅急便60〜160サイズ×エリア）</label>
       <div id="dmsizetable-${d.id}" class="${d.sizeTable?'':'hidden'}">
-        <p class="mut">荷物サイズ（商品ごとに登録。注文ではカート内の最大サイズ）ごとに送料を設定します。小型商品だけの注文は60サイズとして計算します。初期値は現在のエリア別送料を全サイズにコピーしたものなので、実際の宅急便料金に合わせて必ず確認・変更してください（要確認）。チェックを外して保存すると、従来のエリア別送料が全サイズに適用されます。</p>
+        <p class="mut">荷物サイズ（商品ごとに登録。注文ではカート内の最大サイズ）ごとに送料を設定します。小型商品だけの注文は60サイズとして計算します。チェックを外して保存すると、従来のエリア別送料が全サイズに適用されます。</p>
+        <button class="btn" onclick="applyYamatoPreset('${d.id}')">ヤマト宅急便（関西発・キャッシュレス税込）の公式運賃を適用</button>
+        <span class="mut">※ヤマト運輸公式「宅急便運賃一覧表（キャッシュレス決済）」2026-12-17確認。東北は北東北運賃（安全側）、東海は中部運賃。持込割引100円・同一県内運賃は未反映です。発送元が関西以外・契約料金の場合は適用後に表を編集してください。押すと下のサイズ別表が上書きされ、すぐに保存されます。</span>
         ${dmSizeTableInputsHtml(d)}
       </div>
     </div>
@@ -3753,8 +3755,15 @@ window.fillDmDefaults=async id=>{
   try{
     const r=await api('/api/admin/shipping-defaults',{headers:aHead()});
     document.querySelectorAll(`[data-dm-table="${id}"]`).forEach(inp=>{inp.value=r.table[inp.dataset.area]??inp.value;});
-    document.querySelectorAll(`[data-dm-size-table="${id}"]`).forEach(inp=>{inp.value=r.table[inp.dataset.area]??inp.value;});
     msg(`発送元（${r.originArea}）に合わせた送料の目安を入力しました。内容を確認して「保存」を押してください`,1);
+  }catch(e){msg(e.message);}
+};
+window.applyYamatoPreset=async id=>{
+  const d=adminData.deliveryMethods.find(x=>x.id===id);
+  if(!confirm(`配送方法「${d?d.name:''}」のサイズ別送料表を、ヤマト宅急便（関西発・キャッシュレス決済・税込）の公式運賃で上書きしますか？\n現在のサイズ別表の内容は置き換わります（エリア別送料表は変わりません）。`))return;
+  try{
+    await api('/api/admin/delivery-methods/'+id+'/yamato-preset',{method:'POST',headers:aHead(),body:JSON.stringify({})});
+    msg('ヤマト宅急便（関西発）の公式運賃を適用しました',1); loadAdmin(); loadPublic();
   }catch(e){msg(e.message);}
 };
 window.saveDm=async id=>{
