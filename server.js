@@ -75,7 +75,9 @@ function normalizeRankTiers(input) {
    maxQtyPerMember = 会員1人あたりの累計上限個数（0＝制限なし。過去のキャンセル以外の
                      注文＋今回分で判定するため、設定された商品はログイン必須）
    minRank         = 購入に必要な最低ランク（''＝制限なし／'member'・'regular'＝会員限定／
-                     'bronze'・'silver'・'gold'＝そのランク以上限定。ゲストは購入不可） */
+                     'bronze'・'silver'・'gold'＝そのランク以上限定。ゲストは購入不可）
+   smallDeliveryQtyThreshold = この商品をこの個数以上注文すると小型配送不可（0＝しきい値なし。
+                     1＝常に小型配送不可で、従来の noSmallDelivery と同じ意味になる） */
 const PRODUCT_MIN_RANKS = ['', 'member', 'regular', 'bronze', 'silver', 'gold'];
 /* 退会済み会員の匿名化表示名。退会した会員の個人情報はこの名前に置き換えて削除する */
 const WITHDRAWN_NAME = '退会済みのお客様';
@@ -257,6 +259,7 @@ function defaultDB() {
       originPrefecture: '兵庫県', // 発送元都道府県（送料初期値の計算と表示に使う）
       deliveryMethods: defaultDeliveryMethods(), // 配送方法（地域別／全国一律／無料、管理画面で編集可能）
       freeShippingThreshold: 0, // 送料無料になる購入金額（0=送料無料設定なし・全配送方法共通）
+      smallDeliveryTotalQtyThreshold: 0, // 注文の合計点数がこの数以上で小型配送不可（0=しきい値なし）
       stripeSecretKey: '',  // 管理画面で保存した Stripe シークレットキー（サーバー側のみ保持）
       stripePaymentsEnabled: true, // 管理画面で切り替える Stripe決済の有効／無効
       adminPassHash: null, orderSeq: 0, memberSeq: 0, // 会員番号の連番カウンタ（退会しても戻さない）
@@ -305,6 +308,8 @@ function loadDB() {
     if (typeof db.settings.pointsEnabled !== 'boolean') db.settings.pointsEnabled = true;
     if (!Number.isInteger(db.settings.pointEarnAmount) || db.settings.pointEarnAmount < 1) db.settings.pointEarnAmount = 100;
     if (!Number.isInteger(db.settings.pointEarnPoints) || db.settings.pointEarnPoints < 1) db.settings.pointEarnPoints = 1;
+    // 合計点数による小型配送不可のしきい値は後から追加した項目。旧データ・不正値は0（なし）にする
+    if (!Number.isInteger(db.settings.smallDeliveryTotalQtyThreshold) || db.settings.smallDeliveryTotalQtyThreshold < 0) db.settings.smallDeliveryTotalQtyThreshold = 0;
     let migrated = false;
     // セッション有効期限（30日）：期限が無い旧セッションは作成時刻＋30日で補完し、期限切れは破棄する
     const nowMs = Date.now();
@@ -332,6 +337,8 @@ function loadDB() {
       if (!Number.isInteger(p.maxQtyPerOrder) || p.maxQtyPerOrder < 0) { p.maxQtyPerOrder = 0; migrated = true; }
       if (!Number.isInteger(p.maxQtyPerMember) || p.maxQtyPerMember < 0) { p.maxQtyPerMember = 0; migrated = true; }
       if (!PRODUCT_MIN_RANKS.includes(p.minRank)) { p.minRank = ''; migrated = true; }
+      // 個数による小型配送不可のしきい値は後から追加した項目。旧データ・不正値は0（なし）にする
+      if (!Number.isInteger(p.smallDeliveryQtyThreshold) || p.smallDeliveryQtyThreshold < 0) { p.smallDeliveryQtyThreshold = 0; migrated = true; }
       if (p.createdAt === undefined) { p.createdAt = new Date(0).toISOString(); migrated = true; }
     }
     // 配送方法が壊れていたらプリセットに戻す
@@ -675,6 +682,26 @@ function purchasedQtyOf(memberId, productId) {
   }
   return qty;
 }
+/* 小型配送の可否判定（オンライン注文の確定時にサーバー側で必ず行う）。
+   items は合算済み明細 [{product, qty}]。小型配送できない理由を日本語で返し、可能なら null。
+   理由は (1) 小型配送不可フラグの商品 (2) 商品ごとの個数しきい値到達
+   (3) 店舗全体の合計点数しきい値到達 の順に具体的に示す */
+function smallDeliveryError(items, method) {
+  const methodName = method && method.name ? method.name : '小型配送';
+  for (const { product: p } of items) {
+    if (p && p.noSmallDelivery) return `「${methodName}」は、小型配送できない商品「${p.name}」が含まれているため選べません`;
+  }
+  for (const { product: p, qty } of items) {
+    const th = p && Number.isInteger(p.smallDeliveryQtyThreshold) ? p.smallDeliveryQtyThreshold : 0;
+    if (th > 0 && qty >= th) return `「${methodName}」は、「${p.name}」が ${th} 点以上のご注文では選べません（${qty} 点）。他の配送方法をお選びください`;
+  }
+  const totalTh = Number.isInteger(db.settings.smallDeliveryTotalQtyThreshold) ? db.settings.smallDeliveryTotalQtyThreshold : 0;
+  const totalQty = items.reduce((sum, it) => sum + (it.qty || 0), 0);
+  if (totalTh > 0 && totalQty >= totalTh) {
+    return `「${methodName}」は、合計 ${totalTh} 点以上のご注文では選べません（合計 ${totalQty} 点）。他の配送方法をお選びください`;
+  }
+  return null;
+}
 /* 個数制限・ランク制限の判定（オンライン注文の確定時にサーバー側で必ず行う）。
    items は合算済み明細 [{product, qty}]、member はログイン中の会員または null（ゲスト）。
    オークション落札分（prizeFor）は落札者本人の購入手続きを妨げないため対象外。
@@ -825,7 +852,7 @@ function finalizeAuction(a) {
       condition: '', description: a.description || '', newBadge: false, noSmallDelivery: false, active: true,
       // 落札時点の全体設定を明示的に固定する（後で全体設定を変えても落札分の商品価格の税区分は変わらない）
       taxMode: taxModeOf(db.settings.taxMode),
-      maxQtyPerOrder: 0, maxQtyPerMember: 0, minRank: '', // 落札分の購入手続きに個数・ランク制限は付けない
+      maxQtyPerOrder: 0, maxQtyPerMember: 0, minRank: '', smallDeliveryQtyThreshold: 0, // 落札分の購入手続きに個数・ランク制限は付けない（小型配送の個数しきい値も付けない。全体の合計点数しきい値のみ通常どおり適用）
       image: a.image || '', createdAt: new Date().toISOString(),
       barcode: nextProductBarcode(), // 商品バーコードは落札分の非公開商品にも発行する（番号の一意性を保つため）
       prizeFor: a.id, prizeWinnerId: top.memberId, // 落札者専用の非公開商品（通常の商品一覧には出さない）
@@ -907,6 +934,7 @@ route('GET', '/api/public', async (req, res) => {
     shop: { name: s.shopName, icon: imageUrlOrEmpty(s.shopIcon), taxMode: taxModeOf(s.taxMode), address: s.address, hours: s.hours, legal: s.legal, shipFrom: s.shipFrom, originPrefecture: s.originPrefecture || '兵庫県' },
     deliveryMethods: activeDeliveryMethods().map(deliveryMethodPublic),
     freeShippingThreshold: yen(s.freeShippingThreshold),
+    smallDeliveryTotalQtyThreshold: Number.isInteger(s.smallDeliveryTotalQtyThreshold) ? s.smallDeliveryTotalQtyThreshold : 0,
     prefectures: PREFECTURES,
     areas: AREAS,
     stripeEnabled: stripeEnabled(),
@@ -1145,10 +1173,11 @@ route('POST', '/api/orders', async (req, res) => {
   const limitErr = purchaseLimitError(
     mergedItems.map((it) => ({ product: db.products.find((x) => x.id === it.productId), qty: it.qty })), m);
   if (limitErr) return send(res, 400, { ok: false, error: limitErr });
-  // 小型配送不可の商品が含まれる注文では、小型扱いの配送方法は選べない
+  // 小型配送不可の商品・個数しきい値に達した商品・合計点数しきい値に達した注文では、
+  // 小型扱いの配送方法は選べない（判定は合算済み明細で行う）
   if (method.small) {
-    const hasNoSmall = mergedItems.some((it) => { const p = db.products.find((x) => x.id === it.productId); return p && p.noSmallDelivery; });
-    if (hasNoSmall) return send(res, 400, { ok: false, error: `「${method.name}」は、小型配送できない商品が含まれているため選べません` });
+    const smallErr = smallDeliveryError(mergedItems.map((it) => ({ product: db.products.find((x) => x.id === it.productId), qty: it.qty })), method);
+    if (smallErr) return send(res, 400, { ok: false, error: smallErr });
   }
   const siteTaxMode = taxModeOf(db.settings.taxMode);
   const items = mergedItems.map((it) => {
@@ -1321,6 +1350,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.settings.phone = ''; db.settings.invoiceNumber = '';
   db.settings.shipFrom = '兵庫県'; db.settings.originPrefecture = '兵庫県';
   db.settings.freeShippingThreshold = 0;
+  db.settings.smallDeliveryTotalQtyThreshold = 0; // 合計点数の小型配送しきい値も初期値（なし）に戻す
   db.settings.taxMode = 'incl'; // 価格表示もデフォルト（消費税込み）に戻す
   // ポイント設定も店舗ポリシーとして初期値に戻す（データ保持時は残高・履歴はそのまま残る）
   db.settings.pointsEnabled = true; db.settings.pointEarnAmount = 100; db.settings.pointEarnPoints = 1;
@@ -1352,6 +1382,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
       shopName: s.shopName, shopIcon: imageUrlOrEmpty(s.shopIcon), taxMode: taxModeOf(s.taxMode), address: s.address, hours: s.hours, phone: s.phone || '', invoiceNumber: s.invoiceNumber || '', legal: s.legal, shipFrom: s.shipFrom,
       originPrefecture: s.originPrefecture || '兵庫県',
       freeShippingThreshold: yen(s.freeShippingThreshold),
+      smallDeliveryTotalQtyThreshold: Number.isInteger(s.smallDeliveryTotalQtyThreshold) ? s.smallDeliveryTotalQtyThreshold : 0,
       pointsEnabled: pointSettingsView().enabled,
       pointEarnAmount: pointSettingsView().earnAmount,
       pointEarnPoints: pointSettingsView().earnPoints,
@@ -1574,15 +1605,16 @@ function productFromBody(b, base) {
   if (b.maxQtyPerOrder !== undefined) p.maxQtyPerOrder = (b.maxQtyPerOrder === '' || b.maxQtyPerOrder === null) ? 0 : Number(b.maxQtyPerOrder);
   if (b.maxQtyPerMember !== undefined) p.maxQtyPerMember = (b.maxQtyPerMember === '' || b.maxQtyPerMember === null) ? 0 : Number(b.maxQtyPerMember);
   if (b.minRank !== undefined) p.minRank = PRODUCT_MIN_RANKS.includes(b.minRank) ? b.minRank : '';
+  if (b.smallDeliveryQtyThreshold !== undefined) p.smallDeliveryQtyThreshold = (b.smallDeliveryQtyThreshold === '' || b.smallDeliveryQtyThreshold === null) ? 0 : Number(b.smallDeliveryQtyThreshold);
   if (b.active !== undefined) p.active = !!b.active;
   return p;
 }
 /* 個数制限・ランク制限の入力検証（不正値は保存前に400で弾く） */
 function validateProductLimits(b) {
-  for (const k of ['maxQtyPerOrder', 'maxQtyPerMember']) {
+  for (const k of ['maxQtyPerOrder', 'maxQtyPerMember', 'smallDeliveryQtyThreshold']) {
     if (b[k] !== undefined && b[k] !== '' && b[k] !== null) {
       const v = Number(b[k]);
-      if (!Number.isInteger(v) || v < 0 || v > 9999) return '個数制限は0〜9,999の整数で入力してください（0＝制限なし）';
+      if (!Number.isInteger(v) || v < 0 || v > 9999) return '個数制限・小型配送不可の個数は0〜9,999の整数で入力してください（0＝制限なし）';
     }
   }
   if (b.minRank !== undefined && !PRODUCT_MIN_RANKS.includes(b.minRank)) return 'ランク制限の設定が不正です';
@@ -1598,7 +1630,7 @@ route('POST', '/api/admin/products', async (req, res) => {
   const p = productFromBody(b, {
     id: uid(), name: '', category: '', price: 0, salePrice: null, stock: 0,
     condition: '', description: '', newBadge: false, noSmallDelivery: false, taxMode: '',
-    maxQtyPerOrder: 0, maxQtyPerMember: 0, minRank: '', active: true, image: imageUrlOrEmpty(b.image),
+    maxQtyPerOrder: 0, maxQtyPerMember: 0, minRank: '', smallDeliveryQtyThreshold: 0, active: true, image: imageUrlOrEmpty(b.image),
     createdAt: new Date().toISOString(),
   });
   // 画像URLが指定された場合は、その画像を取得して商品画像として設定する（ファイルアップロードより優先）
@@ -1738,6 +1770,11 @@ route('PUT', '/api/admin/settings', async (req, res) => {
     db.settings.originPrefecture = b.originPrefecture;
   }
   if (b.freeShippingThreshold !== undefined) db.settings.freeShippingThreshold = Math.max(0, yen(b.freeShippingThreshold));
+  if (b.smallDeliveryTotalQtyThreshold !== undefined) {
+    const v = (b.smallDeliveryTotalQtyThreshold === '' || b.smallDeliveryTotalQtyThreshold === null) ? 0 : Number(b.smallDeliveryTotalQtyThreshold);
+    if (!Number.isInteger(v) || v < 0 || v > 9999) return send(res, 400, { ok: false, error: '合計点数による小型配送不可のしきい値は0〜9,999の整数で入力してください（0＝なし）' });
+    db.settings.smallDeliveryTotalQtyThreshold = v;
+  }
   if (b.taxMode !== undefined) {
     if (!TAX_MODES.includes(b.taxMode)) return send(res, 400, { ok: false, error: '価格表示（消費税）の設定が不正です' });
     db.settings.taxMode = b.taxMode;
