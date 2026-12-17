@@ -344,7 +344,7 @@ function defaultDB() {
     },
     rankTiers: defaultRankTiers(), // 会員ランク設定（管理画面で変更可。譲渡用リセットで初期値に戻る）
     products: [], orders: [], members: [], sessions: [], auctions: [], notices: [], pointLedger: [], printJobs: [],
-    purchaseReceipts: [], // 仕入レシート保管（店舗管理のみ。公開API・お客様画面には出さない）
+    purchaseReceipts: [], // レシート保管（仕入／備品。店舗管理のみ。公開API・お客様画面には出さない）
     labelHistory: [], // ラベル印刷記録の変更履歴（「一つ戻る」用・直近20件。店舗管理のみ）
     linkOutbox: [], linkInboxIds: [], linkSentIds: [], linkActivity: [], linkStockMirror: [],
   };
@@ -381,20 +381,23 @@ function loadDB() {
     if (!Array.isArray(db.auctions)) db.auctions = [];
     if (!Array.isArray(db.notices)) db.notices = [];
     if (!Array.isArray(db.pointLedger)) db.pointLedger = [];
-    // 仕入レシート保管は後から追加した項目。旧データは空で補完し、不正な記録・
-    // 存在しない商品への紐付け・パスを含む画像ファイル名は取り除く
+    // レシート保管は後から追加した項目。旧データは空で補完し、不正な記録・
+    // 存在しない商品への紐付け・パスを含む画像ファイル名は取り除く。
+    // 区分（category）が無い旧レシートは仕入として移行し、備品は商品に紐付けない
     if (!Array.isArray(db.purchaseReceipts)) db.purchaseReceipts = [];
     {
       const productIds = new Set(db.products.map((p) => p.id));
       db.purchaseReceipts = db.purchaseReceipts.filter((r) => r && typeof r === 'object' && typeof r.id === 'string').map((r) => ({
         id: r.id,
+        category: r.category === 'supplies' ? 'supplies' : 'purchase',
+        item: typeof r.item === 'string' ? r.item : '',
         number: typeof r.number === 'string' ? r.number : '',
         store: typeof r.store === 'string' ? r.store : '',
         date: typeof r.date === 'string' ? r.date : '',
         amount: Number.isInteger(r.amount) && r.amount >= 0 ? r.amount : 0,
         memo: typeof r.memo === 'string' ? r.memo : '',
         imageFile: (typeof r.imageFile === 'string' && /^[A-Za-z0-9._-]+$/.test(r.imageFile)) ? r.imageFile : '',
-        productIds: Array.isArray(r.productIds) ? [...new Set(r.productIds.filter((id) => productIds.has(id)))] : [],
+        productIds: r.category === 'supplies' ? [] : (Array.isArray(r.productIds) ? [...new Set(r.productIds.filter((id) => productIds.has(id)))] : []),
         createdAt: typeof r.createdAt === 'string' ? r.createdAt : new Date(0).toISOString(),
         updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : (typeof r.createdAt === 'string' ? r.createdAt : new Date(0).toISOString()),
       }));
@@ -968,9 +971,11 @@ function needAdmin(req, res) {
   return true;
 }
 
-/* ---- 仕入レシート保管（店舗管理のみ） ----
+/* ---- レシート保管（仕入／備品・店舗管理のみ） ----
    「この商品を買って、ここで販売している」証明として、仕入時のレシート番号・
-   画像を商品に紐付けて保管する。レシート番号か画像のどちらか（両方でも可）が必須。
+   画像を商品に紐付けて保管する。備品（スリーブ・プリンター等）のレシートも
+   品目・用途付きで保管でき、備品は商品に紐付けない。
+   レシート番号か画像のどちらか（両方でも可）が必須。
    画像は公開フォルダに置かず DATA_DIR/purchase-receipts に保存し、管理認証付き
    エンドポイントでのみ配信する。公開API・お客様画面・連携イベントには一切出さない。
    買取連携の下書き商品にも同じように紐付けられる（買取記録とは別の購入証明）。
@@ -992,13 +997,32 @@ function purchaseReceiptView(r) {
     .filter(Boolean)
     .map(receiptProductSummary);
   return {
-    id: r.id, number: r.number || '', store: r.store || '', date: r.date || '',
+    id: r.id, category: r.category === 'supplies' ? 'supplies' : 'purchase',
+    categoryLabel: r.category === 'supplies' ? '備品' : '仕入',
+    item: r.item || '',
+    number: r.number || '', store: r.store || '', date: r.date || '',
     amount: yen(r.amount), memo: r.memo || '',
     hasImage: !!r.imageFile,
     imageUrl: r.imageFile ? '/api/admin/purchase-receipts/' + r.id + '/image' : '',
     productIds: products.map((p) => p.id), products,
     createdAt: r.createdAt, updatedAt: r.updatedAt,
   };
+}
+/* 区分ごとの件数・合計金額（全期間／今月）。今月は購入日（YYYY-MM-DD）の
+   年月が日本時間の今月と一致する分だけを数える（購入日なしは今月に含めない） */
+function purchaseReceiptSummary() {
+  const month = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 7);
+  const blank = () => ({ count: 0, total: 0, monthTotal: 0 });
+  const summary = { all: blank(), purchase: blank(), supplies: blank(), month };
+  for (const r of ensurePurchaseReceipts()) {
+    const cat = r.category === 'supplies' ? 'supplies' : 'purchase';
+    for (const key of ['all', cat]) {
+      summary[key].count += 1;
+      summary[key].total += yen(r.amount);
+      if (String(r.date || '').slice(0, 7) === month) summary[key].monthTotal += yen(r.amount);
+    }
+  }
+  return summary;
 }
 function deleteReceiptImageFile(r) {
   if (r && r.imageFile && /^[A-Za-z0-9._-]+$/.test(r.imageFile)) {
@@ -1021,10 +1045,15 @@ function saveReceiptImage(receiptId, data) {
    戻り値 { fields } または { error }。画像の有無は呼び出し側で最終判定する */
 function parsePurchaseReceiptBody(b, base) {
   const pick = (key, cur) => (b[key] !== undefined ? b[key] : cur);
+  const categoryRaw = pick('category', base ? base.category : 'purchase');
+  if (categoryRaw !== 'purchase' && categoryRaw !== 'supplies') return { error: '区分は仕入か備品を選んでください' };
+  const category = categoryRaw;
+  const item = String(pick('item', base ? base.item : '') || '').trim();
   const number = String(pick('number', base ? base.number : '') || '').trim();
   const store = String(pick('store', base ? base.store : '') || '').trim();
   const date = String(pick('date', base ? base.date : '') || '').trim();
   const memo = String(pick('memo', base ? base.memo : '') || '').trim();
+  if (item.length > 200) return { error: '品目・用途が長すぎます（200文字まで）' };
   if (number.length > 100) return { error: 'レシート番号が長すぎます（100文字まで）' };
   if (store.length > 100) return { error: '購入店名が長すぎます（100文字まで）' };
   if (memo.length > 2000) return { error: 'メモが長すぎます（2000文字まで）' };
@@ -1046,7 +1075,9 @@ function parsePurchaseReceiptBody(b, base) {
       if (!db.products.some((p) => p.id === id)) return { error: '紐付ける商品が見つかりません' };
     }
   }
-  return { fields: { number, store, date, amount, memo, productIds } };
+  // 備品レシートは商品に紐付けない（仕入から備品へ変えた場合も紐付けを外す）
+  if (category === 'supplies') productIds = [];
+  return { fields: { category, item, number, store, date, amount, memo, productIds } };
 }
 /* お客様向けの注文表現（StripeセッションIDなど内部情報は含めない） */
 function orderPublic(o) {
@@ -2454,7 +2485,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
     db.settings.productBarcodeSeq = 0; // 商品を全消去したときだけ連番も初期化（データ保持時はバーコード・連番とも保持）
     db.settings.deliveryMethods = defaultDeliveryMethods();
     db.sessions = [];
-    // 仕入レシートは全消去モードでのみ消す（データ保持モードでは店舗の記録として残す）
+    // レシート保管（仕入・備品）は全消去モードでのみ消す（データ保持モードでは店舗の記録として残す）
     db.purchaseReceipts = [];
     for (const f of fs.readdirSync(UPLOAD_DIR)) { try { fs.unlinkSync(path.join(UPLOAD_DIR, f)); } catch {} }
     try { for (const f of fs.readdirSync(RECEIPT_DIR)) { try { fs.unlinkSync(path.join(RECEIPT_DIR, f)); } catch {} } } catch {}
@@ -2992,7 +3023,7 @@ route('DELETE', '/api/admin/products/:id', async (req, res, p) => {
   const prod = db.products.find((x) => x.id === p.id);
   if (prod) deleteUploadFile(prod.image);
   db.products = db.products.filter((x) => x.id !== p.id);
-  // 仕入レシート自体は店舗の記録として残し、削除した商品への紐付けだけ外す
+  // レシート自体は店舗の記録として残し、削除した商品への紐付けだけ外す
   for (const r of ensurePurchaseReceipts()) {
     if (Array.isArray(r.productIds) && r.productIds.includes(p.id)) {
       r.productIds = r.productIds.filter((id) => id !== p.id);
@@ -3027,15 +3058,20 @@ route('DELETE', '/api/admin/products/:id/image', async (req, res, p) => {
   saveDB();
   send(res, 200, { ok: true, product: adminProduct(prod) });
 });
-/* ---- 仕入レシート保管 API（店舗管理のみ） ---- */
+/* ---- レシート保管 API（仕入／備品・店舗管理のみ） ---- */
 route('GET', '/api/admin/purchase-receipts', async (req, res) => {
   if (!needAdmin(req, res)) return;
   const params = new URL(req.url, 'http://localhost').searchParams;
   const q = String(params.get('q') || '').trim().toLowerCase();
   const sort = params.get('sort') || 'dateDesc';
+  const category = params.get('category') || 'all';
+  if (!['all', 'purchase', 'supplies'].includes(category)) {
+    return send(res, 400, { ok: false, error: '区分の指定が不正です' });
+  }
   let list = ensurePurchaseReceipts().map(purchaseReceiptView);
+  if (category !== 'all') list = list.filter((r) => r.category === category);
   if (q) {
-    list = list.filter((r) => [r.number, r.store, r.memo, ...r.products.map((p) => p.name)]
+    list = list.filter((r) => [r.categoryLabel, r.item, r.number, r.store, r.memo, ...r.products.map((p) => p.name)]
       .some((s) => String(s || '').toLowerCase().includes(q)));
   }
   const byDate = (a, b) => String(a.date || '').localeCompare(String(b.date || ''))
@@ -3043,17 +3079,17 @@ route('GET', '/api/admin/purchase-receipts', async (req, res) => {
   if (sort === 'dateAsc') list.sort(byDate);
   else if (sort === 'createdDesc') list.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   else list.sort((a, b) => byDate(b, a));
-  send(res, 200, { ok: true, receipts: list });
+  send(res, 200, { ok: true, receipts: list, summary: purchaseReceiptSummary() });
 });
-/* 帳簿用CSV出力（番号・店名・日付・金額・紐付け商品）。管理認証必須 */
+/* 帳簿用CSV出力（区分・品目・番号・店名・日付・金額・紐付け商品）。管理認証必須 */
 route('GET', '/api/admin/purchase-receipts/export.csv', async (req, res) => {
   if (!needAdmin(req, res)) return;
   const escCsv = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-  const rows = [['レシート番号', '購入店名', '購入日', '購入金額', 'メモ', '画像', '紐付け商品', '登録日時']];
+  const rows = [['区分', '品目・用途', 'レシート番号', '購入店名', '購入日', '購入金額', 'メモ', '画像', '紐付け商品', '登録日時']];
   const list = ensurePurchaseReceipts().map(purchaseReceiptView)
     .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.createdAt).localeCompare(String(b.createdAt)));
   for (const r of list) {
-    rows.push([r.number, r.store, r.date, r.amount, r.memo, r.hasImage ? 'あり' : 'なし',
+    rows.push([r.categoryLabel, r.item, r.number, r.store, r.date, r.amount, r.memo, r.hasImage ? 'あり' : 'なし',
       r.products.map((p) => p.name).join(' / '), r.createdAt]);
   }
   const csv = '﻿' + rows.map((row) => row.map(escCsv).join(',')).join('\r\n') + '\r\n';
@@ -3154,13 +3190,13 @@ route('DELETE', '/api/admin/purchase-receipts/:id/image', async (req, res, p) =>
   saveDB();
   send(res, 200, { ok: true, receipt: purchaseReceiptView(r) });
 });
-/* 商品側から見た仕入レシート（商品編集画面用） */
+/* 商品側から見た仕入レシート（商品編集画面用。備品レシートは出さない） */
 route('GET', '/api/admin/products/:id/purchase-receipts', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
   const prod = db.products.find((x) => x.id === p.id);
   if (!prod) return send(res, 404, { ok: false, error: '商品が見つかりません' });
   const receipts = ensurePurchaseReceipts()
-    .filter((r) => (r.productIds || []).includes(p.id))
+    .filter((r) => r.category !== 'supplies' && (r.productIds || []).includes(p.id))
     .map(purchaseReceiptView)
     .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
   send(res, 200, { ok: true, product: receiptProductSummary(prod), receipts });
@@ -3172,6 +3208,7 @@ route('POST', '/api/admin/products/:id/purchase-receipts', async (req, res, p) =
   const b = await readBody(req);
   const r = ensurePurchaseReceipts().find((x) => x.id === b.receiptId);
   if (!r) return send(res, 404, { ok: false, error: 'レシートが見つかりません' });
+  if (r.category === 'supplies') return send(res, 400, { ok: false, error: '備品レシートは商品に紐付けられません' });
   if (!Array.isArray(r.productIds)) r.productIds = [];
   if (!r.productIds.includes(p.id)) {
     r.productIds.push(p.id);
