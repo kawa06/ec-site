@@ -18,6 +18,10 @@ fs.mkdirSync(UPLOAD_DIR, { recursive: true });
    エンドポイント経由でのみ配信する（本人確認書類と同じ考え方） */
 const RECEIPT_DIR = path.join(DATA_DIR, 'purchase-receipts');
 fs.mkdirSync(RECEIPT_DIR, { recursive: true });
+/* レシート画像は1件につき複数枚（最大10枚）。1枚10MBまで、1回の送信合計15MBまで */
+const RECEIPT_IMAGE_MAX = 10;
+const RECEIPT_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
+const RECEIPT_IMAGES_TOTAL_MAX_BYTES = 15 * 1024 * 1024;
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
@@ -708,7 +712,11 @@ function loadDB() {
         date: typeof r.date === 'string' ? r.date : '',
         amount: Number.isInteger(r.amount) && r.amount >= 0 ? r.amount : 0,
         memo: typeof r.memo === 'string' ? r.memo : '',
-        imageFile: (typeof r.imageFile === 'string' && /^[A-Za-z0-9._-]+$/.test(r.imageFile)) ? r.imageFile : '',
+        // 画像は複数枚（imageFiles配列）。旧形式の単一 imageFile は配列の先頭へ移行する
+        imageFiles: [...new Set([
+          ...(Array.isArray(r.imageFiles) ? r.imageFiles : []),
+          ...(typeof r.imageFile === 'string' && r.imageFile ? [r.imageFile] : []),
+        ].filter((f) => typeof f === 'string' && /^[A-Za-z0-9._-]+$/.test(f)))].slice(0, RECEIPT_IMAGE_MAX),
         productIds: r.category === 'supplies' ? [] : (Array.isArray(r.productIds) ? [...new Set(r.productIds.filter((id) => productIds.has(id)))] : []),
         createdAt: typeof r.createdAt === 'string' ? r.createdAt : new Date(0).toISOString(),
         updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : (typeof r.createdAt === 'string' ? r.createdAt : new Date(0).toISOString()),
@@ -1519,7 +1527,7 @@ function needAdmin(req, res) {
    「この商品を買って、ここで販売している」証明として、仕入時のレシート番号・
    画像を商品に紐付けて保管する。備品（スリーブ・プリンター等）のレシートも
    品目・用途付きで保管でき、備品は商品に紐付けない。
-   レシート番号か画像のどちらか（両方でも可）が必須。
+   レシート番号か画像のどちらか（両方でも可）が必須。画像は1件に複数枚（最大10枚）貼れる。
    画像は公開フォルダに置かず DATA_DIR/purchase-receipts に保存し、管理認証付き
    エンドポイントでのみ配信する。公開API・お客様画面・連携イベントには一切出さない。
    買取連携の下書き商品にも同じように紐付けられる（買取記録とは別の購入証明）。
@@ -1546,8 +1554,10 @@ function purchaseReceiptView(r) {
     item: r.item || '',
     number: r.number || '', store: r.store || '', date: r.date || '',
     amount: yen(r.amount), memo: r.memo || '',
-    hasImage: !!r.imageFile,
-    imageUrl: r.imageFile ? '/api/admin/purchase-receipts/' + r.id + '/image' : '',
+    hasImage: receiptImageFiles(r).length > 0,
+    imageCount: receiptImageFiles(r).length,
+    imageUrl: receiptImageFiles(r).length ? '/api/admin/purchase-receipts/' + r.id + '/images/0' : '',
+    images: receiptImageFiles(r).map((f, i) => ({ index: i, url: '/api/admin/purchase-receipts/' + r.id + '/images/' + i })),
     productIds: products.map((p) => p.id), products,
     createdAt: r.createdAt, updatedAt: r.updatedAt,
   };
@@ -1568,22 +1578,56 @@ function purchaseReceiptSummary() {
   }
   return summary;
 }
-function deleteReceiptImageFile(r) {
-  if (r && r.imageFile && /^[A-Za-z0-9._-]+$/.test(r.imageFile)) {
-    try { fs.unlinkSync(path.join(RECEIPT_DIR, r.imageFile)); } catch {}
+/* レシートの画像ファイル名一覧。旧形式（単一 imageFile）も読めるようにする */
+function receiptImageFiles(r) {
+  if (!r) return [];
+  const list = [...(Array.isArray(r.imageFiles) ? r.imageFiles : []),
+    ...(typeof r.imageFile === 'string' && r.imageFile ? [r.imageFile] : [])];
+  return [...new Set(list.filter((f) => typeof f === 'string' && /^[A-Za-z0-9._-]+$/.test(f)))].slice(0, RECEIPT_IMAGE_MAX);
+}
+function deleteReceiptImageFiles(files) {
+  for (const f of files || []) {
+    if (/^[A-Za-z0-9._-]+$/.test(f)) {
+      try { fs.unlinkSync(path.join(RECEIPT_DIR, f)); } catch {}
+    }
   }
 }
-/* レシート画像（base64 data URL）の検証と保存。レシート全体の写真を想定し、
-   切り取りはしない。JPEG/PNG/WebP・10MBまで */
-function saveReceiptImage(receiptId, data) {
-  const m = /^data:image\/(jpeg|png|webp);base64,(.+)$/.exec(String(data || ''));
-  if (!m) throw Object.assign(new Error('JPEG/PNG/WebP画像が必要です'), { status: 400 });
-  const buf = Buffer.from(m[2], 'base64');
-  if (!buf.length || buf.length > 10 * 1024 * 1024) throw Object.assign(new Error('画像サイズが大きすぎます（10MBまで）'), { status: 400 });
-  const ext = m[1] === 'jpeg' ? 'jpg' : m[1];
-  const fname = `receipt-${receiptId}-${Date.now()}-${crypto.randomBytes(6).toString('hex')}.${ext}`;
-  fs.writeFileSync(path.join(RECEIPT_DIR, fname), buf);
-  return fname;
+/* リクエストから新規画像（base64 data URL）の配列を取り出す。
+   imageDataList（複数）／imageData・data（旧形式・1枚）の両方を受ける */
+function receiptImageDataList(b) {
+  const list = [];
+  if (Array.isArray(b.imageDataList)) list.push(...b.imageDataList);
+  if (b.imageData) list.push(b.imageData);
+  if (b.data && !b.imageData) list.push(b.data);
+  return list.filter((d) => typeof d === 'string' && d);
+}
+/* レシート画像（base64 data URL・複数）の検証と保存。レシート全体の写真を想定し、
+   切り取りはしない。JPEG/PNG/WebP・1枚10MBまで・合計15MBまで。
+   全部検証してから書き、失敗したら書いた分を消して何も残さない */
+function saveReceiptImages(receiptId, dataList) {
+  const decoded = [];
+  let total = 0;
+  for (const data of dataList) {
+    const m = /^data:image\/(jpeg|png|webp);base64,(.+)$/.exec(String(data || ''));
+    if (!m) throw Object.assign(new Error('JPEG/PNG/WebP画像が必要です'), { status: 400 });
+    const buf = Buffer.from(m[2], 'base64');
+    if (!buf.length || buf.length > RECEIPT_IMAGE_MAX_BYTES) throw Object.assign(new Error('画像サイズが大きすぎます（1枚10MBまで）'), { status: 400 });
+    total += buf.length;
+    if (total > RECEIPT_IMAGES_TOTAL_MAX_BYTES) throw Object.assign(new Error('画像の合計サイズが大きすぎます（合計15MBまで）。枚数を減らしてください'), { status: 400 });
+    decoded.push({ ext: m[1] === 'jpeg' ? 'jpg' : m[1], buf });
+  }
+  const fnames = [];
+  try {
+    for (const d of decoded) {
+      const fname = `receipt-${receiptId}-${Date.now()}-${crypto.randomBytes(6).toString('hex')}.${d.ext}`;
+      fs.writeFileSync(path.join(RECEIPT_DIR, fname), d.buf);
+      fnames.push(fname);
+    }
+  } catch (e) {
+    deleteReceiptImageFiles(fnames);
+    throw e;
+  }
+  return fnames;
 }
 /* レシート入力の検証・正規化。base は既存レコード（新規は null）。
    戻り値 { fields } または { error }。画像の有無は呼び出し側で最終判定する */
@@ -4456,11 +4500,11 @@ route('GET', '/api/admin/purchase-receipts', async (req, res) => {
 route('GET', '/api/admin/purchase-receipts/export.csv', async (req, res) => {
   if (!needAdmin(req, res)) return;
   const escCsv = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-  const rows = [['区分', '品目・用途', 'レシート番号', '購入店名', '購入日', '購入金額', 'メモ', '画像', '紐付け商品', '登録日時']];
+  const rows = [['区分', '品目・用途', 'レシート番号', '購入店名', '購入日', '購入金額', 'メモ', '画像', '画像枚数', '紐付け商品', '登録日時']];
   const list = ensurePurchaseReceipts().map(purchaseReceiptView)
     .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.createdAt).localeCompare(String(b.createdAt)));
   for (const r of list) {
-    rows.push([r.categoryLabel, r.item, r.number, r.store, r.date, r.amount, r.memo, r.hasImage ? 'あり' : 'なし',
+    rows.push([r.categoryLabel, r.item, r.number, r.store, r.date, r.amount, r.memo, r.hasImage ? 'あり' : 'なし', r.imageCount,
       r.products.map((p) => p.name).join(' / '), r.createdAt]);
   }
   const csv = '﻿' + rows.map((row) => row.map(escCsv).join(',')).join('\r\n') + '\r\n';
@@ -4476,13 +4520,17 @@ route('POST', '/api/admin/purchase-receipts', async (req, res) => {
   const b = await readBody(req);
   const parsed = parsePurchaseReceiptBody(b, null);
   if (parsed.error) return send(res, 400, { ok: false, error: parsed.error });
-  if (!parsed.fields.number && !b.imageData) {
+  const newImages = receiptImageDataList(b);
+  if (!parsed.fields.number && !newImages.length) {
     return send(res, 400, { ok: false, error: 'レシート番号か画像のどちらかが必要です' });
   }
+  if (newImages.length > RECEIPT_IMAGE_MAX) {
+    return send(res, 400, { ok: false, error: 'レシート画像は' + RECEIPT_IMAGE_MAX + '枚までです' });
+  }
   const now = new Date().toISOString();
-  const r = { id: uid(), ...parsed.fields, imageFile: '', createdAt: now, updatedAt: now };
-  if (b.imageData) {
-    try { r.imageFile = saveReceiptImage(r.id, b.imageData); }
+  const r = { id: uid(), ...parsed.fields, imageFiles: [], createdAt: now, updatedAt: now };
+  if (newImages.length) {
+    try { r.imageFiles = saveReceiptImages(r.id, newImages); }
     catch (e) { return send(res, e.status || 400, { ok: false, error: e.message }); }
   }
   ensurePurchaseReceipts().push(r);
@@ -4496,18 +4544,28 @@ route('PUT', '/api/admin/purchase-receipts/:id', async (req, res, p) => {
   const b = await readBody(req);
   const parsed = parsePurchaseReceiptBody(b, r);
   if (parsed.error) return send(res, 400, { ok: false, error: parsed.error });
-  const willHaveImage = !!b.imageData || (!!r.imageFile && b.removeImage !== true);
-  if (!parsed.fields.number && !willHaveImage) {
+  const currentFiles = receiptImageFiles(r);
+  const removeIdx = new Set(Array.isArray(b.removeImageIndexes)
+    ? b.removeImageIndexes.filter((i) => Number.isInteger(i) && i >= 0 && i < currentFiles.length) : []);
+  if (b.removeImage === true) currentFiles.forEach((f, i) => removeIdx.add(i)); // 旧形式：全部削除
+  const keptFiles = currentFiles.filter((f, i) => !removeIdx.has(i));
+  const removedFiles = currentFiles.filter((f, i) => removeIdx.has(i));
+  const newImages = receiptImageDataList(b);
+  if (keptFiles.length + newImages.length > RECEIPT_IMAGE_MAX) {
+    return send(res, 400, { ok: false, error: 'レシート画像は' + RECEIPT_IMAGE_MAX + '枚までです（現在' + keptFiles.length + '枚）' });
+  }
+  if (!parsed.fields.number && keptFiles.length + newImages.length === 0) {
     return send(res, 400, { ok: false, error: 'レシート番号か画像のどちらかが必要です' });
   }
-  let newImageFile = '';
-  if (b.imageData) {
-    try { newImageFile = saveReceiptImage(r.id, b.imageData); }
+  let savedFiles = [];
+  if (newImages.length) {
+    try { savedFiles = saveReceiptImages(r.id, newImages); }
     catch (e) { return send(res, e.status || 400, { ok: false, error: e.message }); }
   }
   Object.assign(r, parsed.fields);
-  if (newImageFile) { deleteReceiptImageFile(r); r.imageFile = newImageFile; }
-  else if (b.removeImage === true) { deleteReceiptImageFile(r); r.imageFile = ''; }
+  delete r.imageFile;
+  r.imageFiles = [...keptFiles, ...savedFiles];
+  deleteReceiptImageFiles(removedFiles);
   r.updatedAt = new Date().toISOString();
   saveDB();
   send(res, 200, { ok: true, receipt: purchaseReceiptView(r) });
@@ -4517,46 +4575,82 @@ route('DELETE', '/api/admin/purchase-receipts/:id', async (req, res, p) => {
   const list = ensurePurchaseReceipts();
   const r = list.find((x) => x.id === p.id);
   if (!r) return send(res, 404, { ok: false, error: 'レシートが見つかりません' });
-  deleteReceiptImageFile(r);
+  deleteReceiptImageFiles(receiptImageFiles(r));
   db.purchaseReceipts = list.filter((x) => x.id !== p.id);
   saveDB();
   send(res, 200, { ok: true });
 });
-/* レシート画像の配信（管理認証必須。公開URLにはしない） */
-route('GET', '/api/admin/purchase-receipts/:id/image', async (req, res, p) => {
+/* レシート画像の配信（管理認証必須。公開URLにはしない）。
+   複数枚は /images/:index、旧形式の /image は1枚目を返す */
+function sendReceiptImage(req, res, receiptId, index) {
   if (!needAdmin(req, res)) return;
-  const r = ensurePurchaseReceipts().find((x) => x.id === p.id);
-  if (!r || !r.imageFile || !/^[A-Za-z0-9._-]+$/.test(r.imageFile)) {
-    return send(res, 404, { ok: false, error: 'レシート画像が見つかりません' });
-  }
-  const f = path.join(RECEIPT_DIR, r.imageFile);
+  const r = ensurePurchaseReceipts().find((x) => x.id === receiptId);
+  const files = r ? receiptImageFiles(r) : [];
+  const fname = files[index];
+  if (!fname) return send(res, 404, { ok: false, error: 'レシート画像が見つかりません' });
+  const f = path.join(RECEIPT_DIR, fname);
   if (!fs.existsSync(f)) return send(res, 404, { ok: false, error: 'レシート画像が見つかりません' });
-  const ext = path.extname(r.imageFile).toLowerCase();
+  const ext = path.extname(fname).toLowerCase();
   const type = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
   res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'private, no-store' });
   fs.createReadStream(f).pipe(res);
+}
+route('GET', '/api/admin/purchase-receipts/:id/images/:index', async (req, res, p) => {
+  sendReceiptImage(req, res, p.id, Number(p.index));
 });
+route('GET', '/api/admin/purchase-receipts/:id/image', async (req, res, p) => {
+  sendReceiptImage(req, res, p.id, 0);
+});
+/* 画像の追加（複数枚まで。旧形式の1枚送信も追加として受ける） */
 route('POST', '/api/admin/purchase-receipts/:id/image', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
   const r = ensurePurchaseReceipts().find((x) => x.id === p.id);
   if (!r) return send(res, 404, { ok: false, error: 'レシートが見つかりません' });
   const b = await readBody(req);
-  let fname;
-  try { fname = saveReceiptImage(r.id, b.data || b.imageData); }
+  const newImages = receiptImageDataList(b);
+  if (!newImages.length) return send(res, 400, { ok: false, error: 'JPEG/PNG/WebP画像が必要です' });
+  const currentFiles = receiptImageFiles(r);
+  if (currentFiles.length + newImages.length > RECEIPT_IMAGE_MAX) {
+    return send(res, 400, { ok: false, error: 'レシート画像は' + RECEIPT_IMAGE_MAX + '枚までです（現在' + currentFiles.length + '枚）' });
+  }
+  let savedFiles;
+  try { savedFiles = saveReceiptImages(r.id, newImages); }
   catch (e) { return send(res, e.status || 400, { ok: false, error: e.message }); }
-  deleteReceiptImageFile(r);
-  r.imageFile = fname;
+  delete r.imageFile;
+  r.imageFiles = [...currentFiles, ...savedFiles];
   r.updatedAt = new Date().toISOString();
   saveDB();
   send(res, 200, { ok: true, receipt: purchaseReceiptView(r) });
 });
+/* 画像1枚の削除。番号が無く最後の1枚は消せない（番号か画像のどちらか必須のため） */
+route('DELETE', '/api/admin/purchase-receipts/:id/images/:index', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const r = ensurePurchaseReceipts().find((x) => x.id === p.id);
+  if (!r) return send(res, 404, { ok: false, error: 'レシートが見つかりません' });
+  const files = receiptImageFiles(r);
+  const index = Number(p.index);
+  if (!Number.isInteger(index) || index < 0 || index >= files.length) {
+    return send(res, 404, { ok: false, error: 'レシート画像が見つかりません' });
+  }
+  if (!r.number && files.length === 1) {
+    return send(res, 400, { ok: false, error: 'レシート番号が無いため、最後の画像は削除できません（番号を入れるか、レシートごと削除してください）' });
+  }
+  deleteReceiptImageFiles([files[index]]);
+  delete r.imageFile;
+  r.imageFiles = files.filter((f, i) => i !== index);
+  r.updatedAt = new Date().toISOString();
+  saveDB();
+  send(res, 200, { ok: true, receipt: purchaseReceiptView(r) });
+});
+/* 旧形式：画像を全部削除（番号がある場合のみ） */
 route('DELETE', '/api/admin/purchase-receipts/:id/image', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
   const r = ensurePurchaseReceipts().find((x) => x.id === p.id);
   if (!r) return send(res, 404, { ok: false, error: 'レシートが見つかりません' });
   if (!r.number) return send(res, 400, { ok: false, error: 'レシート番号が無いため、画像だけは削除できません（番号を入れるか、レシートごと削除してください）' });
-  deleteReceiptImageFile(r);
-  r.imageFile = '';
+  deleteReceiptImageFiles(receiptImageFiles(r));
+  delete r.imageFile;
+  r.imageFiles = [];
   r.updatedAt = new Date().toISOString();
   saveDB();
   send(res, 200, { ok: true, receipt: purchaseReceiptView(r) });
