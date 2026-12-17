@@ -84,12 +84,14 @@ const INQUIRY_STATUSES = ['未対応', '対応中', '完了'];
    先頭が全会員の初期ランクで、削除できず条件は常に0件・0円に固定する。
    初期値（新規・複製・譲渡用リセット時）は5段階。既存DBの保存済みランクは
    そのまま保持し、初期値へ寄せたり改名したりしない */
+/* pointEarnAmount/pointEarnPoints はランク別のポイント付与レート上書き
+   （◯円ごとに◯ポイント）。null＝店舗全体のレート（初期値300円=1ポイント）に従う */
 const DEFAULT_RANK_TIERS = [
-  { id: 'regular', name: 'ノーマル', minCount: 0, minAmount: 0, icon: '' },
-  { id: 'bronze', name: 'ブロンズ', minCount: 3, minAmount: 30000, icon: '' },
-  { id: 'silver', name: 'シルバー', minCount: 10, minAmount: 150000, icon: '' },
-  { id: 'gold', name: 'ゴールド', minCount: 25, minAmount: 500000, icon: '' },
-  { id: 'secret', name: 'シークレット', minCount: 50, minAmount: 1000000, icon: '' },
+  { id: 'regular', name: 'ノーマル', minCount: 0, minAmount: 0, icon: '', pointEarnAmount: null, pointEarnPoints: null },
+  { id: 'bronze', name: 'ブロンズ', minCount: 3, minAmount: 30000, icon: '', pointEarnAmount: null, pointEarnPoints: null },
+  { id: 'silver', name: 'シルバー', minCount: 10, minAmount: 150000, icon: '', pointEarnAmount: null, pointEarnPoints: null },
+  { id: 'gold', name: 'ゴールド', minCount: 25, minAmount: 500000, icon: '', pointEarnAmount: null, pointEarnPoints: null },
+  { id: 'secret', name: 'シークレット', minCount: 50, minAmount: 1000000, icon: '', pointEarnAmount: null, pointEarnPoints: null },
 ];
 const RANK_TIER_MIN = 2;
 const RANK_TIER_MAX = 10;
@@ -116,7 +118,12 @@ function normalizeRankTiers(input) {
     if (!Number.isInteger(t.minCount) || t.minCount < 0 || t.minCount > RANK_MIN_COUNT_MAX) return defaultRankTiers();
     if (!Number.isInteger(t.minAmount) || t.minAmount < 0 || t.minAmount > RANK_MIN_AMOUNT_MAX) return defaultRankTiers();
     const icon = (typeof t.icon === 'string' && t.icon.startsWith('/uploads/')) ? t.icon : '';
-    tiers.push({ id: t.id, name, minCount: i === 0 ? 0 : t.minCount, minAmount: i === 0 ? 0 : t.minAmount, icon });
+    // ランク別ポイント付与レート上書き：両方とも有効な整数のときだけ保持し、
+    // 片方だけ・不正値は null（全体レートに従う）にする。旧データは null で補完される
+    const pea = Number.isInteger(t.pointEarnAmount) && t.pointEarnAmount >= 1 && t.pointEarnAmount <= 1000000 ? t.pointEarnAmount : null;
+    const pep = Number.isInteger(t.pointEarnPoints) && t.pointEarnPoints >= 1 && t.pointEarnPoints <= 10000 ? t.pointEarnPoints : null;
+    tiers.push({ id: t.id, name, minCount: i === 0 ? 0 : t.minCount, minAmount: i === 0 ? 0 : t.minAmount, icon,
+      pointEarnAmount: (pea && pep) ? pea : null, pointEarnPoints: (pea && pep) ? pep : null });
   }
   for (let i = 1; i < tiers.length; i++) {
     if (tiers[i].minCount < tiers[i - 1].minCount || tiers[i].minAmount < tiers[i - 1].minAmount) return defaultRankTiers();
@@ -829,6 +836,9 @@ function loadDB() {
     for (const p of db.products) {
       if (p.salePrice === undefined) { p.salePrice = null; migrated = true; }
       if (p.newBadge === undefined) { p.newBadge = false; migrated = true; }
+      // ポイント限定商品は後から追加した項目。旧商品は通常商品（false・0）で補完する
+      if (typeof p.pointsOnly !== 'boolean') { p.pointsOnly = false; migrated = true; }
+      if (!Number.isInteger(p.requiredPoints) || p.requiredPoints < 0) { p.requiredPoints = 0; migrated = true; }
       if (typeof p.stock !== 'number') { p.stock = 0; migrated = true; }
       if (p.condition === undefined) { p.condition = ''; migrated = true; }
       if (p.description === undefined) { p.description = ''; migrated = true; }
@@ -955,6 +965,7 @@ function loadDB() {
       // オンライン注文のポイント利用・付与記録は後から追加した項目。
       // 既存注文は利用0・付与対象外として補完し、金額・残高は変えない（遡って付与しない）
       if (!Number.isInteger(o.pointsUsed) || o.pointsUsed < 0) { o.pointsUsed = 0; migrated = true; }
+      if (!Number.isInteger(o.pointsOnlyPoints) || o.pointsOnlyPoints < 0) { o.pointsOnlyPoints = 0; migrated = true; }
       if (!Number.isInteger(o.pointsDiscount) || o.pointsDiscount < 0) { o.pointsDiscount = o.pointsUsed; migrated = true; }
       if (typeof o.onlinePointsEligible !== 'boolean') { o.onlinePointsEligible = false; migrated = true; }
       if (!Number.isInteger(o.pointsEarnBase) || o.pointsEarnBase < 0) { o.pointsEarnBase = 0; migrated = true; }
@@ -1241,7 +1252,7 @@ function reqOrigin(req) {
 /* 販売価格：セール価格が設定されていればそちらを優先する */
 function effectivePrice(p) { return p.salePrice != null ? yen(p.salePrice) : yen(p.price); }
 /* ラベルに印字される価格（セール価格優先）。販売価格未設定の下書きは null（価格未設定） */
-function labelPriceOf(p) { return p.priceSet === false ? null : effectivePrice(p); }
+function labelPriceOf(p) { if (p.pointsOnly) return Number.isInteger(p.requiredPoints) && p.requiredPoints > 0 ? p.requiredPoints : null; return p.priceSet === false ? null : effectivePrice(p); }
 /* ラベル印刷済みとして記録する（印刷日時＋その時点のラベル価格スナップショット）。
    priceOverride は編集画面で未保存の価格で印刷した場合の印字価格。保存は呼び出し側で行う */
 function markLabelPrinted(prod, priceOverride) {
@@ -1304,7 +1315,10 @@ function publicProduct(p) {
     noSmallDelivery: productParcelSize(p) !== 'small',
     // 発送できる配送方法の制限（null＝全て可）。注文画面の選択可否・バッジ表示に必要
     allowedDeliveryMethodIds: productAllowedMethodIds(p),
-    effectivePrice: effectivePrice(p),
+    effectivePrice: p.pointsOnly ? 0 : effectivePrice(p), // ポイント限定商品のお金価格は0円（必要ポイント数で交換）
+    // ポイント限定商品：お金では買えず、必要ポイント数で交換する（会員ログイン必須）
+    pointsOnly: !!p.pointsOnly,
+    requiredPoints: Number.isInteger(p.requiredPoints) && p.requiredPoints > 0 ? p.requiredPoints : 0,
     soldOut: p.stock <= 0,
     lowStock: p.stock > 0 && p.stock <= LOW_STOCK,
   };
@@ -1476,10 +1490,10 @@ function expireUnpaidOrders(nowMs) {
    ランク実績は「支払い済み（paid）かつキャンセル以外」の注文で数える（オンライン・店頭POS共通）。
    金額は実際に支払った税込合計（total）。未払いの注文受付は、支払いが確定するまで実績に入らない */
 function rankTiersView() { return normalizeRankTiers(db.rankTiers); }
-function memberRankStats(memberId) {
+function memberRankStats(memberId, excludeOrderId) {
   let count = 0, amount = 0;
   for (const o of db.orders) {
-    if (o.memberId === memberId && o.paid && o.status !== 'キャンセル') { count++; amount += yen(o.total); }
+    if (o.memberId === memberId && o.paid && o.status !== 'キャンセル' && o.id !== excludeOrderId) { count++; amount += yen(o.total); }
   }
   // 支払い済みの追加請求（送料差額等）も実際に支払った額として累計金額に含める（件数は数えない）
   for (const c of ensureAdditionalCharges()) {
@@ -1496,9 +1510,9 @@ function memberRankStats(memberId) {
   }
   return { count, amount };
 }
-function rankForMember(memberId) {
+function rankForMember(memberId, excludeOrderId) {
   const tiers = rankTiersView();
-  const st = memberRankStats(memberId);
+  const st = memberRankStats(memberId, excludeOrderId);
   let level = 0;
   tiers.forEach((t, i) => { if (st.count >= t.minCount && st.amount >= t.minAmount) level = i; });
   return { tier: tiers[level], level, nextTier: level + 1 < tiers.length ? tiers[level + 1] : null, ...st };
@@ -1623,11 +1637,29 @@ function adminMemberView(m) {
    対象として1回だけ行う。追加請求も支払い確定時に請求額を対象に付与する。
    支払い済み注文のキャンセル・返金では付与を取り消し（残高がマイナスになる場合も
    台帳に残して管理画面で分かるようにする）、利用分は返還する */
-function pointSettingsView() {
-  return {
-    enabled: db.settings.pointsEnabled !== false,
+/* 会員の実効付与レート：現在ランクに上書き設定（◯円ごとに◯ポイント）があればそれ、
+   無ければ店舗全体のレート。判定は付与する時点（支払い確定時）のランクで行う */
+function earnRateForMember(member, excludeOrderId) {
+  const base = {
     earnAmount: Math.max(1, parseInt(db.settings.pointEarnAmount, 10) || 300),
     earnPoints: Math.max(1, parseInt(db.settings.pointEarnPoints, 10) || 1),
+    rankOverride: false,
+  };
+  if (!member) return base;
+  const tier = rankForMember(member.id, excludeOrderId).tier;
+  if (tier && Number.isInteger(tier.pointEarnAmount) && tier.pointEarnAmount >= 1
+    && Number.isInteger(tier.pointEarnPoints) && tier.pointEarnPoints >= 1) {
+    return { earnAmount: tier.pointEarnAmount, earnPoints: tier.pointEarnPoints, rankOverride: true };
+  }
+  return base;
+}
+function pointSettingsView(member, excludeOrderId) {
+  const rate = earnRateForMember(member || null, excludeOrderId);
+  return {
+    enabled: db.settings.pointsEnabled !== false,
+    earnAmount: rate.earnAmount,
+    earnPoints: rate.earnPoints,
+    rankOverride: rate.rankOverride,
     onlineEarnEnabled: db.settings.onlinePointsEarnEnabled !== false,
     onlineRedeemEnabled: db.settings.onlinePointsRedeemEnabled !== false,
     redeemMin: Math.min(1000000, Math.max(1, parseInt(db.settings.pointRedeemMin, 10) || 1)),
@@ -1635,9 +1667,9 @@ function pointSettingsView() {
     redeemYenPerPoint: 1,
   };
 }
-function pointsEarnSnapshot() {
-  const st = pointSettingsView();
-  return { enabled: st.enabled && st.onlineEarnEnabled, earnAmount: st.earnAmount, earnPoints: st.earnPoints };
+function pointsEarnSnapshot(member, excludeOrderId) {
+  const st = pointSettingsView(member || null, excludeOrderId);
+  return { enabled: st.enabled && st.onlineEarnEnabled, earnAmount: st.earnAmount, earnPoints: st.earnPoints, rankOverride: st.rankOverride };
 }
 function pointBalanceOf(memberId) {
   const member = db.members.find((m) => m.id === memberId);
@@ -1676,7 +1708,9 @@ function addPointEntry(member, type, points, purchaseAmount, memo, rate) {
   }, 'ec-points-' + entry.id);
   return entry;
 }
-const orderPointsUsed = (o) => Math.max(0, parseInt(o && o.pointsUsed, 10) || 0);
+const orderPointsUsed = (o) => Math.max(0, parseInt(o && o.pointsUsed, 10) || 0); // ポイント利用（値引き）分
+const orderPointsOnlyPoints = (o) => Math.max(0, parseInt(o && o.pointsOnlyPoints, 10) || 0); // ポイント限定商品の交換分
+const orderTotalPointsDeducted = (o) => orderPointsUsed(o) + orderPointsOnlyPoints(o);
 function orderMember(o) {
   if (!o || !o.memberId) return null;
   const m = db.members.find((x) => x.id === o.memberId);
@@ -1685,7 +1719,7 @@ function orderMember(o) {
 /* オンライン注文で確保した利用ポイントを返還する（冪等）。
    退会済み会員には返さない（退会時に残高は失効済みのため） */
 function restoreOrderPointsUsed(order, reason) {
-  const used = orderPointsUsed(order);
+  const used = orderTotalPointsDeducted(order);
   if (!used || order.pointsUsedRestoredAt) return 0;
   const member = orderMember(order);
   order.pointsUsedRestoredAt = new Date().toISOString();
@@ -1697,7 +1731,7 @@ function restoreOrderPointsUsed(order, reason) {
 /* キャンセルから戻した注文で、返還済みの利用ポイントを再度確保する。
    残高が足りなければ false（呼び出し側で復帰を止める） */
 function redeductOrderPointsUsed(order) {
-  const used = orderPointsUsed(order);
+  const used = orderTotalPointsDeducted(order);
   if (!used || !order.pointsUsedRestoredAt) return true;
   const member = orderMember(order);
   if (!member || pointBalanceOf(member.id) < used) return false;
@@ -1715,7 +1749,9 @@ function grantOnlineOrderPoints(order) {
   if (Number(order.pointsGranted) > 0 && !order.pointsGrantRevokedAt) return Number(order.pointsGranted);
   const member = orderMember(order);
   if (!member) return 0;
-  const snap = order.pointsEarnSnapshot || pointsEarnSnapshot();
+  // レートは支払い確定時点のランクで決める（注文時点のスナップショットは使わない）。
+  // この注文自体でランクアップしても、その注文には前のランクのレートを使う
+  const snap = pointsEarnSnapshot(member, order.id);
   if (!snap.enabled) return 0;
   const base = Math.max(0, parseInt(order.pointsEarnBase, 10) || 0);
   const earned = Math.floor(base / Math.max(1, snap.earnAmount || 300)) * Math.max(1, snap.earnPoints || 1);
@@ -1734,7 +1770,7 @@ function grantAdditionalChargePoints(charge, order) {
   if (!order || order.status === 'キャンセル') return 0;
   const member = orderMember(order);
   if (!member) return 0;
-  const snap = charge.pointsEarnSnapshot || pointsEarnSnapshot();
+  const snap = pointsEarnSnapshot(member); // 支払い確定時点のランクのレート
   if (!snap.enabled) return 0;
   const base = Math.max(0, yen(charge.amount));
   const earned = Math.floor(base / Math.max(1, snap.earnAmount || 300)) * Math.max(1, snap.earnPoints || 1);
@@ -2679,11 +2715,13 @@ function buildOrderReceipt(order, opts) {
   if (o.status === 'キャンセル') b.line('※取消済み', { bold: true });
   b.rule();
   for (const it of o.items || []) {
-    b.line(String(it.name || '') + (it.taxMode === 'excl' ? '（税別）' : ''));
-    b.amount('  ' + starYen(it.unitPrice) + ' x ' + yen(it.qty), starYen(yen(it.unitPrice) * yen(it.qty)));
+    b.line(String(it.name || '') + (it.pointsOnly ? '（ポイント限定）' : (it.taxMode === 'excl' ? '（税別）' : '')));
+    if (it.pointsOnly) b.amount('  ' + yen(it.requiredPoints).toLocaleString('ja-JP') + 'ポイント x ' + yen(it.qty), (yen(it.requiredPoints) * yen(it.qty)).toLocaleString('ja-JP') + 'ポイント');
+    else b.amount('  ' + starYen(it.unitPrice) + ' x ' + yen(it.qty), starYen(yen(it.unitPrice) * yen(it.qty)));
   }
   b.rule();
   b.amount('小計', starYen(o.subtotal));
+  if (orderPointsOnlyPoints(o) > 0) b.amount('ポイント限定商品（交換）', orderPointsOnlyPoints(o).toLocaleString('ja-JP') + 'ポイント');
   if (yen(o.shippingFee) > 0) b.amount('送料' + (o.deliveryMethodName ? '（' + o.deliveryMethodName + '）' : ''), starYen(o.shippingFee));
   if (yen(o.packingFee) > 0) b.amount('梱包料金', starYen(o.packingFee));
   if (orderPointsUsed(o) > 0) b.amount(`ポイント利用（${orderPointsUsed(o).toLocaleString('ja-JP')}ポイント）`, '-' + starYen(orderPointsUsed(o)));
@@ -2705,9 +2743,9 @@ function buildOrderReceipt(order, opts) {
   if (memberNumber) {
     b.rule();
     b.line('会員番号：' + memberNumber);
-    if (orderPointsUsed(o) > 0) b.line('利用ポイント：' + orderPointsUsed(o).toLocaleString('ja-JP') + 'ポイント');
+    if (orderTotalPointsDeducted(o) > 0) b.line('利用ポイント：' + orderTotalPointsDeducted(o).toLocaleString('ja-JP') + 'ポイント');
     if (granted > 0 && !o.pointsGrantRevokedAt) b.line('付与ポイント：' + granted.toLocaleString('ja-JP') + 'ポイント');
-    if (balance != null && (o.channel === 'store' || granted > 0 || orderPointsUsed(o) > 0)) {
+    if (balance != null && (o.channel === 'store' || granted > 0 || orderTotalPointsDeducted(o) > 0)) {
       b.line('ポイント残高：' + yen(balance).toLocaleString('ja-JP') + 'ポイント');
     }
   }
@@ -2738,9 +2776,11 @@ function buildOrderInvoice(order, opts) {
   b.line('領収書番号：' + (o.number || ''));
   b.rule();
   for (const it of o.items || []) {
-    b.line(String(it.name || '') + (it.taxMode === 'excl' ? '（税別）' : ''));
-    b.amount('  ' + starYen(it.unitPrice) + ' x ' + yen(it.qty), starYen(yen(it.unitPrice) * yen(it.qty)));
+    b.line(String(it.name || '') + (it.pointsOnly ? '（ポイント限定）' : (it.taxMode === 'excl' ? '（税別）' : '')));
+    if (it.pointsOnly) b.amount('  ' + yen(it.requiredPoints).toLocaleString('ja-JP') + 'ポイント x ' + yen(it.qty), (yen(it.requiredPoints) * yen(it.qty)).toLocaleString('ja-JP') + 'ポイント');
+    else b.amount('  ' + starYen(it.unitPrice) + ' x ' + yen(it.qty), starYen(yen(it.unitPrice) * yen(it.qty)));
   }
+  if (orderPointsOnlyPoints(o) > 0) b.amount('ポイント限定商品（交換）', orderPointsOnlyPoints(o).toLocaleString('ja-JP') + 'ポイント');
   if (yen(o.shippingFee) > 0) b.amount('送料' + (o.deliveryMethodName ? '（' + o.deliveryMethodName + '）' : ''), starYen(o.shippingFee));
   if (yen(o.packingFee) > 0) b.amount('梱包料金', starYen(o.packingFee));
   if (orderPointsUsed(o) > 0) b.amount(`ポイント利用（${orderPointsUsed(o).toLocaleString('ja-JP')}ポイント）`, '-' + starYen(orderPointsUsed(o)));
@@ -2776,7 +2816,7 @@ function buildProductLabel(product) {
   const b = createStarBuilder();
   const excl = effectiveTaxMode(p, db.settings.taxMode) === 'excl';
   b.line(p.name || '', { align: 'center', bold: true });
-  b.line(starYen(effectivePrice(p)) + (excl ? '（税別）' : ''), { align: 'center', bold: true });
+    b.line(p.pointsOnly ? (yen(p.requiredPoints).toLocaleString('ja-JP') + 'ポイント限定') : (starYen(effectivePrice(p)) + (excl ? '（税別）' : '')), { align: 'center', bold: true });
   b.barcode(p.barcode || '');
   b.cut();
   return b.build();
@@ -3892,7 +3932,7 @@ route('GET', '/api/member/me', async (req, res) => {
   send(res, 200, {
     ok: true, member: memberPublic(m), orders,
     messageUnreadCount: inquiryCustomerUnreadCount(m.id), // マイページ・下部ナビの未読バッジ用
-    points: { balance: pointBalanceOf(m.id), settings: pointSettingsView(), history: pointHistoryOf(m.id) },
+    points: { balance: pointBalanceOf(m.id), settings: pointSettingsView(m), history: pointHistoryOf(m.id) },
   });
 });
 /* 会員プロフィールの編集：ログイン中の会員本人だけが、自分の氏名・電話・郵便番号・住所を変更できる（メールは変更対象外） */
@@ -4404,7 +4444,12 @@ route('POST', '/api/orders', async (req, res) => {
     const p = db.products.find((x) => x.id === it.productId);
     // 明細ごとに注文時点の有効区分（商品設定優先・無ければ全体設定）と
     // 梱包料金の設定をスナップショットする
-    return { productId: p.id, name: p.name, qty: parseInt(it.qty, 10), unitPrice: effectivePrice(p), image: p.image || '', taxMode: effectiveTaxMode(p, siteTaxMode),
+    // ポイント限定商品はお金の単価0円・必要ポイント数をスナップショットする（税区分は税込み扱いで課税しない）
+    return { productId: p.id, name: p.name, qty: parseInt(it.qty, 10),
+      unitPrice: p.pointsOnly ? 0 : effectivePrice(p), image: p.image || '',
+      taxMode: p.pointsOnly ? 'incl' : effectiveTaxMode(p, siteTaxMode),
+      pointsOnly: !!p.pointsOnly,
+      requiredPoints: p.pointsOnly ? (Number.isInteger(p.requiredPoints) && p.requiredPoints > 0 ? p.requiredPoints : 0) : 0,
       packingFeeMode: productPackingModeOf(p.packingFeeMode), packingFee: packingFeeOf(p.packingFee, 0),
       parcelSize: productParcelSize(p) };
   });
@@ -4424,7 +4469,20 @@ route('POST', '/api/orders', async (req, res) => {
      送料・梱包料金には使えない。値引きは税別／税込明細へ金額比で按分し、
      税別分だけ課税対象額を減らして消費税を計算し直す。
      利用分は注文確定時に台帳から差し引いて確保する（二重使用防止） */
-  const pointSettings = pointSettingsView();
+  const pointSettings = pointSettingsView(m);
+  /* ポイント限定商品：必要ポイント合計。会員ログイン必須で、残高から差し引く。
+     通常商品のポイント利用（値引き）と混ざる注文では、合計が残高を超えないこと。
+     付与はお金で払った通常商品分だけ（pointsEarnBase は単価0円のため自動で除かれる） */
+  const pointsOnlyPoints = items.reduce((sum, it) => sum + (it.pointsOnly ? it.requiredPoints * it.qty : 0), 0);
+  if (items.some((it) => it.pointsOnly)) {
+    if (!m || m.withdrawn) return send(res, 400, { ok: false, error: 'ポイント限定商品は会員ログインが必要です。ログインしてからご注文ください' });
+    if (!pointSettings.enabled) return send(res, 400, { ok: false, error: 'ポイントは現在停止中のため、ポイント限定商品は交換できません' });
+    if (pointsOnlyPoints < 1) return send(res, 400, { ok: false, error: 'ポイント限定商品の必要ポイント数が設定されていません' });
+    const bal0 = pointBalanceOf(m.id);
+    if (pointsOnlyPoints > bal0) {
+      return send(res, 400, { ok: false, error: `ポイントが不足しています（必要 ${pointsOnlyPoints.toLocaleString('ja-JP')} ポイント・残高 ${bal0.toLocaleString('ja-JP')} ポイント）` });
+    }
+  }
   let pointsUsed = 0;
   if (b.pointsUsed !== undefined && b.pointsUsed !== null && b.pointsUsed !== '') {
     const v = Number(b.pointsUsed);
@@ -4443,9 +4501,9 @@ route('POST', '/api/orders', async (req, res) => {
     if (pointsUsed > maxByPercent) {
       return send(res, 400, { ok: false, error: `この注文で使えるポイントは商品小計の${pointSettings.redeemMaxPercent}%まで（最大 ${maxByPercent.toLocaleString('ja-JP')} ポイント）です` });
     }
-    const balance = pointBalanceOf(m.id);
+    const balance = pointBalanceOf(m.id) - pointsOnlyPoints;
     if (pointsUsed > balance) {
-      return send(res, 400, { ok: false, error: `ポイント残高が不足しています（残高 ${balance.toLocaleString('ja-JP')} ポイント）` });
+      return send(res, 400, { ok: false, error: `ポイント残高が不足しています（ポイント限定商品分を引いた残高 ${Math.max(0, balance).toLocaleString('ja-JP')} ポイント）` });
     }
   }
   const exclItemBase = items.reduce((sum, it) => sum + (it.taxMode === 'excl' ? it.unitPrice * it.qty : 0), 0);
@@ -4474,7 +4532,7 @@ route('POST', '/api/orders', async (req, res) => {
      送料・梱包料金は対象に含めない */
   const pointsEarnBase = discountedInclBase + discountedExclBase + Math.floor(discountedExclBase / 10);
   const orderTotal = subtotal - pointsUsed + shippingFee + packingFee + taxAmount;
-  if (pointsUsed > 0 && stripeEnabled() && orderTotal > 0 && orderTotal < 50) {
+  if ((pointsUsed + pointsOnlyPoints) > 0 && stripeEnabled() && orderTotal > 0 && orderTotal < 50) {
     return send(res, 400, { ok: false, error: 'カード決済は50円からです。使用ポイントを減らして合計を50円以上にするか、ポイントで全額（送料・梱包料金含む）をお支払いください' });
   }
   db.settings.orderSeq += 1;
@@ -4488,13 +4546,13 @@ route('POST', '/api/orders', async (req, res) => {
     parcelSize, shippingSize,
     parcelTotalQty: sizeUp.totalQty, parcelSizeUnits: sizeUp.units, parcelSmallQty: sizeUp.smallQty, parcelSmallUnits: sizeUp.smallUnits, effectiveParcelSize: sizeUp.effectiveSize,
     subtotal, shippingFee, packingFee, packingBreakdown, taxMode, taxableBase, taxAmount,
-    pointsUsed, pointsDiscount: pointsUsed, pointsEarnBase,
-    onlinePointsEligible: !!m, pointsEarnSnapshot: pointsEarnSnapshot(),
+    pointsUsed, pointsDiscount: pointsUsed, pointsOnlyPoints, pointsEarnBase,
+    onlinePointsEligible: !!m, pointsEarnSnapshot: pointsEarnSnapshot(m),
     pointsGranted: 0, pointEntryId: null, pointsUsedEntryId: null,
     pointsUsedRestoredAt: null, pointsGrantRevokedAt: null,
     total: orderTotal,
     status: '注文受付',
-    payMethod: (orderTotal === 0 && pointsUsed > 0) ? 'points' : (stripeEnabled() ? 'stripe' : 'order-only'),
+    payMethod: (orderTotal === 0 && (pointsUsed + pointsOnlyPoints) > 0) ? 'points' : (stripeEnabled() ? 'stripe' : 'order-only'),
     paid: false, paidAt: null, stripeSessionId: null, stockDeducted: false,
     cancelReason: '', cancelledAt: null, autoCancelled: false,
     refundRequired: false, refundError: '', refundedAt: null,
@@ -4505,14 +4563,16 @@ route('POST', '/api/orders', async (req, res) => {
   // 注文のみモードでも同じで、店舗が入金確認して支払い済みにした時点で減る
   db.orders.push(order);
   // 利用ポイントは注文確定時に差し引いて確保する（未払いの間も二重に使えない）
-  if (pointsUsed > 0 && m) {
-    const entry = addPointEntry(m, 'use', -pointsUsed, null,
-      `オンライン注文で利用（未払い） ${order.number}`, null);
+  if ((pointsUsed + pointsOnlyPoints) > 0 && m) {
+    const memo = pointsOnlyPoints > 0
+      ? `ポイント限定商品と交換${pointsUsed > 0 ? '＋オンライン注文で利用' : ''}（未払い） ${order.number}`
+      : `オンライン注文で利用（未払い） ${order.number}`;
+    const entry = addPointEntry(m, 'use', -(pointsUsed + pointsOnlyPoints), null, memo, null);
     order.pointsUsedEntryId = entry.id;
   }
   /* 合計0円（ポイントで商品代金・送料・梱包料金・消費税まで全額支払い）の注文は
      Stripeを通さず、その場で支払い済みにして在庫を減らし、ポイントも付与する */
-  const zeroTotalPaid = order.total === 0 && pointsUsed > 0;
+  const zeroTotalPaid = order.total === 0 && (pointsUsed + pointsOnlyPoints) > 0;
   if (zeroTotalPaid) {
     order.paid = true;
     order.paidAt = new Date().toISOString();
@@ -4596,7 +4656,8 @@ async function createCheckoutSession(stripe, origin, o) {
       lineItems = [{ price_data: { currency: 'jpy', product_data: { name: '商品代金（ポイント利用後）' }, unit_amount: 0 }, quantity: 1 }];
     }
   } else {
-    lineItems = o.items.map((it) => ({
+    // ポイント限定商品（単価0円）はStripe明細に入れない（送料・梱包料金だけ請求する）
+    lineItems = o.items.filter((it) => yen(it.unitPrice) > 0).map((it) => ({
       price_data: { currency: 'jpy', product_data: { name: it.name }, unit_amount: it.unitPrice },
       quantity: it.qty,
     }));
@@ -4706,7 +4767,7 @@ route('POST', '/api/orders/checkout', async (req, res) => {
   const o = findCustomerOrder(req, b.number, b.phone);
   if (!o) return send(res, 404, { ok: false, error: '注文が見つかりません' });
   if (o.paid && o.status !== 'キャンセル') return send(res, 400, { ok: false, error: 'この注文はお支払い済みです' });
-  if (yen(o.total) === 0 && orderPointsUsed(o) > 0 && o.status !== 'キャンセル') {
+  if (yen(o.total) === 0 && orderTotalPointsDeducted(o) > 0 && o.status !== 'キャンセル') {
     return send(res, 400, { ok: false, error: 'この注文はポイントでお支払い済みです', order: orderPublic(o) });
   }
   // 既に開いているセッションがあれば再利用する（二重の決済リンクで二重に払わせない）。
@@ -5128,7 +5189,7 @@ route('GET', '/api/admin/members/:id/points', async (req, res, p) => {
   if (!m) return send(res, 404, { ok: false, error: '会員が見つかりません' });
   send(res, 200, {
     ok: true, member: adminMemberView(m), balance: pointBalanceOf(m.id),
-    settings: pointSettingsView(), history: pointHistoryOf(m.id),
+    settings: pointSettingsView(m), history: pointHistoryOf(m.id),
   });
 });
 /* ポイントの付与・使用・調整（店舗管理のみ。店頭でのみ行う運用で、オンライン注文には関与しない）。
@@ -5140,7 +5201,7 @@ route('POST', '/api/admin/members/:id/points', async (req, res, p) => {
   if (!m) return send(res, 404, { ok: false, error: '会員が見つかりません' });
   if (m.withdrawn) return send(res, 400, { ok: false, error: '退会済みの会員にはポイント操作できません' });
   const b = await readBody(req);
-  const settings = pointSettingsView();
+  const settings = pointSettingsView(m); // 手動付与もその会員のランクのレートで計算する
   const balance = pointBalanceOf(m.id);
   const memo = typeof b.memo === 'string' ? b.memo.trim() : '';
   let entry;
@@ -5232,16 +5293,29 @@ function prepareRegisterSale(b) {
     if (!member) return { errorStatus: 404, error: memberCode ? `会員番号「${memberCode}」の会員は見つかりませんでした` : '会員が見つかりません' };
     if (member.withdrawn) return { errorStatus: 400, error: '退会済みの会員にはポイントを付与できません' };
   }
+  // ポイント限定商品は会員紐付け必須で、残高が足りる場合だけ店頭でも交換できる
+  const pointsOnlyPoints = [...merged.values()].reduce((sum, { prod, qty }) =>
+    sum + (prod.pointsOnly ? (Number.isInteger(prod.requiredPoints) && prod.requiredPoints > 0 ? prod.requiredPoints : 0) * qty : 0), 0);
+  if ([...merged.values()].some(({ prod }) => prod.pointsOnly)) {
+    if (!member) return { errorStatus: 400, error: 'ポイント限定商品は会員証を読み取って会員を紐付けてください' };
+    if (!pointSettingsView(member).enabled) return { errorStatus: 400, error: 'ポイントは現在停止中のため、ポイント限定商品は交換できません' };
+    if (pointsOnlyPoints < 1) return { errorStatus: 400, error: 'ポイント限定商品の必要ポイント数が設定されていません' };
+    const bal = pointBalanceOf(member.id);
+    if (pointsOnlyPoints > bal) return { errorStatus: 400, error: `ポイントが不足しています（必要 ${pointsOnlyPoints.toLocaleString('ja-JP')} ポイント・残高 ${bal.toLocaleString('ja-JP')} ポイント）` };
+  }
   const siteTaxMode = taxModeOf(db.settings.taxMode);
   const items = [...merged.values()].map(({ prod, qty }) => ({
-    productId: prod.id, name: prod.name, qty, unitPrice: effectivePrice(prod), image: prod.image || '',
-    taxMode: effectiveTaxMode(prod, siteTaxMode),
+    productId: prod.id, name: prod.name, qty,
+    unitPrice: prod.pointsOnly ? 0 : effectivePrice(prod), image: prod.image || '',
+    taxMode: prod.pointsOnly ? 'incl' : effectiveTaxMode(prod, siteTaxMode),
+    pointsOnly: !!prod.pointsOnly,
+    requiredPoints: prod.pointsOnly ? (Number.isInteger(prod.requiredPoints) && prod.requiredPoints > 0 ? prod.requiredPoints : 0) : 0,
   }));
   const subtotal = items.reduce((sum, it) => sum + it.unitPrice * it.qty, 0);
   // 消費税はオンライン注文と同じ計算（送料・梱包料金0円。店頭販売に梱包料金は付けない）：
   // 税別明細の合計に10%（切り捨て）を1回だけ加える
   const { taxMode, taxableBase, taxAmount } = orderTaxCalc(items, 0, siteTaxMode, 0);
-  return { member, items, subtotal, taxMode, taxableBase, taxAmount, total: subtotal + taxAmount };
+  return { member, items, subtotal, taxMode, taxableBase, taxAmount, total: subtotal + taxAmount, pointsOnlyPoints };
 }
 /* 店頭販売の確定：注文履歴に店頭販売（channel='store'・ステータス完了）として記録し、
    在庫を減らして、会員が紐付いていれば購入金額（税込合計）に応じてポイントを付与する。
@@ -5255,6 +5329,10 @@ function finalizeRegisterSale(prep, paymentMethod, stripePaymentIntentId) {
     }
   }
   const member = prep.member;
+  const pointsOnlyPoints = Math.max(0, parseInt(prep.pointsOnlyPoints, 10) || 0);
+  if (pointsOnlyPoints > 0 && (!member || pointBalanceOf(member.id) < pointsOnlyPoints)) {
+    return { error: 'ポイント残高が不足しているため、ポイント限定商品を交換できません' };
+  }
   db.settings.orderSeq += 1;
   const order = {
     id: uid(), number: 'POS-' + String(db.settings.orderSeq).padStart(6, '0'),
@@ -5273,14 +5351,18 @@ function finalizeRegisterSale(prep, paymentMethod, stripePaymentIntentId) {
     payMethod: 'store', paymentMethod,
     paid: true, paidAt: new Date().toISOString(), stripeSessionId: null,
     stripePaymentIntentId: stripePaymentIntentId || null, stripeRefundId: null, stockDeducted: false,
-    pointsGranted: 0, pointEntryId: null,
+    pointsGranted: 0, pointEntryId: null, pointsUsed: 0, pointsOnlyPoints,
     packedAt: null, // 店頭販売は梱包作業の対象外（項目だけ揃える）
     shipMemo: '', trackingNumber: '', trackingCarrier: '', createdAt: new Date().toISOString(),
   };
   deductStock(order);
   db.orders.push(order);
-  // ポイント付与：購入金額（税込合計）に対して設定レートで付与する（手動付与と同じ計算）
-  const settings = pointSettingsView();
+  // ポイント限定商品の交換分を差し引く（付与はお金で払った分だけ）
+  if (pointsOnlyPoints > 0 && member) {
+    addPointEntry(member, 'use', -pointsOnlyPoints, null, 'ポイント限定商品と交換（店頭） ' + order.number, null);
+  }
+  // ポイント付与：購入金額（税込合計）に対して、その会員のランクのレートで付与する
+  const settings = pointSettingsView(member, order.id); // この販売自体でランクアップしても前のランクのレート
   let granted = 0;
   if (member && settings.enabled) {
     granted = Math.floor(prep.total / settings.earnAmount) * settings.earnPoints;
@@ -5525,6 +5607,11 @@ route('POST', '/api/admin/register/sale/:id/void', async (req, res, p) => {
     addPointEntry(member, 'adjust', -pointsReversed, null, '店頭販売取消 ' + o.number, null);
   }
   o.pointsReversed = pointsReversed;
+  // ポイント限定商品の交換分は返還する
+  const pointsOnlyBack = orderPointsOnlyPoints(o);
+  if (member && !member.withdrawn && pointsOnlyBack > 0) {
+    addPointEntry(member, 'adjust', pointsOnlyBack, null, 'ポイント返還（店頭販売取消） ' + o.number, null);
+  }
   linkOrderReversed(o); linkPushOrderStock(o);
   saveDB();
   send(res, 200, {
@@ -5559,6 +5646,8 @@ function productFromBody(b, base) {
   if (b.packingFeeMode !== undefined) p.packingFeeMode = productPackingModeOf(b.packingFeeMode);
   if (b.packingFee !== undefined) p.packingFee = (b.packingFee === '' || b.packingFee === null) ? 0 : Number(b.packingFee);
   if (b.allowedDeliveryMethodIds !== undefined) p.allowedDeliveryMethodIds = normalizeAllowedDeliveryMethodIds(b.allowedDeliveryMethodIds);
+  if (b.pointsOnly !== undefined) p.pointsOnly = !!b.pointsOnly;
+  if (b.requiredPoints !== undefined) p.requiredPoints = (b.requiredPoints === '' || b.requiredPoints === null) ? 0 : Number(b.requiredPoints);
   if (b.active !== undefined) p.active = !!b.active;
   return p;
 }
@@ -5575,6 +5664,14 @@ function validateProductLimits(b) {
   if (b.parcelSize !== undefined && !parcelSizeOf(b.parcelSize)) return '荷物サイズが不正です';
   if (b.packingFee !== undefined && b.packingFee !== '' && b.packingFee !== null && !isValidPackingFee(Number(b.packingFee))) {
     return '梱包料金は0〜999,999円の整数で入力してください';
+  }
+  if (b.requiredPoints !== undefined && b.requiredPoints !== '' && b.requiredPoints !== null) {
+    const v = Number(b.requiredPoints);
+    if (!Number.isInteger(v) || v < 0 || v > 10000000) return '必要ポイント数は0〜10,000,000の整数で入力してください';
+  }
+  if (b.pointsOnly === true) {
+    const v = Number(b.requiredPoints);
+    if (!Number.isInteger(v) || v < 1) return 'ポイント限定商品には必要ポイント数（1以上）を入力してください';
   }
   if (b.allowedDeliveryMethodIds !== undefined && b.allowedDeliveryMethodIds !== null) {
     if (!Array.isArray(b.allowedDeliveryMethodIds)
@@ -5596,7 +5693,7 @@ route('POST', '/api/admin/products', async (req, res) => {
     id: uid(), name: '', category: '', price: 0, salePrice: null, stock: 0,
     condition: '', description: '', newBadge: false, noSmallDelivery: false, parcelSize: 'small', taxMode: '',
     maxQtyPerOrder: 0, maxQtyPerMember: 0, minRank: '', smallDeliveryQtyThreshold: 0,
-    packingFeeMode: '', packingFee: 0, allowedDeliveryMethodIds: null, active: true, image: imageUrlOrEmpty(b.image),
+    packingFeeMode: '', packingFee: 0, allowedDeliveryMethodIds: null, pointsOnly: false, requiredPoints: 0, active: true, image: imageUrlOrEmpty(b.image),
     createdAt: new Date().toISOString(),
   });
   // 画像URLが指定された場合は、その画像を取得して商品画像として設定する（ファイルアップロードより優先）
@@ -5624,6 +5721,7 @@ route('PUT', '/api/admin/products/:id', async (req, res, p) => {
   // 連携下書きは価格が決まるまで公開できない。価格入力で priceSet、公開操作で下書き解除
   if (prod.linkKey) {
     if (b.price !== undefined && yen(b.price) >= 1) prod.priceSet = true;
+    if (prod.pointsOnly && Number.isInteger(prod.requiredPoints) && prod.requiredPoints >= 1) prod.priceSet = true;
     if (prod.active && prod.priceSet) prod.linkDraft = false;
     if (prod.active && !prod.priceSet) prod.active = false;
     if (!prod.active) prod.linkDraft = true;
@@ -5728,6 +5826,7 @@ route('POST', '/api/admin/products/markdown', async (req, res) => {
     if (!prod) { skipped.push({ id, name: '', reason: '商品が見つかりません' }); continue; }
     if (prod.prizeFor) { skipped.push({ id, name: prod.name, reason: 'オークション落札分は対象外です' }); continue; }
     if (prod.priceSet === false) { skipped.push({ id, name: prod.name, reason: '価格未設定の下書きは対象外です' }); continue; }
+    if (prod.pointsOnly) { skipped.push({ id, name: prod.name, reason: 'ポイント限定商品は対象外です' }); continue; }
     const cur = effectivePrice(prod);
     let target;
     if (mode === 'clear') {
@@ -6125,9 +6224,9 @@ route('POST', '/api/admin/orders/:id/status', async (req, res, p) => {
 const wasCancelled = o.status === 'キャンセル';
 const prevStatus = o.status;
   // キャンセルから戻す場合、返還済みの利用ポイントを再度確保できるか先に確認する
-  if (wasCancelled && b.status !== 'キャンセル' && orderPointsUsed(o) > 0 && o.pointsUsedRestoredAt) {
+  if (wasCancelled && b.status !== 'キャンセル' && orderTotalPointsDeducted(o) > 0 && o.pointsUsedRestoredAt) {
     const member = orderMember(o);
-    if (!member || pointBalanceOf(member.id) < orderPointsUsed(o)) {
+    if (!member || pointBalanceOf(member.id) < orderTotalPointsDeducted(o)) {
       return send(res, 400, { ok: false, error: '返還済みの利用ポイントを再度確保できる残高がないため、この注文をキャンセルから戻せません' });
     }
   }
@@ -6332,7 +6431,19 @@ route('PUT', '/api/admin/rank-tiers', async (req, res) => {
     if (!Number.isInteger(minCount) || minCount < 0 || minCount > RANK_MIN_COUNT_MAX) return send(res, 400, { ok: false, error: 'ランク条件の購入回数は0〜100,000の整数で入力してください' });
     if (!Number.isInteger(minAmount) || minAmount < 0 || minAmount > RANK_MIN_AMOUNT_MAX) return send(res, 400, { ok: false, error: 'ランク条件の累計金額は0〜100,000,000の整数で入力してください' });
     const curIcon = (currentById.get(t.id) || {}).icon || '';
-    tiers.push({ id: t.id, name, minCount: i === 0 ? 0 : minCount, minAmount: i === 0 ? 0 : minAmount, icon: curIcon });
+    // ランク別ポイント付与レート上書き：両方空欄なら全体レートに従う（null）。
+    // 片方だけ入力・不正値は保存全体を止める
+    const peaRaw = (t.pointEarnAmount === '' || t.pointEarnAmount === null || t.pointEarnAmount === undefined) ? null : Number(t.pointEarnAmount);
+    const pepRaw = (t.pointEarnPoints === '' || t.pointEarnPoints === null || t.pointEarnPoints === undefined) ? null : Number(t.pointEarnPoints);
+    if ((peaRaw === null) !== (pepRaw === null)) {
+      return send(res, 400, { ok: false, error: `「${name}」のポイント付与レートは「◯円ごとに◯ポイント」の両方を入力するか、両方空欄（全体レートに従う）にしてください` });
+    }
+    if (peaRaw !== null && (!Number.isInteger(peaRaw) || peaRaw < 1 || peaRaw > 1000000
+      || !Number.isInteger(pepRaw) || pepRaw < 1 || pepRaw > 10000)) {
+      return send(res, 400, { ok: false, error: `「${name}」のポイント付与レートは対象額1〜1,000,000円・付与1〜10,000ポイントの整数で入力してください` });
+    }
+    tiers.push({ id: t.id, name, minCount: i === 0 ? 0 : minCount, minAmount: i === 0 ? 0 : minAmount, icon: curIcon,
+      pointEarnAmount: peaRaw, pointEarnPoints: pepRaw });
   }
   if (tiers[0].id !== current[0].id) {
     return send(res, 400, { ok: false, error: `初期ランク「${current[0].name}」は削除できません` });
@@ -7281,7 +7392,7 @@ async function salesAnalytics(params, forceGranularity) {
   const inRange = dated.filter((x) => x.date >= range.from && x.date <= range.to);
   const series = analyticsBuckets(range).map((b) => ({ ...b, total: 0, count: 0, store: 0, online: 0, stripeGross: 0, fee: 0, refund: 0, net: 0 }));
   const byKey = new Map(series.map((b) => [b.key, b]));
-  const kpi = { total: 0, count: 0, storeTotal: 0, storeCount: 0, onlineTotal: 0, onlineCount: 0, stripeSiteGross: 0, pointsDiscount: 0, pointsDiscountCount: 0 };
+  const kpi = { total: 0, count: 0, storeTotal: 0, storeCount: 0, onlineTotal: 0, onlineCount: 0, stripeSiteGross: 0, pointsDiscount: 0, pointsDiscountCount: 0, pointsOnlyPoints: 0, pointsOnlyCount: 0, pointsOnlyQty: 0 };
   const paymentMap = new Map();
   const categoryMap = new Map();
   const productMap = new Map();
@@ -7289,6 +7400,12 @@ async function salesAnalytics(params, forceGranularity) {
   for (const { o, date } of inRange) {
     const total = yen(o.total); // ポイント利用後の実際に受け取る額（利用分は売上から引かれている）
     if (orderPointsUsed(o) > 0) { kpi.pointsDiscount += orderPointsUsed(o); kpi.pointsDiscountCount += 1; }
+    // ポイント限定商品の交換分はお金の売上に入れず、別KPIで数える
+    if (orderPointsOnlyPoints(o) > 0) {
+      kpi.pointsOnlyPoints += orderPointsOnlyPoints(o);
+      kpi.pointsOnlyCount += 1;
+      kpi.pointsOnlyQty += (o.items || []).filter((it) => it.pointsOnly).reduce((sum, it) => sum + yen(it.qty), 0);
+    }
     const store = o.channel === 'store';
     kpi.total += total; kpi.count += 1;
     if (store) { kpi.storeTotal += total; kpi.storeCount += 1; }
@@ -7306,6 +7423,7 @@ async function salesAnalytics(params, forceGranularity) {
     pay.total += total; pay.count += 1;
     paymentMap.set(payLabel, pay);
     for (const it of o.items || []) {
+      if (it.pointsOnly) continue; // ポイント交換分はカテゴリ別・商品別のお金集計に入れない
       const amount = yen(it.unitPrice) * yen(it.qty);
       const prod = productById.get(it.productId);
       const catLabel = (prod && prod.category) || '未分類';
