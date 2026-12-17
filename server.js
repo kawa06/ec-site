@@ -348,8 +348,9 @@ function packingForOrder(method, items) {
    '120'／'140'／'160'（3辺合計cm・重量目安は 60=2kg, 80=5kg, 100=10kg,
    120=15kg, 140=20kg, 160=25kg）。'small' 以外は小型配送不可で、
    従来の noSmallDelivery フラグと常に同期する（旧データ・旧クライアント互換）。
-   注文の荷物サイズはカート内の最大サイズ（個数では自動で大きくならない。
-   個数で小型配送を止めたい場合は従来の個数しきい値を使う）。
+   注文の荷物サイズは、60サイズ以上の商品を体積単位で合算して決める
+   （60=1単位、80=2、100=4、120=8、140=16、160=32。settings.sizeUpEnabled、
+   初期値は有効。小型商品は単位に数えない）。
    配送方法は sizeTable（サイズ×エリアの送料表）を持てる。null の方法は
    従来どおりエリア別／全国一律の料金を全サイズに適用する（後方互換）。
    サイズ別表を使う方法で小型商品だけの注文は最小の60サイズとして計算する */
@@ -370,6 +371,44 @@ function cartParcelSize(items) {
     if (parcelSizeRank(sz) > parcelSizeRank(best)) best = sz;
   }
   return best;
+}
+/* 合算によるサイズアップ（体積単位）。
+   60サイズ以上の商品は体積単位を持つ：60=1、80=2、100=4、120=8、140=16、160=32
+   （1サイズ上がるごとに体積が約2倍になる前提）。数量分を合計した単位から実効サイズを決める：
+   1単位=60、2〜3=80、4〜7=100、8〜15=120、16〜31=140、32以上=160（上限）。
+   例：60が2個で80、80が2個で100、60が4個で100、60+80（1+2=3単位）で80。
+   小型商品は、60サイズ以上の商品と一緒の場合だけ5個で1単位として数える
+   （60＋小型5個＝2単位で80、60＋小型15個＝4単位で100）。
+   小型のみの注文はこのルールではサイズアップせず、従来の小型配送の個数しきい値が効く。
+   設定 sizeUpEnabled（初期値は有効）を
+   切ると、従来どおりカート内の最大サイズだけで決まる */
+const PARCEL_SIZE_UNITS = { '60': 1, '80': 2, '100': 4, '120': 8, '140': 16, '160': 32 };
+function sizeUpEnabled() {
+  return !(db && db.settings) || db.settings.sizeUpEnabled !== false;
+}
+/* カート（合算済み明細 [{product, qty}]）の合算サイズ計算。
+   baseSize＝カート内の最大サイズ、units＝60サイズ以上の体積単位合計、
+   effectiveSize＝送料計算に使うサイズ（60〜160。小型のみ・無効時は基準サイズ相当）。
+   sizedUp は実効サイズが基準サイズより上がった場合だけ true */
+function cartSizeUp(items) {
+  const baseSize = cartParcelSize(items);
+  const totalQty = (items || []).reduce((sum, it) => sum + (parseInt(it && it.qty, 10) || 0), 0);
+  let units = 0;
+  let smallQty = 0;
+  for (const it of items || []) {
+    const sz = productParcelSize(it && it.product);
+    if (PARCEL_SIZE_UNITS[sz]) units += PARCEL_SIZE_UNITS[sz] * (parseInt(it.qty, 10) || 0);
+    else smallQty += parseInt(it && it.qty, 10) || 0;
+  }
+  // 小型は60サイズ以上の商品と一緒の場合だけ、5個で1単位として合算する
+  const smallUnits = units > 0 ? Math.floor(smallQty / 5) : 0;
+  units += smallUnits;
+  const baseIdx = baseSize === 'small' ? 0 : Math.max(0, PARCEL_SIZE_TIERS.indexOf(baseSize));
+  let effIdx = baseIdx;
+  if (sizeUpEnabled() && units > 0) {
+    effIdx = Math.min(PARCEL_SIZE_TIERS.length - 1, Math.floor(Math.log2(units)));
+  }
+  return { baseSize, totalQty, units, smallQty, smallUnits, effectiveSize: PARCEL_SIZE_TIERS[effIdx], sizedUp: effIdx > baseIdx };
 }
 /* サイズ別送料表の正規化：欠けたサイズ・エリアは fallbackTable（現在のエリア別送料）で補う。
    オブジェクトでなければ null（サイズ別表なし＝従来料金） */
@@ -502,6 +541,7 @@ function defaultDB() {
       deliveryMethods: defaultDeliveryMethods(), // 配送方法（地域別／全国一律／無料、管理画面で編集可能）
       freeShippingThreshold: 0, // 送料無料になる購入金額（0=送料無料設定なし・全配送方法共通）
       smallDeliveryTotalQtyThreshold: 0, // 注文の合計点数がこの数以上で小型配送不可（0=しきい値なし）
+      sizeUpEnabled: true, // 合算サイズアップ（60=1単位・80=2・100=4…の体積合算。初期値は有効）
       stripeSecretKey: '',  // 管理画面で保存した Stripe シークレットキー（サーバー側のみ保持）
       stripePaymentsEnabled: true, // 管理画面で切り替える Stripe決済の有効／無効
       stripeTerminalEnabled: false, // Stripe Terminal（店頭カード決済・S700等）の有効／無効
@@ -594,6 +634,8 @@ function loadDB() {
     if (!Number.isInteger(db.settings.pointEarnPoints) || db.settings.pointEarnPoints < 1) db.settings.pointEarnPoints = 1;
     // 合計点数による小型配送不可のしきい値は後から追加した項目。旧データ・不正値は0（なし）にする
     if (!Number.isInteger(db.settings.smallDeliveryTotalQtyThreshold) || db.settings.smallDeliveryTotalQtyThreshold < 0) db.settings.smallDeliveryTotalQtyThreshold = 0;
+    // 合算サイズアップは後から追加した項目。旧データ・不正値は初期値（有効）にする
+    if (typeof db.settings.sizeUpEnabled !== 'boolean') db.settings.sizeUpEnabled = true;
     // Stripe Terminal 設定は後から追加した項目。旧データ・不正値は無効・未登録にする
     if (typeof db.settings.stripeTerminalEnabled !== 'boolean') db.settings.stripeTerminalEnabled = false;
     if (typeof db.settings.stripeTerminalReaderId !== 'string' || (db.settings.stripeTerminalReaderId && !/^tmr_[A-Za-z0-9]+$/.test(db.settings.stripeTerminalReaderId))) db.settings.stripeTerminalReaderId = '';
@@ -714,6 +756,12 @@ function loadDB() {
       // 荷物サイズの記録は後から追加した項目。旧注文は未記録（''）として扱い、金額は変えない
       if (typeof o.parcelSize !== 'string') { o.parcelSize = ''; migrated = true; }
       if (typeof o.shippingSize !== 'string') { o.shippingSize = ''; migrated = true; }
+      // サイズアップの記録は後から追加した項目。旧注文は未記録（合計0点・単位0）として扱い、金額は変えない
+      if (!Number.isInteger(o.parcelTotalQty) || o.parcelTotalQty < 0) { o.parcelTotalQty = 0; migrated = true; }
+      if (!Number.isInteger(o.parcelSizeUnits) || o.parcelSizeUnits < 0) { o.parcelSizeUnits = 0; migrated = true; }
+      if (!Number.isInteger(o.parcelSmallQty) || o.parcelSmallQty < 0) { o.parcelSmallQty = 0; migrated = true; }
+      if (!Number.isInteger(o.parcelSmallUnits) || o.parcelSmallUnits < 0) { o.parcelSmallUnits = 0; migrated = true; }
+      if (typeof o.effectiveParcelSize !== 'string') { o.effectiveParcelSize = ''; migrated = true; }
       if (!o.customer) o.customer = {};
       if (typeof o.customer.prefecture !== 'string') { o.customer.prefecture = ''; migrated = true; }
     }
@@ -1016,6 +1064,7 @@ function shippingForOrder(method, subtotal, prefecture, parcelSize) {
   const area = areaOfPref(prefecture);
   if (!area) return 0;
   const sizeTable = methodSizeTable(method);
+  // parcelSize にはサイズアップ後の実効サイズ（60〜160）が渡る想定。小型・未指定は60扱い
   if (sizeTable) return yen(sizeTable[effectiveParcelSize(method, parcelSize)][area]);
   if (!method.table) return 0;
   return yen(method.table[area]);
@@ -1103,6 +1152,12 @@ function smallDeliveryError(items, method) {
   for (const { product: p, qty } of items) {
     const th = p && Number.isInteger(p.smallDeliveryQtyThreshold) ? p.smallDeliveryQtyThreshold : 0;
     if (th > 0 && qty >= th) return `「${methodName}」は、「${p.name}」が ${th} 点以上のご注文では選べません（${qty} 点）。他の配送方法をお選びください`;
+  }
+  // 合算でサイズアップする注文は小型配送できない（60サイズ以上の商品がある時点で
+  // 上の判定で止まるため通常はここに来ないが、念のため理由を用意する）
+  const sizeUp = cartSizeUp(items);
+  if (sizeUp.sizedUp) {
+    return `「${methodName}」は、合算で${sizeUp.effectiveSize}サイズ扱いのため選べません。他の配送方法をお選びください`;
   }
   const totalTh = Number.isInteger(db.settings.smallDeliveryTotalQtyThreshold) ? db.settings.smallDeliveryTotalQtyThreshold : 0;
   const totalQty = items.reduce((sum, it) => sum + (it.qty || 0), 0);
@@ -2299,6 +2354,7 @@ route('GET', '/api/public', async (req, res) => {
     deliveryMethods: activeDeliveryMethods().map(deliveryMethodPublic),
     freeShippingThreshold: yen(s.freeShippingThreshold),
     smallDeliveryTotalQtyThreshold: Number.isInteger(s.smallDeliveryTotalQtyThreshold) ? s.smallDeliveryTotalQtyThreshold : 0,
+    sizeUpEnabled: sizeUpEnabled(), // 合算サイズアップ（注文画面の表示計算用）
     prefectures: PREFECTURES,
     areas: AREAS,
     stripeEnabled: stripeEnabled(),
@@ -2572,11 +2628,13 @@ route('POST', '/api/orders', async (req, res) => {
       parcelSize: productParcelSize(p) };
   });
   const subtotal = items.reduce((sum, it) => sum + it.unitPrice * it.qty, 0);
-  // 荷物サイズ＝カート内の最大サイズ（個数では自動で大きくならない）。
-  // サイズ別表のある方法はそのサイズ×エリアの料金（小型のみは60サイズ扱い）
-  const parcelSize = cartParcelSize(mergedItems.map((it) => ({ product: db.products.find((x) => x.id === it.productId), qty: it.qty })));
-  const shippingSize = methodSizeTable(method) ? effectiveParcelSize(method, parcelSize) : '';
-  const shippingFee = shippingForOrder(method, subtotal, cust.prefecture, parcelSize);
+  // 荷物サイズ＝60サイズ以上の商品を体積単位で合算して決める
+  // （60=1単位、80=2、100=4…。小型は60以上と一緒なら5個で1単位。無効時は最大サイズのみ）。
+  // サイズ別表のある方法は実効サイズ×エリアの料金
+  const sizeUp = cartSizeUp(mergedItems.map((it) => ({ product: db.products.find((x) => x.id === it.productId), qty: it.qty })));
+  const parcelSize = sizeUp.baseSize;
+  const shippingSize = methodSizeTable(method) ? sizeUp.effectiveSize : '';
+  const shippingFee = shippingForOrder(method, subtotal, cust.prefecture, sizeUp.effectiveSize);
   // 梱包料金：配送方法分（1注文1回）＋商品ごとの指定分（1点ごと）。
   // 送料無料の条件を満たしても梱包料金は請求する。内訳もスナップショット保存する
   const { packingFee, breakdown: packingBreakdown } = packingForOrder(method,
@@ -2589,8 +2647,11 @@ route('POST', '/api/orders', async (req, res) => {
     id: uid(), number: 'EC-' + String(db.settings.orderSeq).padStart(6, '0'),
     memberId: m ? m.id : null, customer: cust, items,
     deliveryMethodId: method.id,
-    deliveryMethodName: shippingSize ? `${method.name}（${shippingSize}サイズ）` : method.name,
+    deliveryMethodName: shippingSize
+      ? (sizeUp.sizedUp ? `${method.name}（合算で${shippingSize}サイズ扱い）` : `${method.name}（${shippingSize}サイズ）`)
+      : method.name,
     parcelSize, shippingSize,
+    parcelTotalQty: sizeUp.totalQty, parcelSizeUnits: sizeUp.units, parcelSmallQty: sizeUp.smallQty, parcelSmallUnits: sizeUp.smallUnits, effectiveParcelSize: sizeUp.effectiveSize,
     subtotal, shippingFee, packingFee, packingBreakdown, taxMode, taxableBase, taxAmount,
     total: subtotal + shippingFee + packingFee + taxAmount,
     status: '注文受付',
@@ -2758,6 +2819,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.settings.shipFrom = '兵庫県'; db.settings.originPrefecture = '兵庫県';
   db.settings.freeShippingThreshold = 0;
   db.settings.smallDeliveryTotalQtyThreshold = 0; // 合計点数の小型配送しきい値も初期値（なし）に戻す
+  db.settings.sizeUpEnabled = true; // 合算サイズアップも初期値（有効）に戻す
   // 配送方法ごとの梱包料金も初期値（小型50円・大型160円・無料0円）に戻す
   // （商品ごとの梱包料金は、商品が残るデータ保持モードではそのまま。全消去では商品ごと消える）
   if (Array.isArray(db.settings.deliveryMethods)) {
@@ -2807,6 +2869,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
       originPrefecture: s.originPrefecture || '兵庫県',
       freeShippingThreshold: yen(s.freeShippingThreshold),
       smallDeliveryTotalQtyThreshold: Number.isInteger(s.smallDeliveryTotalQtyThreshold) ? s.smallDeliveryTotalQtyThreshold : 0,
+      sizeUpEnabled: sizeUpEnabled(),
       pointsEnabled: pointSettingsView().enabled,
       pointEarnAmount: pointSettingsView().earnAmount,
       pointEarnPoints: pointSettingsView().earnPoints,
@@ -2973,7 +3036,7 @@ function finalizeRegisterSale(prep, paymentMethod, stripePaymentIntentId) {
       ? { name: member.name, email: member.email, phone: member.phone, postal: '', prefecture: '', address: '', note: '店頭販売' }
       : { name: '店頭のお客様', email: '', phone: '', postal: '', prefecture: '', address: '', note: '店頭販売' },
     items: prep.items,
-    deliveryMethodId: null, deliveryMethodName: '店頭販売', parcelSize: '', shippingSize: '',
+    deliveryMethodId: null, deliveryMethodName: '店頭販売', parcelSize: '', shippingSize: '', parcelTotalQty: 0, parcelSizeUnits: 0, parcelSmallQty: 0, parcelSmallUnits: 0, effectiveParcelSize: '', // 店頭販売はサイズアップ対象外
     subtotal: prep.subtotal, shippingFee: 0, packingFee: 0, packingBreakdown: null,
     taxMode: prep.taxMode, taxableBase: prep.taxableBase,
     taxAmount: prep.taxAmount, total: prep.total,
@@ -3628,6 +3691,10 @@ route('PUT', '/api/admin/settings', async (req, res) => {
     const v = (b.smallDeliveryTotalQtyThreshold === '' || b.smallDeliveryTotalQtyThreshold === null) ? 0 : Number(b.smallDeliveryTotalQtyThreshold);
     if (!Number.isInteger(v) || v < 0 || v > 9999) return send(res, 400, { ok: false, error: '合計点数による小型配送不可のしきい値は0〜9,999の整数で入力してください（0＝なし）' });
     db.settings.smallDeliveryTotalQtyThreshold = v;
+  }
+  if (b.sizeUpEnabled !== undefined) {
+    if (typeof b.sizeUpEnabled !== 'boolean') return send(res, 400, { ok: false, error: '合算サイズアップの設定が不正です' });
+    db.settings.sizeUpEnabled = b.sizeUpEnabled;
   }
   if (b.taxMode !== undefined) {
     if (!TAX_MODES.includes(b.taxMode)) return send(res, 400, { ok: false, error: '価格表示（消費税）の設定が不正です' });
