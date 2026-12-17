@@ -3894,7 +3894,7 @@ route('POST', '/api/admin/cloudprnt/print-labels', async (req, res) => {
   if (!r || !r.enabled) return send(res, 400, { ok: false, error: 'ラベルプリンターが無効です。店舗情報のCloudPRNT設定で有効にしてください' });
   let products;
   if (b.all === true) {
-    products = db.products.filter((x) => !x.prizeFor);
+    products = db.products.filter((x) => !x.prizeFor && Number(x.stock || 0) > 0); // 全商品送信でも売り切れ（在庫0）は対象外
   } else if (Array.isArray(b.productIds)) {
     products = [];
     for (const id of b.productIds) {
