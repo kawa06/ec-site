@@ -641,9 +641,12 @@ tr.memberExact td{background:var(--acc-soft)}
           <div id="regMember"></div>
           <div id="regLines"></div>
           <div id="regTotals" class="regTotalBox"></div>
-          <label>支払い方法（記録のみ）</label>
-          <select id="regPayMethod"><option>現金</option><option>カード</option><option>電子マネー</option><option>QRコード決済</option><option>その他</option></select>
+          <label>支払い方法</label>
+          <select id="regPayMethod"><option>現金</option><option>カード</option><option>電子マネー</option><option>QRコード決済</option><option>その他</option><option value="__terminal" id="regPayTerminal" hidden>Stripe Terminal（カード）</option></select>
+          <p class="mut" id="regTerminalNote" hidden>Stripe Terminalを選ぶと、合計金額がカードリーダー（S700）に送られます。お客様にカードをかざす／挿してもらってください。支払いが完了したときだけ会計が確定します。</p>
+          <div id="regTerminalStatus"></div>
           <button type="button" class="btn primary regCheckoutBtn" id="regCheckout">会計（レシートを出す）</button>
+          <button type="button" class="btn hidden" id="regTerminalCancel">カード支払いをキャンセル</button>
           <div class="row" style="margin-top:8px"><button type="button" class="btn" id="regClear">明細をすべて消す</button></div>
           <div id="regLastSale"></div>
         </div>
@@ -834,6 +837,32 @@ tr.memberExact td{background:var(--acc-soft)}
             <button class="btn" id="stripeClear">キーを削除</button>
           </div>
           <div id="stripeTestResult"></div>
+          <h4 style="margin:16px 0 6px">Stripe Terminal（店頭カード決済）</h4>
+          <p class="mut">カードリーダー（Stripe Reader S700等）を店頭レジと連携し、合計金額を端末へ送ってカード決済を受け付けます。オンライン決済と同じStripeアカウント・シークレットキーを使います。手数料は決済ごとに3.24%。Suica・iD・QUICPayなどのFeliCa系は使えません（カード・Apple Pay等のタッチ決済は可）。テスト用キー（sk_test_…）とテスト用リーダーでも動作確認できます。</p>
+          <p id="terminalStatus" class="mut">読み込み中…</p>
+          <label><input type="checkbox" id="terminalEnabledFlag" style="width:auto"> Stripe Terminalを有効にする</label>
+          <label>リーダーID（tmr_…。下の登録を行うと自動で入ります）</label>
+          <input id="terminalReaderId" placeholder="tmr_…" autocomplete="off">
+          <label>所在地ID（tml_…）</label>
+          <input id="terminalLocationId" placeholder="tml_…" autocomplete="off">
+          <div class="row">
+            <button class="btn primary" id="terminalSave">Terminal設定を保存</button>
+            <button class="btn" id="terminalRefresh">所在地・リーダー一覧を取得</button>
+          </div>
+          <div id="terminalLists"></div>
+          <h4 style="margin:16px 0 6px">所在地（店舗）を作成</h4>
+          <p class="mut">リーダー登録には所在地が必要です。Stripeダッシュボードで作成済みの場合は、上の一覧から選んでください。</p>
+          <label>店舗名</label><input id="termLocName" placeholder="例：KRX TCG">
+          <div class="row"><div style="flex:1"><label>郵便番号</label><input id="termLocPostal" placeholder="例：6700000"></div><div style="flex:1"><label>都道府県</label><input id="termLocState" placeholder="例：兵庫県"></div></div>
+          <div class="row"><div style="flex:1"><label>市区町村</label><input id="termLocCity" placeholder="例：姫路市"></div><div style="flex:1"><label>町名（任意）</label><input id="termLocTown" placeholder="例：網干区"></div></div>
+          <label>住所（番地・建物名）</label><input id="termLocLine1" placeholder="例：1-2-3">
+          <button class="btn" id="terminalCreateLocation">所在地を作成して設定する</button>
+          <h4 style="margin:16px 0 6px">リーダーを登録</h4>
+          <p class="mut">リーダー（S700）をWi-Fiにつなぎ、画面に表示される登録コードを入力してください。所在地IDが設定されている必要があります。</p>
+          <label>登録コード（端末画面に表示）</label><input id="terminalRegCode" placeholder="例：splashy-plum-fox" autocomplete="off">
+          <label>リーダー名（任意）</label><input id="terminalRegLabel" placeholder="例：レジ横S700">
+          <button class="btn" id="terminalRegisterReader">リーダーを登録する</button>
+          <div id="terminalResult"></div>
         </div>
       </div>
       <div id="aSecSecurity">
@@ -2030,6 +2059,7 @@ async function loadAdmin(keepSec,focusScan){
   renderAdminSettings();
   renderRegister();
   loadStripeStatus();
+  loadTerminalStatus();
   loadAdminAuctions();
   loadAdminNotices();
   showAdminSec(keepSec||'aSecProducts');
@@ -2347,26 +2377,122 @@ window.printRegisterReceiptById=id=>{
   const o=adminData?adminData.orders.find(x=>x.id===id):null;
   if(o)printRegisterReceipt(o,null);
 };
+/* 会計完了後の共通処理：レシート印刷・明細クリア・再読み込み */
+async function finishRegisterSale(order,points){
+  lastRegisterSale={order,points};
+  registerLines=[];registerMember=null;
+  await loadAdmin('aSecRegister');
+  renderRegister();
+  scanNote('会計が完了しました（'+order.number+'）');
+  printRegisterReceipt(order,points);
+  focusRegisterInput();
+  loadPublic();
+}
+/* Stripe Terminal会計：合計金額をカードリーダーへ送り、支払い完了を待つ。
+   完了したときだけサーバー側で販売が確定する。失敗・キャンセルでは明細を残して再試行できる。
+   会計キー（checkoutKey）は1回の会計試行ごとに発行し、連打・再送では同じキーを使う（二重課金防止） */
+let terminalCheckoutKey=null;
+let terminalPolling=false;
+function newCheckoutKey(){
+  const a=new Uint8Array(16);
+  if(window.crypto&&crypto.getRandomValues)crypto.getRandomValues(a);
+  else for(let i=0;i<a.length;i++)a[i]=Math.floor(Math.random()*256);
+  return 'pos-'+Array.from(a,x=>x.toString(16).padStart(2,'0')).join('');
+}
+function setTerminalStatus(html){
+  const box=$('#regTerminalStatus');
+  if(box)box.innerHTML=html||'';
+  const cancelBtn=$('#regTerminalCancel');
+  if(cancelBtn)cancelBtn.classList.toggle('hidden',!terminalPolling);
+}
+async function pollTerminalCheckout(key){
+  const deadline=Date.now()+180000; // 最大3分待つ
+  while(Date.now()<deadline){
+    await new Promise(r=>setTimeout(r,2000));
+    if(!terminalPolling)return null; // キャンセル側で処理済み
+    let r;
+    try{ r=await api('/api/admin/register/terminal/checkout/'+encodeURIComponent(key),{headers:aHead()}); }
+    catch(e){ continue; } // 一時的な通信エラーでは待ち続ける
+    const c=r.checkout;
+    if(c.status==='succeeded')return c;
+    if(c.status==='failed'||c.status==='canceled')return c;
+    setTerminalStatus('<div class="ok">'+(c.status==='processing'?'カード決済を処理中です…':'カードリーダーで支払い待ちです。お客様にカードをかざす／挿してもらってください')+'（合計 '+yen(c.amount)+'）</div>');
+  }
+  return {status:'timeout',message:'支払いの確認が時間内に終わりませんでした。端末の画面を確認し、支払いが完了していたら明細を消さずに店員へ声をかけてください（再会計すると二重請求になる場合があります）'};
+}
+async function checkoutWithTerminal(){
+  if(!terminalCheckoutKey)terminalCheckoutKey=newCheckoutKey();
+  const key=terminalCheckoutKey;
+  terminalPolling=true;
+  setTerminalStatus('<div class="ok">カードリーダーへ金額を送っています…</div>');
+  try{
+    const r=await api('/api/admin/register/terminal/checkout',{method:'POST',headers:aHead(),body:JSON.stringify({
+      items:registerLines.map(l=>({barcode:l.barcode,qty:l.qty})),
+      memberNumber:registerMember?registerMember.memberNumber:'',
+      checkoutKey:key,
+    })});
+    let c=r.checkout;
+    if(c.status==='waiting'||c.status==='processing'){
+      setTerminalStatus('<div class="ok">カードリーダーで支払い待ちです。お客様にカードをかざす／挿してもらってください（合計 '+yen(c.amount)+'）</div>');
+      c=await pollTerminalCheckout(key);
+      if(!c)return; // キャンセルボタン側で後処理済み
+    }
+    terminalPolling=false;
+    if(c.status==='succeeded'){
+      terminalCheckoutKey=null;
+      setTerminalStatus('');
+      await finishRegisterSale(c.order,c.points);
+    }else{
+      terminalCheckoutKey=null; // 次の試行は新しい会計キーで（二重課金防止はサーバー側の冪等キーでも担保）
+      setTerminalStatus('<div class="err">'+esc(c.message||'カード決済が完了しませんでした')+'</div>');
+      scanNote(c.message||'カード決済が完了しませんでした');
+      focusRegisterInput();
+    }
+  }catch(e){
+    terminalPolling=false;
+    terminalCheckoutKey=null;
+    setTerminalStatus('<div class="err">'+esc(e.message)+'</div>');
+    scanNote(e.message);
+    focusRegisterInput();
+  }
+}
+$('#regTerminalCancel').onclick=async()=>{
+  if(!terminalCheckoutKey)return;
+  const key=terminalCheckoutKey;
+  try{
+    const r=await api('/api/admin/register/terminal/checkout/'+encodeURIComponent(key)+'/cancel',{method:'POST',headers:aHead(),body:JSON.stringify({})});
+    terminalPolling=false;
+    terminalCheckoutKey=null;
+    const c=r.checkout;
+    if(c.status==='succeeded'){
+      setTerminalStatus('');
+      await finishRegisterSale(c.order,c.points);
+    }else{
+      setTerminalStatus('<div class="err">'+esc(c.message||'支払いをキャンセルしました')+'</div>');
+      scanNote(c.message||'支払いをキャンセルしました。明細はそのままです');
+      focusRegisterInput();
+    }
+  }catch(e){ scanNote(e.message); }
+};
 /* 会計：サーバーで在庫・価格・税を確定し、店頭販売として記録してポイントを付与する。
-   成功したらレシートを印刷し、明細を空にして次のお客様の読み取りに備える */
+   成功したらレシートを印刷し、明細を空にして次のお客様の読み取りに備える。
+   Stripe Terminal選択時は、カード支払いが完了したときだけ確定する */
 $('#regCheckout').onclick=async()=>{
   if(!registerLines.length){scanNote('商品バーコードを読み取ってから会計してください');focusRegisterInput();return;}
+  if(terminalPolling){scanNote('カード支払いの完了を待っています');return;}
   const btn=$('#regCheckout');
   btn.disabled=true;
   try{
+    if($('#regPayMethod').value==='__terminal'){
+      await checkoutWithTerminal();
+      return;
+    }
     const r=await api('/api/admin/register/sale',{method:'POST',headers:aHead(),body:JSON.stringify({
       items:registerLines.map(l=>({barcode:l.barcode,qty:l.qty})),
       memberNumber:registerMember?registerMember.memberNumber:'',
       paymentMethod:$('#regPayMethod').value,
     })});
-    lastRegisterSale={order:r.order,points:r.points};
-    registerLines=[];registerMember=null;
-    await loadAdmin('aSecRegister');
-    renderRegister();
-    scanNote('会計が完了しました（'+r.order.number+'）');
-    printRegisterReceipt(r.order,r.points);
-    focusRegisterInput();
-    loadPublic();
+    await finishRegisterSale(r.order,r.points);
   }catch(e){
     scanNote(e.message);
     focusRegisterInput();
@@ -2375,11 +2501,12 @@ $('#regCheckout').onclick=async()=>{
 /* 店頭販売の取消（履歴から）：在庫とポイントを戻す */
 window.voidRegisterSale=async id=>{
   const o=adminData?adminData.orders.find(x=>x.id===id):null;
-  if(!confirm('店頭販売「'+(o?o.number:'')+'」を取り消しますか？\n在庫が戻り、付与したポイントも取り消されます。'))return;
+  const isTerminal=!!(o&&o.stripePaymentIntentId);
+  if(!confirm('店頭販売「'+(o?o.number:'')+'」を取り消しますか？\n在庫が戻り、付与したポイントも取り消されます。'+(isTerminal?'\nStripe Terminalの支払いは自動で返金されます。':'')))return;
   try{
     const r=await api('/api/admin/register/sale/'+id+'/void',{method:'POST',headers:aHead(),body:JSON.stringify({})});
     if(lastRegisterSale&&lastRegisterSale.order.id===id)lastRegisterSale=null;
-    msg('店頭販売を取り消しました（在庫を戻しました'+(r.pointsReversed>0?'・ポイント'+Number(r.pointsReversed).toLocaleString('ja-JP')+'を取り消しました':'')+'）',1);
+    msg('店頭販売を取り消しました（在庫を戻しました'+(r.pointsReversed>0?'・ポイント'+Number(r.pointsReversed).toLocaleString('ja-JP')+'を取り消しました':'')+(r.refunded?'・Stripeへ返金しました':'')+'）',1);
     loadAdmin(currentAdminSec);
     loadPublic();
   }catch(e){msg(e.message);}
@@ -2393,7 +2520,7 @@ function adminOrderCardHtml(o,interactive){
   return `<div class="card" style="margin-bottom:10px">
     <b>${esc(o.number)}</b> <span class="mut">${fmtDate(o.createdAt)}</span> ／ <b>${esc(o.status)}</b> ／ ${payLine}${isStore?' ／ <b>店頭販売</b>':''}<br>
     お客様：${esc(o.customer.name)}${o.customer.phone?`（${esc(o.customer.phone)}${o.customer.email?`／${esc(o.customer.email)}`:''}）`:''}<br>
-    ${isStore?`支払い方法：${esc(o.paymentMethod||'現金')}${o.memberNumber?`／会員番号：${esc(o.memberNumber)}`:''}${Number(o.pointsGranted)>0?`／付与ポイント：${Number(o.pointsGranted).toLocaleString('ja-JP')}`:''}${o.status==='キャンセル'&&o.voidedAt?`／取消：${fmtDate(o.voidedAt)}`:''}`:`配送先：〒${esc(o.customer.postal||'')} ${esc(o.customer.prefecture||'')} ${esc(o.customer.address||'')}<br>
+    ${isStore?`支払い方法：${esc(o.paymentMethod||'現金')}${o.memberNumber?`／会員番号：${esc(o.memberNumber)}`:''}${Number(o.pointsGranted)>0?`／付与ポイント：${Number(o.pointsGranted).toLocaleString('ja-JP')}`:''}${o.status==='キャンセル'&&o.voidedAt?`／取消：${fmtDate(o.voidedAt)}`:''}${o.stripePaymentIntentId?`<br>Stripe決済ID：${esc(o.stripePaymentIntentId)}${o.stripeRefundId?'／返金済み（'+esc(o.stripeRefundId)+'）':''}`:''}`:`配送先：〒${esc(o.customer.postal||'')} ${esc(o.customer.prefecture||'')} ${esc(o.customer.address||'')}<br>
     配送方法：${esc(o.deliveryMethodName||'―')}`}
     ${!isStore&&o.customer.note?`<br>備考：${esc(o.customer.note)}`:''}
     <table><tr><th>商品</th><th>価格</th><th>数量</th><th>小計</th></tr>${items}</table>
@@ -2759,7 +2886,7 @@ $('#stripeSave').onclick=async()=>{
     if(key)body.secretKey=key;
     await api('/api/admin/stripe',{method:'PUT',headers:aHead(),body:JSON.stringify(body)});
     $('#stripeKey').value='';
-    msg('Stripe設定を保存しました',1); loadStripeStatus(); loadPublic();
+    msg('Stripe設定を保存しました',1); loadStripeStatus(); loadTerminalStatus(); loadPublic();
   }catch(e){msg(e.message);}
 };
 $('#stripeTest').onclick=async()=>{
@@ -2776,8 +2903,92 @@ $('#stripeClear').onclick=async()=>{
   if(!confirm('保存されているStripeキーを削除しますか？\n環境変数のキーが無い場合、オンライン決済は使えなくなります（注文のみモードになります）。'))return;
   try{
     await api('/api/admin/stripe',{method:'PUT',headers:aHead(),body:JSON.stringify({clearKey:true})});
-    msg('Stripeキーを削除しました',1); loadStripeStatus(); loadPublic();
+    msg('Stripeキーを削除しました',1); loadStripeStatus(); loadTerminalStatus(); loadPublic();
   }catch(e){msg(e.message);}
+};
+/* Stripe Terminal設定：有効／無効・リーダー／所在地。店頭レジの支払い方法にも反映する */
+let terminalConfigured=false;
+function updateRegisterPayMethods(){
+  const opt=$('#regPayTerminal');
+  if(opt)opt.hidden=!terminalConfigured;
+  const note=$('#regTerminalNote');
+  if(note)note.hidden=!terminalConfigured;
+  const sel=$('#regPayMethod');
+  if(sel&&!terminalConfigured&&sel.value==='__terminal')sel.value='現金';
+}
+async function loadTerminalStatus(){
+  try{
+    const r=await api('/api/admin/stripe/terminal',{headers:aHead()});
+    const t=r.terminal;
+    terminalConfigured=!!t.configured;
+    $('#terminalStatus').innerHTML=
+      '現在の状態：'+(t.configured?'<b>店頭レジでカード決済が使えます</b>':t.enabled?'<b>有効ですが未設定です</b>（リーダー登録とStripeキーが必要です）':'<b>無効</b>')+
+      '<br>リーダーID：'+(t.readerId?esc(t.readerId):'未登録')+'／所在地ID：'+(t.locationId?esc(t.locationId):'未登録')+
+      (t.stripeConfigured?'':'<br>Stripeシークレットキーが未設定です（先に上のStripe設定で保存してください）');
+    $('#terminalEnabledFlag').checked=!!t.enabled;
+    $('#terminalReaderId').value=t.readerId||'';
+    $('#terminalLocationId').value=t.locationId||'';
+  }catch(e){
+    terminalConfigured=false;
+    const el=$('#terminalStatus'); if(el)el.textContent='Terminal設定の読み込みに失敗しました';
+  }
+  updateRegisterPayMethods();
+}
+$('#terminalSave').onclick=async()=>{
+  try{
+    await api('/api/admin/stripe/terminal',{method:'PUT',headers:aHead(),body:JSON.stringify({
+      enabled:$('#terminalEnabledFlag').checked,
+      readerId:$('#terminalReaderId').value.trim(),
+      locationId:$('#terminalLocationId').value.trim(),
+    })});
+    msg('Terminal設定を保存しました',1); loadTerminalStatus();
+  }catch(e){msg(e.message);}
+};
+$('#terminalRefresh').onclick=async()=>{
+  const box=$('#terminalLists'); box.innerHTML='<p class="mut">取得しています…</p>';
+  try{
+    const [locs,readers]=await Promise.all([
+      api('/api/admin/stripe/terminal/locations',{headers:aHead()}),
+      api('/api/admin/stripe/terminal/readers',{headers:aHead()}),
+    ]);
+    const locHtml=locs.locations.length
+      ? '<p><b>所在地</b></p>'+locs.locations.map(l=>'<p>'+esc(l.displayName||'(名称なし)')+'<br><span class="mut">'+esc(l.id)+(l.address?'／'+esc(l.address):'')+'</span> <button type="button" class="btn" data-term-loc="'+esc(l.id)+'">この所在地を使う</button></p>').join('')
+      : '<p class="mut">所在地がまだありません。下のフォームで作成してください。</p>';
+    const readerHtml=readers.readers.length
+      ? '<p><b>リーダー</b></p>'+readers.readers.map(r=>'<p>'+esc(r.label||r.deviceType||'リーダー')+'（'+esc(r.status||'状態不明')+'）<br><span class="mut">'+esc(r.id)+'</span> <button type="button" class="btn" data-term-reader="'+esc(r.id)+'" data-term-reader-loc="'+esc(r.locationId||'')+'">このリーダーを使う</button></p>').join('')
+      : '<p class="mut">登録済みリーダーはありません。下のフォームで登録してください。</p>';
+    box.innerHTML=locHtml+readerHtml;
+    box.querySelectorAll('[data-term-loc]').forEach(btn=>{btn.onclick=()=>{$('#terminalLocationId').value=btn.dataset.termLoc;msg('所在地IDを入力しました。「Terminal設定を保存」を押してください',1);};});
+    box.querySelectorAll('[data-term-reader]').forEach(btn=>{btn.onclick=()=>{$('#terminalReaderId').value=btn.dataset.termReader;if(btn.dataset.termReaderLoc)$('#terminalLocationId').value=btn.dataset.termReaderLoc;msg('リーダーIDを入力しました。「Terminal設定を保存」を押してください',1);};});
+  }catch(e){box.innerHTML='<div class="err">'+esc(e.message)+'</div>';}
+};
+$('#terminalCreateLocation').onclick=async()=>{
+  const box=$('#terminalResult');
+  try{
+    const r=await api('/api/admin/stripe/terminal/locations',{method:'POST',headers:aHead(),body:JSON.stringify({
+      displayName:$('#termLocName').value.trim(),
+      postalCode:$('#termLocPostal').value.trim(),
+      state:$('#termLocState').value.trim(),
+      city:$('#termLocCity').value.trim(),
+      town:$('#termLocTown').value.trim(),
+      line1:$('#termLocLine1').value.trim(),
+    })});
+    box.innerHTML='<div class="ok">所在地を作成しました（'+esc(r.location.id)+'）。次にリーダーを登録してください。</div>';
+    loadTerminalStatus();
+  }catch(e){box.innerHTML='<div class="err">'+esc(e.message)+'</div>';}
+};
+$('#terminalRegisterReader').onclick=async()=>{
+  const box=$('#terminalResult');
+  try{
+    const r=await api('/api/admin/stripe/terminal/readers/register',{method:'POST',headers:aHead(),body:JSON.stringify({
+      registrationCode:$('#terminalRegCode').value.trim(),
+      locationId:$('#terminalLocationId').value.trim(),
+      label:$('#terminalRegLabel').value.trim(),
+    })});
+    $('#terminalRegCode').value='';
+    box.innerHTML='<div class="ok">リーダーを登録しました（'+esc(r.reader.id)+'／状態：'+esc(r.reader.status||'不明')+'）。「Stripe Terminalを有効にする」にチェックして保存すると、店頭レジで使えます。</div>';
+    loadTerminalStatus();
+  }catch(e){box.innerHTML='<div class="err">'+esc(e.message)+'</div>';}
 };
 /* セキュリティ：パスワード変更・譲渡用リセット */
 $('#pwChange').onclick=async()=>{
