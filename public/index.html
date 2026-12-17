@@ -348,6 +348,16 @@ tr.memberExact td{background:var(--acc-soft)}
 .regGrandTotal{font-size:30px;font-weight:800;color:var(--ink)}
 .regCheckoutBtn{width:100%;min-height:60px;font-size:20px}
 .regMemberBox{background:var(--bg-sub);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:0 0 10px}
+/* お問い合わせ・メッセージ：スレッドの吹き出しと未読バッジ */
+.msgThread{display:flex;flex-direction:column;gap:8px;margin:10px 0}
+.msgBubble{max-width:88%;padding:9px 12px;border-radius:12px;border:1px solid var(--line);white-space:pre-wrap;word-break:break-word;text-align:left}
+.msgBubble .msgMeta{display:block;font-size:11px;color:var(--mut);margin-bottom:3px}
+.msgBubble.fromAdmin{align-self:flex-start;background:var(--bg-sub)}
+.msgBubble.fromCustomer{align-self:flex-end;background:var(--acc-soft)}
+.unreadBadge{display:inline-block;min-width:20px;padding:0 6px;border-radius:999px;background:var(--acc);color:#fff;font-size:12px;font-weight:700;text-align:center;vertical-align:middle}
+.msgListItem{width:100%;text-align:left;cursor:pointer}
+.bnMsgCount{top:2px;right:calc(50% - 26px)}
+.msgComposer{border-top:1px dashed var(--line);margin-top:10px;padding-top:10px}
 </style>
 </head>
 <body>
@@ -364,7 +374,8 @@ tr.memberExact td{background:var(--acc-soft)}
     <button data-view="notices">お知らせ</button>
     <button data-view="cart">カート <span id="cartCount"></span></button>
     <button data-view="lookup">注文状況の確認</button>
-    <button data-view="mypage" id="mypageBtn">マイページ</button>
+    <button data-view="inquiry">お問い合わせ <span id="drawerInquiryBadge"></span></button>
+    <button data-view="mypage" id="mypageBtn">マイページ <span id="drawerMsgBadge"></span></button>
     <button data-view="auth" id="authBtn">会員登録／ログイン</button>
     <button data-view="terms">利用規約</button>
     <button data-view="privacy">プライバシーポリシー</button>
@@ -385,6 +396,7 @@ tr.memberExact td{background:var(--acc-soft)}
     <button data-t="aSecRegister">店頭レジ</button>
     <button data-t="aSecAuctions">オークション</button>
     <button data-t="aSecNotices">お知らせ</button>
+    <button data-t="aSecInquiries">お問い合わせ・メッセージ <span id="adminInquiryBadge"></span></button>
     <button data-t="aSecOrders">注文一覧</button>
     <button data-t="aSecHistory">履歴</button>
     <button data-t="aSecMembers">お客様一覧</button>
@@ -501,6 +513,29 @@ tr.memberExact td{background:var(--acc-soft)}
     </div>
   </section>
 
+  <!-- お問い合わせ -->
+  <section id="view-inquiry" class="hidden">
+    <div class="listHead"><h2>お問い合わせ</h2><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
+    <p style="margin:0 0 6px"><button class="btn backToList">← 商品リストに戻る</button></p>
+    <div class="card">
+      <p class="mut" style="margin-top:0">店舗へのお問い合わせはこちらから送れます。回答はメールではなく、このサイト上に表示されます。送信後に表示される受付番号と電話番号で、回答の確認と返信ができます。会員の方はマイページの「メッセージ」でも確認できます。</p>
+      <label>お名前 *</label><input id="iqName" maxlength="100">
+      <label>電話番号 *</label><input id="iqPhone" maxlength="30" placeholder="例：090-0000-0000">
+      <label>メールアドレス（任意）</label><input id="iqEmail" maxlength="254">
+      <label>件名（任意）</label><input id="iqSubject" maxlength="100" placeholder="例：配送について">
+      <label>お問い合わせ内容 *</label><textarea id="iqBody" rows="5" maxlength="3000"></textarea>
+      <button class="btn primary" id="iqSubmit" style="width:100%">お問い合わせを送信する</button>
+      <div id="iqResult"></div>
+    </div>
+    <h3>回答の確認・返信</h3>
+    <div class="card">
+      <label>受付番号（例：TO-000001）</label><input id="iqLkNumber">
+      <label>電話番号（送信時に入力した番号）</label><input id="iqLkPhone">
+      <button class="btn primary" id="iqLkBtn">確認する</button>
+      <div id="iqLkResult"></div>
+    </div>
+  </section>
+
   <!-- 会員登録・ログイン -->
   <section id="view-auth" class="hidden">
     <div class="listHead"><h2>会員登録</h2><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
@@ -530,6 +565,11 @@ tr.memberExact td{background:var(--acc-soft)}
     <p style="margin:0 0 6px"><button class="btn backToList">← 商品リストに戻る</button></p>
     <div id="myInfo"></div>
     <div id="myPoints"></div>
+    <h3>メッセージ <span id="myMsgBadge"></span></h3>
+    <p class="mut" style="margin-top:0">店舗からのメッセージと、あなたのお問い合わせのやり取りが表示されます。回答はメールではなく、このサイト上に表示されます。</p>
+    <div id="myMessages"></div>
+    <div id="myMessageDetail"></div>
+    <p><button class="btn" onclick="show('inquiry')">新しくお問い合わせする</button></p>
     <h3>登録情報の編集</h3>
     <div class="card" id="myProfile"></div>
     <h3>注文履歴</h3>
@@ -904,6 +944,13 @@ tr.memberExact td{background:var(--acc-soft)}
           </div>
         </div>
       </div>
+      <div id="aSecInquiries">
+        <h3>お問い合わせ・メッセージ</h3>
+        <p class="mut">お客様からのお問い合わせと、店舗から送ったメッセージのやり取りです。メールは送信されません。返信・メッセージは、お客様がサイトを見た時に表示されます（会員はマイページ、ゲストのお問い合わせは受付番号＋電話番号、ゲスト注文宛ては注文状況の確認で読めます）。</p>
+        <div class="row"><label style="margin:0">ステータスで絞り込み</label><select id="aInquiryFilter" style="width:auto"><option value="">すべて</option><option>未対応</option><option>対応中</option><option>完了</option></select><button type="button" class="btn" id="aInquiryReload">更新</button></div>
+        <div id="aInquiries"></div>
+        <div id="aInquiryDetail"></div>
+      </div>
       <div id="aSecOrders">
         <h3>注文一覧</h3>
         <div class="row"><label style="margin:0">ステータスで絞り込み</label><select id="aOrderFilter" style="width:auto"><option value="">すべて</option></select></div>
@@ -1074,7 +1121,7 @@ tr.memberExact td{background:var(--acc-soft)}
     <button data-bn="list" onclick="show('list')"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7"/><rect x="13" y="4" width="7" height="7"/><rect x="4" y="13" width="7" height="7"/><rect x="13" y="13" width="7" height="7"/></svg><span>商品リスト</span></button>
     <button data-bn="auctions" onclick="show('auctions')"><svg viewBox="0 0 24 24"><path d="M13 4l7 7M10.5 6.5l7 7M12 3l3-1 7 7-1 3M9 8l7 7-2.5 2.5a2.1 2.1 0 0 1-3 0L6 13a2.1 2.1 0 0 1 0-3zM3 21h9"/></svg><span>オークション</span></button>
     <button data-bn="cart" onclick="show('cart')"><span class="bnCircle"><svg viewBox="0 0 24 24"><path d="M3 4h2l2.4 12.2a1.6 1.6 0 0 0 1.6 1.3h8.9a1.6 1.6 0 0 0 1.6-1.3L21 8H6"/><circle cx="10" cy="21" r=".8" fill="currentColor"/><circle cx="18" cy="21" r=".8" fill="currentColor"/></svg><span class="bnCount hidden" id="bnCartCount"></span></span><span>カート</span></button>
-    <button data-bn="mypage" onclick="show('mypage')"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c1.4-3.4 4.2-5 7.5-5s6.1 1.6 7.5 5"/></svg><span>マイページ</span></button>
+    <button data-bn="mypage" onclick="show('mypage')"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c1.4-3.4 4.2-5 7.5-5s6.1 1.6 7.5 5"/></svg><span class="bnCount bnMsgCount hidden" id="bnMsgCount"></span><span>マイページ</span></button>
     <button data-bn="menu" onclick="openDrawer()"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>メニュー</span></button>
   </div>
 </nav>
@@ -1496,6 +1543,7 @@ function show(view){
   if(view==='admin')initAdmin();
   if(view==='auctions')loadAuctions();
   if(view==='notices')renderNoticesPage();
+  if(view==='inquiry')prefillInquiryForm();
   syncBottomNav(view);
 }
 document.querySelectorAll('#custNav button[data-view]').forEach(b=>b.onclick=()=>show(b.dataset.view));
@@ -1573,7 +1621,7 @@ async function loadPublic(){
     : 'この店舗ではオンライン決済を行っていません。ご注文後、お支払い方法は店舗からの案内をお待ちください。';
   /* ログイン中なら自分のランクを取得してから商品を描く（ランク制限の購入可否表示用） */
   if(memberToken&&!myMember){
-    try{const r=await api('/api/member/me',{headers:mHead()});myMember=r.member;}
+    try{const r=await api('/api/member/me',{headers:mHead()});myMember=r.member;setCustomerUnreadBadge(r.messageUnreadCount);}
     catch(e){if(e.status===401){memberToken='';localStorage.removeItem('memberToken');}}
   }
   renderMinRankOptions();
@@ -1613,7 +1661,7 @@ function renderCatChips(){
 /* 下部ナビの選択状態と管理画面での非表示 */
 function syncBottomNav(view){
   document.body.classList.toggle('adminMode',view==='admin');
-  const map={list:'list',detail:'list',auctions:'auctions',auction:'auctions',cart:'cart',mypage:'mypage',auth:'mypage',prize:'mypage'};
+  const map={list:'list',detail:'list',auctions:'auctions',auction:'auctions',cart:'cart',mypage:'mypage',auth:'mypage',prize:'mypage',inquiry:'menu',lookup:'menu'};
   const key=map[view]||'';
   document.querySelectorAll('.bottomNav button[data-bn]').forEach(b=>b.classList.toggle('on',b.dataset.bn===key));
 }
@@ -2236,7 +2284,8 @@ $('#lkBtn').onclick=async()=>{
   if(!number||!phone){$('#lkResult').innerHTML='<div class="err">注文番号と電話番号を入力してください</div>';return;}
   try{
     const r=await api('/api/orders/lookup',{method:'POST',headers:memberToken?mHead():{},body:JSON.stringify({number,phone})});
-    $('#lkResult').innerHTML=orderHtml(r.order,true);
+    lkOrderCreds={number,phone};
+    $('#lkResult').innerHTML=orderHtml(r.order,true)+orderMessagesHtml(r.messages);
   }catch(e){$('#lkResult').innerHTML=`<div class="err">${esc(e.message)}</div>`;}
 };
 
@@ -2260,7 +2309,7 @@ $('#loginBtn').onclick=async()=>{
   }catch(e){msg(e.message);}
 };
 $('#logoutBtn').onclick=()=>{
-  memberToken=''; myMember=null; localStorage.removeItem('memberToken');
+  memberToken=''; myMember=null; localStorage.removeItem('memberToken'); setCustomerUnreadBadge(0);
   if(pub)renderProducts();
   msg('ログアウトしました',1); show('list');
 };
@@ -2307,7 +2356,9 @@ async function loadMypage(){
     };
     attachZipFill('pPostal','pPrefecture','pAddress');
     resetWithdrawForm();
+    setCustomerUnreadBadge(r.messageUnreadCount);
     $('#myOrders').innerHTML=r.orders.length?r.orders.map(o=>orderHtml(o,true)).join(''):'<p class="mut">注文履歴はまだありません。</p>';
+    loadMyMessages();
     loadMyAuctions();
   }catch(e){
     // 401（セッション無効）のときだけトークンを破棄する。通信エラーやサーバー再起動中の一時的な
@@ -2346,6 +2397,329 @@ async function loadMyAuctions(){
     });
   }catch(err){box.innerHTML=`<div class="err">${esc(err.message)}</div>`;}
 }
+
+/* ---- お問い合わせ・メッセージ（サイト内完結。メールは送信しない） ---- */
+/* MESSAGE_TEMPLATE_START */
+/* 管理画面メッセージの定型文（純粋関数：注文・配送方法・届け先エリアから自動入力する。
+   挿入後の文章は送信前に自由に編集できる。差額が計算できない場合は「◯円」のまま残す） */
+function messageTemplateSuggestedMethod(methods){
+  const list=(methods||[]).filter(d=>d&&d.active!==false&&!d.small);
+  return list.find(d=>d.type==='regional'&&d.sizeTable&&/宅配便|宅急便/.test(String(d.name||'')))
+    || list.find(d=>d.type==='regional'&&d.sizeTable)
+    || list.find(d=>d.type==='regional')
+    || list.find(d=>d.type==='flat')
+    || null;
+}
+function messageTemplateMethodFee60(method,area){
+  if(!method)return null;
+  if(method.type==='flat')return Number(method.flatFee||0);
+  if(method.type!=='regional'||!area)return null;
+  if(method.sizeTable&&method.sizeTable['60']&&method.sizeTable['60'][area]!=null)return Number(method.sizeTable['60'][area]);
+  if(method.table&&method.table[area]!=null)return Number(method.table[area]);
+  return null;
+}
+function messageTemplateText(key,order,methods,area){
+  const orderNumber=order&&order.number?order.number:'◯';
+  if(key==='shipping-change'){
+    const count=order&&Array.isArray(order.items)?order.items.reduce((sum,it)=>sum+Number(it.qty||0),0):0;
+    const currentRaw=order&&order.deliveryMethodName?String(order.deliveryMethodName).replace(/（.*$/,'').trim():'';
+    const current=currentRaw||'レターパック';
+    const suggested=messageTemplateSuggestedMethod(methods);
+    const suggestedName=suggested?String(suggested.name||'宅配便').replace(/（.*$/,'').trim():'宅配便';
+    const fee60=messageTemplateMethodFee60(suggested,area);
+    let diffText='送料の差額は◯円です。';
+    if(fee60!=null&&order&&order.shippingFee!=null){
+      const diff=fee60-Number(order.shippingFee||0);
+      if(diff>0)diffText='送料の差額は'+diff.toLocaleString('ja-JP')+'円です。';
+      else diffText='送料の差額はかかりません。';
+    }
+    return 'ご注文ありがとうございます。'+(count>0?count+'点':'◯点')+'ご購入いただいたため、'+current+'には入らず、60サイズ（'+suggestedName+'）への変更をお願いできますでしょうか。'+diffText+'ご了承いただけましたら、このメッセージにご返信ください。';
+  }
+  if(key==='shipping-delay'){
+    return 'ご注文ありがとうございます。注文番号'+orderNumber+'の商品につきまして、発送が予定より遅れており、誠に申し訳ございません。発送が完了しましたら、改めてご連絡いたします。今しばらくお待ちいただけますと幸いです。';
+  }
+  if(key==='address-check'){
+    return 'ご注文ありがとうございます。注文番号'+orderNumber+'のお届け先住所の確認のため、ご連絡いたしました。ご登録の住所にお間違いがないか、このメッセージにご返信いただけますでしょうか。よろしくお願いいたします。';
+  }
+  return '';
+}
+function messageTemplateSubject(key,order){
+  const orderNumber=order&&order.number?'（注文番号 '+order.number+'）':'';
+  if(key==='shipping-change')return '配送方法変更のお願い'+orderNumber;
+  if(key==='shipping-delay')return '発送遅延のお詫び'+orderNumber;
+  if(key==='address-check')return 'お届け先住所のご確認'+orderNumber;
+  return '';
+}
+/* MESSAGE_TEMPLATE_END */
+
+function setCustomerUnreadBadge(n){
+  n=Number(n||0);
+  const bn=$('#bnMsgCount');
+  if(bn){bn.textContent=n>99?'99+':n;bn.classList.toggle('hidden',!n);}
+  const html=n?`<span class="unreadBadge">${n>99?'99+':n}</span>`:'';
+  ['#drawerMsgBadge','#drawerInquiryBadge','#myMsgBadge'].forEach(q=>{const el=$(q);if(el)el.innerHTML=html;});
+}
+function setAdminUnreadBadge(n){
+  n=Number(n||0);
+  const el=$('#adminInquiryBadge');
+  if(el)el.innerHTML=n?`<span class="unreadBadge">${n>99?'99+':n}</span>`:'';
+}
+const inquiryKindLabel=t=>t&&t.kind==='shop'?'店舗からのメッセージ':'お問い合わせ';
+const inquiryTitle=t=>{
+  const base=t&&t.subject?t.subject:inquiryKindLabel(t);
+  return base;
+};
+function inquiryStatusBadge(t){
+  const cls=t.status==='完了'?'stop':(t.status==='未対応'?'sale':'newb');
+  return `<span class="badge ${cls}">${esc(t.status)}</span>`;
+}
+function threadHtml(t){
+  const bubbles=(t.messages||[]).map(mm=>`<div class="msgBubble ${mm.from==='admin'?'fromAdmin':'fromCustomer'}"><span class="msgMeta">${mm.from==='admin'?'店舗':'あなた'}／${esc(fmtDate(mm.at))}</span>${esc(mm.body)}</div>`).join('');
+  return `<div>
+    <b>${esc(inquiryTitle(t))}</b> ${inquiryStatusBadge(t)}${t.customerUnread?' <span class="unreadBadge">未読</span>':''}<br>
+    <span class="mut">${esc(inquiryKindLabel(t))}${t.number?`／受付番号 ${esc(t.number)}`:''}${t.orderNumber?`／注文番号 ${esc(t.orderNumber)}`:''}／最終更新 ${esc(fmtDate(t.updatedAt))}</span>
+    <div class="msgThread">${bubbles||'<p class="mut">メッセージはまだありません。</p>'}</div>
+  </div>`;
+}
+/* マイページ「メッセージ」一覧とスレッド */
+async function loadMyMessages(){
+  const box=$('#myMessages'); if(!box||!memberToken)return;
+  try{
+    const r=await api('/api/member/messages',{headers:mHead()});
+    setCustomerUnreadBadge(r.unreadCount);
+    if(!r.messages.length){box.innerHTML='<p class="mut">メッセージはまだありません。</p>';return;}
+    box.innerHTML=r.messages.map(t=>`<button type="button" class="btn msgListItem" data-my-msg="${escAttr(t.id)}" style="margin-bottom:8px">
+      <b>${esc(inquiryTitle(t))}</b> ${inquiryStatusBadge(t)}${t.customerUnread?' <span class="unreadBadge">未読</span>':''}<br>
+      <span class="mut">${esc(inquiryKindLabel(t))}${t.number?`／受付番号 ${esc(t.number)}`:''}${t.orderNumber?`／注文番号 ${esc(t.orderNumber)}`:''}／${esc(fmtDate(t.updatedAt))}</span><br>
+      <span class="mut">${t.lastFrom==='admin'?'店舗：':'あなた：'}${esc(t.lastMessage||'')}</span>
+    </button>`).join('');
+    box.querySelectorAll('[data-my-msg]').forEach(b=>b.onclick=()=>openMyMessage(b.dataset.myMsg));
+  }catch(e){box.innerHTML=`<div class="err">${esc(e.message)}</div>`;}
+}
+async function openMyMessage(id){
+  const box=$('#myMessageDetail'); if(!box)return;
+  try{
+    const r=await api('/api/member/messages/'+id,{headers:mHead()});
+    setCustomerUnreadBadge(r.unreadCount);
+    box.innerHTML=`<div class="card" style="margin-bottom:10px">${threadHtml(r.inquiry)}
+      <label>返信</label><textarea id="myMsgReplyBody" rows="3" maxlength="3000" placeholder="返信内容を入力してください"></textarea>
+      <button type="button" class="btn primary" id="myMsgReplyBtn">返信する</button>
+    </div>`;
+    $('#myMsgReplyBtn').onclick=async()=>{
+      const body=$('#myMsgReplyBody').value.trim();
+      if(!body){msg('返信内容を入力してください');return;}
+      try{
+        await api('/api/member/messages/'+id+'/reply',{method:'POST',headers:mHead(),body:JSON.stringify({body})});
+        msg('返信を送信しました',1);
+        await openMyMessage(id); loadMyMessages();
+      }catch(e){msg(e.message);}
+    };
+    loadMyMessages();
+    box.scrollIntoView({behavior:'smooth',block:'start'});
+  }catch(e){box.innerHTML=`<div class="err">${esc(e.message)}</div>`;}
+}
+/* お問い合わせ画面：送信と、受付番号＋電話番号での確認・返信 */
+let guestInquiryCreds=null;
+function prefillInquiryForm(){
+  if(!myMember)return;
+  if(!$('#iqName').value)$('#iqName').value=myMember.name||'';
+  if(!$('#iqPhone').value)$('#iqPhone').value=myMember.phone||'';
+  if(!$('#iqEmail').value)$('#iqEmail').value=myMember.email||'';
+}
+function renderGuestInquiryThread(t){
+  const box=$('#iqLkResult'); if(!box)return;
+  box.innerHTML=`<div class="card" style="margin-top:10px">${threadHtml(t)}
+    <label>返信</label><textarea id="iqReplyBody" rows="3" maxlength="3000" placeholder="返信内容を入力してください"></textarea>
+    <button type="button" class="btn primary" id="iqReplyBtn">返信する</button>
+  </div>`;
+  $('#iqReplyBtn').onclick=async()=>{
+    const body=$('#iqReplyBody').value.trim();
+    if(!body){msg('返信内容を入力してください');return;}
+    if(!guestInquiryCreds){msg('受付番号と電話番号で確認し直してください');return;}
+    try{
+      const r=await api('/api/inquiries/lookup/reply',{method:'POST',body:JSON.stringify({number:guestInquiryCreds.number,phone:guestInquiryCreds.phone,body})});
+      msg('返信を送信しました',1);
+      renderGuestInquiryThread(r.inquiry);
+    }catch(e){msg(e.message);}
+  };
+}
+$('#iqSubmit').onclick=async()=>{
+  const body={name:$('#iqName').value.trim(),phone:$('#iqPhone').value.trim(),email:$('#iqEmail').value.trim(),subject:$('#iqSubject').value.trim(),body:$('#iqBody').value.trim()};
+  if(!body.name||!body.phone||!body.body){msg('お名前・電話番号・お問い合わせ内容は必須です');return;}
+  const btn=$('#iqSubmit'); btn.disabled=true;
+  try{
+    const r=await api('/api/inquiries',{method:'POST',headers:memberToken?mHead():{},body:JSON.stringify(body)});
+    guestInquiryCreds={number:r.number,phone:body.phone};
+    $('#iqLkNumber').value=r.number; $('#iqLkPhone').value=body.phone;
+    $('#iqResult').innerHTML=`<div class="ok">お問い合わせを受け付けました。受付番号は <b>${esc(r.number)}</b> です。回答はメールではなく、このサイト上に表示されます。受付番号と電話番号を控えて、下の「回答の確認・返信」からご確認ください。${memberToken?'会員の方はマイページの「メッセージ」でも確認できます。':''}</div>`;
+    $('#iqBody').value='';
+    renderGuestInquiryThread(r.inquiry);
+  }catch(e){msg(e.message);}
+  finally{btn.disabled=false;}
+};
+$('#iqLkBtn').onclick=async()=>{
+  const number=$('#iqLkNumber').value.trim(), phone=$('#iqLkPhone').value.trim();
+  if(!number||!phone){$('#iqLkResult').innerHTML='<div class="err">受付番号と電話番号を入力してください</div>';return;}
+  try{
+    const r=await api('/api/inquiries/lookup',{method:'POST',body:JSON.stringify({number,phone})});
+    guestInquiryCreds={number,phone};
+    renderGuestInquiryThread(r.inquiry);
+  }catch(e){$('#iqLkResult').innerHTML=`<div class="err">${esc(e.message)}</div>`;}
+};
+/* 注文状況の確認（ゲスト）での店舗メッセージ表示と返信 */
+let lkOrderCreds=null;
+function orderMessagesHtml(messages){
+  if(!messages||!messages.length)return '';
+  return `<h3>店舗からのメッセージ</h3>`+messages.map(t=>`<div class="card" style="margin-bottom:10px">${threadHtml(t)}
+    <label>返信</label><textarea id="lkReply-${escAttr(t.id)}" rows="3" maxlength="3000" placeholder="返信内容を入力してください"></textarea>
+    <button type="button" class="btn primary" onclick="replyOrderMessage('${escAttr(t.id)}')">返信する</button>
+  </div>`).join('');
+}
+window.replyOrderMessage=async id=>{
+  const el=document.getElementById('lkReply-'+id);
+  const body=el?el.value.trim():'';
+  if(!body){msg('返信内容を入力してください');return;}
+  if(!lkOrderCreds){msg('注文番号と電話番号で確認し直してください');return;}
+  try{
+    await api('/api/orders/lookup/messages/'+id+'/reply',{method:'POST',headers:memberToken?mHead():{},body:JSON.stringify({number:lkOrderCreds.number,phone:lkOrderCreds.phone,body})});
+    msg('返信を送信しました',1);
+    $('#lkBtn').click();
+  }catch(e){msg(e.message);}
+};
+
+/* ---- 管理：お問い合わせ・メッセージ一覧とスレッド ---- */
+let adminInquiries=[];
+async function loadAdminInquiries(){
+  if(!adminToken)return;
+  try{
+    const r=await api('/api/admin/inquiries',{headers:aHead()});
+    adminInquiries=r.inquiries||[];
+    setAdminUnreadBadge(r.unreadCount);
+    renderAdminInquiries();
+  }catch(e){
+    const box=$('#aInquiries');
+    if(box)box.innerHTML=`<div class="err">${esc(e.message)}</div>`;
+  }
+}
+function renderAdminInquiries(){
+  const box=$('#aInquiries'); if(!box)return;
+  const filter=$('#aInquiryFilter')?$('#aInquiryFilter').value:'';
+  const list=adminInquiries.filter(t=>!filter||t.status===filter);
+  if(!list.length){box.innerHTML='<p class="mut">該当するお問い合わせ・メッセージはありません。</p>';return;}
+  box.innerHTML=list.map(t=>`<button type="button" class="btn msgListItem" data-admin-msg="${escAttr(t.id)}" style="margin-bottom:8px">
+    <b>${esc(inquiryTitle(t))}</b> ${inquiryStatusBadge(t)}${t.adminUnread?' <span class="unreadBadge">未読</span>':''}<br>
+    <span class="mut">${esc(inquiryKindLabel(t))}${t.number?`／受付番号 ${esc(t.number)}`:''}${t.orderNumber?`／注文番号 ${esc(t.orderNumber)}`:''}／${esc(t.name||'')} 様${t.memberNumber?`（会員番号 ${esc(t.memberNumber)}）`:''}／${esc(fmtDate(t.updatedAt))}</span><br>
+    <span class="mut">${t.lastFrom==='admin'?'店舗：':'お客様：'}${esc(t.lastMessage||'')}</span>
+  </button>`).join('');
+  box.querySelectorAll('[data-admin-msg]').forEach(b=>b.onclick=()=>openAdminInquiry(b.dataset.adminMsg));
+}
+async function openAdminInquiry(id){
+  const box=$('#aInquiryDetail'); if(!box)return;
+  try{
+    const r=await api('/api/admin/inquiries/'+id,{headers:aHead()});
+    setAdminUnreadBadge(r.unreadCount);
+    const t=r.inquiry;
+    box.innerHTML=`<div class="card" style="margin-bottom:10px">
+      <b>${esc(inquiryTitle(t))}</b> ${inquiryStatusBadge(t)}<br>
+      <span class="mut">${esc(inquiryKindLabel(t))}${t.number?`／受付番号 ${esc(t.number)}`:''}${t.orderNumber?`／注文番号 ${esc(t.orderNumber)}`:''}／最終更新 ${esc(fmtDate(t.updatedAt))}</span><br>
+      お客様：${esc(t.name||'―')} 様${t.memberNumber?`（会員番号 ${esc(t.memberNumber)}）`:''}${t.memberWithdrawn?'（退会済み・連絡先は匿名化されています）':''}<br>
+      ${t.phone?`電話：${esc(t.phone)}<br>`:''}${t.email?`メール：${esc(t.email)}<br>`:''}
+      <div class="msgThread">${(t.messages||[]).map(mm=>`<div class="msgBubble ${mm.from==='admin'?'fromAdmin':'fromCustomer'}"><span class="msgMeta">${mm.from==='admin'?'店舗':'お客様'}／${esc(fmtDate(mm.at))}</span>${esc(mm.body)}</div>`).join('')}</div>
+      <p class="mut">メールは送信されません。返信は、お客様がサイトを見た時に表示されます。</p>
+      <label>返信</label><textarea id="aInquiryReplyBody" rows="3" maxlength="3000" placeholder="返信内容を入力してください" ${t.memberWithdrawn?'disabled':''}></textarea>
+      <div class="row">
+        <button type="button" class="btn primary" id="aInquiryReplyBtn" ${t.memberWithdrawn?'disabled':''}>返信する</button>
+        <select id="aInquiryStatusSel" style="width:auto">${['未対応','対応中','完了'].map(st=>`<option ${st===t.status?'selected':''}>${st}</option>`).join('')}</select>
+        <button type="button" class="btn" id="aInquiryStatusBtn">ステータスを保存</button>
+      </div>
+    </div>`;
+    $('#aInquiryReplyBtn').onclick=async()=>{
+      const body=$('#aInquiryReplyBody').value.trim();
+      if(!body){msg('返信内容を入力してください');return;}
+      try{
+        await api('/api/admin/inquiries/'+id+'/reply',{method:'POST',headers:aHead(),body:JSON.stringify({body})});
+        msg('返信を送信しました（お客様がサイトを見た時に表示されます）',1);
+        await openAdminInquiry(id); loadAdminInquiries();
+      }catch(e){msg(e.message);}
+    };
+    $('#aInquiryStatusBtn').onclick=async()=>{
+      try{
+        await api('/api/admin/inquiries/'+id+'/status',{method:'POST',headers:aHead(),body:JSON.stringify({status:$('#aInquiryStatusSel').value})});
+        msg('ステータスを保存しました',1);
+        await openAdminInquiry(id); loadAdminInquiries();
+      }catch(e){msg(e.message);}
+    };
+    loadAdminInquiries();
+    box.scrollIntoView({behavior:'smooth',block:'start'});
+  }catch(e){box.innerHTML=`<div class="err">${esc(e.message)}</div>`;}
+}
+$('#aInquiryFilter').onchange=renderAdminInquiries;
+$('#aInquiryReload').onclick=loadAdminInquiries;
+
+/* ---- 管理：会員詳細・注文詳細からの新規メッセージ（定型文付き） ---- */
+function adminMessageComposerHtml(prefix,orderId,memberId,memberOrders){
+  const orderSelect=memberOrders?`<label>注文に紐付ける（任意）</label><select id="${prefix}-order"><option value="">紐付けない</option>${memberOrders.map(o=>`<option value="${escAttr(o.id)}">${esc(o.number)}／${esc(fmtDate(o.createdAt))}／${yen(o.total)}</option>`).join('')}</select>`:'';
+  return `<div class="msgComposer" id="${prefix}-composer" data-order-id="${escAttr(orderId||'')}" data-member-id="${escAttr(memberId||'')}">
+    <h4 style="margin:0 0 4px">お客様へメッセージを送る</h4>
+    <p class="mut" style="margin:0 0 6px">メールは送信されません。お客様がサイトを見た時に表示されます（会員はマイページ、ゲスト注文は注文状況の確認）。</p>
+    ${orderSelect}
+    <label>定型文（選ぶと本文に入ります。送信前に編集できます。本文に文字がある場合は末尾に追加されます）</label>
+    <select id="${prefix}-template" onchange="applyMessageTemplate('${prefix}')">
+      <option value="">定型文を選ぶ</option>
+      <option value="shipping-change">配送方法の変更（レターパック→60サイズ）</option>
+      <option value="shipping-delay">発送遅延のお詫び</option>
+      <option value="address-check">お届け先住所の確認</option>
+    </select>
+    <label>件名（任意）</label><input id="${prefix}-subject" maxlength="100" placeholder="例：配送方法変更のお願い">
+    <label>本文</label><textarea id="${prefix}-body" rows="4" maxlength="3000" placeholder="メッセージ内容を入力してください"></textarea>
+    <button type="button" class="btn primary" onclick="sendAdminMessage('${prefix}')">メッセージを送信する</button>
+  </div>`;
+}
+function composerOrder(prefix){
+  const wrap=document.getElementById(prefix+'-composer');
+  if(!wrap||!adminData)return null;
+  const sel=document.getElementById(prefix+'-order');
+  const orderId=(sel&&sel.value)||wrap.dataset.orderId||'';
+  return orderId?adminData.orders.find(o=>o.id===orderId)||null:null;
+}
+window.applyMessageTemplate=prefix=>{
+  const sel=document.getElementById(prefix+'-template');
+  const key=sel?sel.value:'';
+  if(!key)return;
+  const order=composerOrder(prefix);
+  const area=order&&order.customer?AREA_OF_PREF[order.customer.prefecture]:'';
+  const text=messageTemplateText(key,order,adminData?adminData.deliveryMethods:[],area);
+  const bodyEl=document.getElementById(prefix+'-body');
+  if(bodyEl&&text){
+    bodyEl.value=bodyEl.value.trim()?bodyEl.value.replace(/\s+$/,'')+'\n\n'+text:text;
+    bodyEl.focus();
+  }
+  const subjectEl=document.getElementById(prefix+'-subject');
+  if(subjectEl&&!subjectEl.value.trim())subjectEl.value=messageTemplateSubject(key,order);
+  sel.value='';
+};
+window.sendAdminMessage=async prefix=>{
+  const wrap=document.getElementById(prefix+'-composer');
+  if(!wrap)return;
+  const sel=document.getElementById(prefix+'-order');
+  const orderId=(sel&&sel.value)||wrap.dataset.orderId||'';
+  const memberId=wrap.dataset.memberId||'';
+  const subject=document.getElementById(prefix+'-subject').value.trim();
+  const body=document.getElementById(prefix+'-body').value.trim();
+  if(!body){msg('メッセージ内容を入力してください');return;}
+  try{
+    const r=await api('/api/admin/messages',{method:'POST',headers:aHead(),body:JSON.stringify({memberId:memberId||undefined,orderId:orderId||undefined,subject,body})});
+    setAdminUnreadBadge(r.unreadCount);
+    document.getElementById(prefix+'-body').value='';
+    document.getElementById(prefix+'-subject').value='';
+    msg('メッセージを送信しました（お客様がサイトを見た時に表示されます。「お問い合わせ・メッセージ」でやり取りを確認できます）',1);
+    loadAdminInquiries();
+  }catch(e){msg(e.message);}
+};
+window.toggleOrderMessageComposer=orderId=>{
+  const el=document.getElementById('ordmsg-'+orderId+'-wrap');
+  if(el)el.classList.toggle('hidden');
+};
 
 /* ---- 店舗管理 ---- */
 let adminData=null;
@@ -2396,6 +2770,8 @@ async function loadAdmin(keepSec,focusScan){
   loadPurchaseReceipts();
   loadAdminAuctions();
   loadAdminNotices();
+  setAdminUnreadBadge(adminData.inquiryUnreadCount);
+  loadAdminInquiries();
   showAdminSec(keepSec||'aSecProducts');
   if(focusScan)focusScanInput();
 }
@@ -2415,6 +2791,7 @@ function showAdminSec(id){
   if(id==='aSecSettings'&&adminToken){loadCloudPrnt();loadLink();}
   if(id==='aSecReceipts'&&adminToken)loadPurchaseReceipts();
   if(id==='aSecAnalytics'&&adminToken)loadSalesAnalytics();
+  if(id==='aSecInquiries'&&adminToken)loadAdminInquiries();
 }
 document.querySelectorAll('#adminNav button[data-t]').forEach(b=>b.onclick=()=>{showAdminSec(b.dataset.t);closeAdminDrawer();window.scrollTo(0,0);});
 $('#adminBack').onclick=()=>{closeAdminDrawer();show('list');};
@@ -3489,6 +3866,7 @@ function adminOrderCardHtml(o,interactive){
       <input id="otrack-${o.id}" placeholder="追跡番号（任意）" value="${esc(o.trackingNumber||'')}" style="flex:1;min-width:180px">
     </div>`:`<p class="mut">発送メモ：${esc(o.shipMemo||'―')}${trackingLineHtml(o)}</p>`}
     ${o.paid&&o.status!=='キャンセル'?`<div class="row" style="margin-top:6px"><button class="btn" onclick="printReceipt('${o.id}')">領収書を印刷（A4）</button>${cloudPrntEnabled('receipt')?`<button class="btn" onclick="queueOrderPrint('${o.id}','invoice')">領収書をプリンターへ送信</button>`:''}</div>`:''}
+    ${(o.memberId||(o.customer&&o.customer.phone))&&!o.memberWithdrawn?`<div class="row" style="margin-top:6px"><button class="btn" onclick="toggleOrderMessageComposer('${o.id}')">この注文のお客様へメッセージ</button></div><div id="ordmsg-${o.id}-wrap" class="hidden">${adminMessageComposerHtml('ordmsg-'+o.id,o.id,o.memberId||'',null)}</div>`:''}
   </div>`;
 }
 /* 領収書の印刷：支払い済み以降の注文だけが対象。印刷用エリアに領収書を組み立て、
@@ -3604,6 +3982,7 @@ function renderAdminMemberDetail(r){
     ${forms}
     <h4 style="margin:16px 0 4px">ポイント履歴</h4>
     ${pointHistoryHtml(r.history)}
+    ${m.withdrawn?'':adminMessageComposerHtml('memmsg-'+m.id,'',m.id,adminData?adminData.orders.filter(o=>o.memberId===m.id):[])}
   </div>`;
   const updatePreview=()=>{
     const el=$('#pmPreview'); if(!el)return;
