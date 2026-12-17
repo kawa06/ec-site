@@ -293,9 +293,18 @@ function defaultDB() {
          付与モデルは「購入金額 pointEarnAmount 円ごとに pointEarnPoints ポイント」（端数切り捨て）。
          初期値は有効・100円=1ポイント。オンライン注文への付与・使用は行わない。有効期限は無し */
       pointsEnabled: true, pointEarnAmount: 100, pointEarnPoints: 1,
+      /* Star CloudPRNT（mC-Print3＝レシート／mC-Label3＝ラベル）：プリンターが
+         /cloudprnt/:role/:token をポーリングして印刷ジョブを取りに来る方式。
+         token はURLに含まれる秘密で、公開API・お客様画面には決して出さない。
+         初期値は両方とも無効・トークン未発行（有効化したときに発行する） */
+      cloudPrnt: {
+        receipt: { enabled: false, token: '', lastPollAt: null, mac: '', model: '', statusCode: '' },
+        label: { enabled: false, token: '', lastPollAt: null, mac: '', model: '', statusCode: '' },
+      },
+      printJobSeq: 0, // 印刷ジョブの連番カウンタ
     },
     rankTiers: defaultRankTiers(), // 会員ランク設定（管理画面で変更可。譲渡用リセットで初期値に戻る）
-    products: [], orders: [], members: [], sessions: [], auctions: [], notices: [], pointLedger: [],
+    products: [], orders: [], members: [], sessions: [], auctions: [], notices: [], pointLedger: [], printJobs: [],
   };
 }
 let db;
@@ -329,6 +338,8 @@ function loadDB() {
     if (!Array.isArray(db.auctions)) db.auctions = [];
     if (!Array.isArray(db.notices)) db.notices = [];
     if (!Array.isArray(db.pointLedger)) db.pointLedger = [];
+    // CloudPRNT 設定・印刷ジョブは後から追加した項目。旧データは無効・空で補完する
+    ensureCloudPrnt();
     // ポイント設定は後から追加した項目。旧データ・不正値は初期値（有効・100円=1ポイント）にする
     if (typeof db.settings.pointsEnabled !== 'boolean') db.settings.pointsEnabled = true;
     if (!Number.isInteger(db.settings.pointEarnAmount) || db.settings.pointEarnAmount < 1) db.settings.pointEarnAmount = 100;
@@ -958,6 +969,375 @@ function placeBid(a, m, amount) {
   return null;
 }
 
+/* ---- Star CloudPRNT（レシート／ラベルプリンター連携） ----
+   プリンター（mC-Print3＝receipt／mC-Label3＝label）が設定されたURL
+   /cloudprnt/:role/:token を定期的にポーリングし、印刷ジョブを取りに来る方式
+   （Star CloudPRNT プロトコル。サーバーからプリンターへ接続はしない）。
+   - POST（ポーリング）: {printerMAC,statusCode,...} を受け、ジョブがあれば
+     {jobReady:true,mediaTypes:['application/vnd.star.starprnt'],jobToken:ジョブID}、
+     無ければ {jobReady:false} を返す
+   - GET ?mac=&type=&token=ジョブID: StarPRNT コマンド列を返す（1回だけ。二重取得は410）
+   - DELETE ?mac=&code=200%20OK&token=ジョブID: 印刷完了（codeが200始まり）／失敗の確認
+   token はURLに含まれる秘密（48桁hex）で、定数時間比較で照合する。
+   トークン・ジョブ内容は公開API・お客様画面には決して出さない（管理APIのみ）。
+   ジョブ本文は StarPRNT コマンド（UTF-8テキスト＋配置・太字・Code128・カット）で組み立てる */
+const CLOUDPRNT_ROLES = ['receipt', 'label'];
+const CLOUDPRNT_MEDIA_TYPE = 'application/vnd.star.starprnt';
+function defaultCloudPrntRole() {
+  return { enabled: false, token: '', lastPollAt: null, mac: '', model: '', statusCode: '' };
+}
+function defaultCloudPrntSettings() {
+  return { receipt: defaultCloudPrntRole(), label: defaultCloudPrntRole() };
+}
+/* 旧DB・部分的な設定を正規化する（遅延実行：読み込み時と各入口で呼ぶ）。
+   何か補完・修正したら true を返す */
+function ensureCloudPrnt() {
+  if (!db.settings || typeof db.settings !== 'object') db.settings = {};
+  let changed = false;
+  if (!db.settings.cloudPrnt || typeof db.settings.cloudPrnt !== 'object') {
+    db.settings.cloudPrnt = defaultCloudPrntSettings(); changed = true;
+  }
+  for (const role of ['receipt', 'label']) { // loadDB実行時点では下のconstが未初期化のためリテラルで書く
+    const cur = db.settings.cloudPrnt[role];
+    if (!cur || typeof cur !== 'object') { db.settings.cloudPrnt[role] = defaultCloudPrntRole(); changed = true; continue; }
+    if (typeof cur.enabled !== 'boolean') { cur.enabled = false; changed = true; }
+    if (typeof cur.token !== 'string') { cur.token = ''; changed = true; }
+    if (cur.lastPollAt !== null && typeof cur.lastPollAt !== 'string') { cur.lastPollAt = null; changed = true; }
+    for (const k of ['mac', 'model', 'statusCode']) {
+      if (typeof cur[k] !== 'string') { cur[k] = cur[k] == null ? '' : String(cur[k]); changed = true; }
+    }
+  }
+  if (!Array.isArray(db.printJobs)) { db.printJobs = []; changed = true; }
+  if (!Number.isInteger(db.settings.printJobSeq) || db.settings.printJobSeq < 0) {
+    db.settings.printJobSeq = db.printJobs.reduce((m, j) => Math.max(m, Number(j && j.seq) || 0), 0);
+    changed = true;
+  }
+  return changed;
+}
+function cloudPrntRole(role) {
+  ensureCloudPrnt();
+  return CLOUDPRNT_ROLES.includes(role) ? db.settings.cloudPrnt[role] : null;
+}
+/* 期限切れジョブの掃除：未取得（queued）が24時間、取得後未確認（sent）が10分を過ぎたら失敗にする。
+   プリンターが来ないまま溜まったジョブが、後日まとめて印刷されるのを防ぐ */
+function expirePrintJobs() {
+  ensureCloudPrnt();
+  const now = Date.now();
+  let changed = false;
+  for (const j of db.printJobs) {
+    if (j.status === 'queued' && now - new Date(j.createdAt).getTime() > 24 * 60 * 60 * 1000) {
+      j.status = 'failed'; j.error = '期限切れ'; j.completedAt = new Date(now).toISOString(); changed = true;
+    } else if (j.status === 'sent' && j.sentAt && now - new Date(j.sentAt).getTime() > 10 * 60 * 1000) {
+      j.status = 'failed'; j.error = '完了確認なし'; j.completedAt = new Date(now).toISOString(); changed = true;
+    }
+  }
+  if (changed) saveDB();
+  return changed;
+}
+/* 印刷ジョブをキューへ入れる。対象プリンターが無効なら null を返す（呼び出し側で判断する）。
+   本文は base64 で保存し、管理画面向けの textPreview（プレーンテキスト）も残す。
+   ジョブは直近200件だけ保持する */
+function enqueuePrintJob(role, kind, title, buf, textPreview) {
+  const r = cloudPrntRole(role);
+  if (!r || !r.enabled) return null;
+  db.settings.printJobSeq += 1;
+  const job = {
+    id: crypto.randomBytes(16).toString('hex'),
+    seq: db.settings.printJobSeq,
+    role, kind: String(kind || ''), title: String(title || ''),
+    status: 'queued',
+    contentB64: Buffer.isBuffer(buf) ? buf.toString('base64') : Buffer.from(String(buf || ''), 'utf8').toString('base64'),
+    textPreview: String(textPreview || ''),
+    createdAt: new Date().toISOString(), sentAt: null, completedAt: null, error: '',
+  };
+  db.printJobs.push(job);
+  if (db.printJobs.length > 200) db.printJobs = db.printJobs.slice(-200);
+  saveDB();
+  return job;
+}
+/* 管理画面向けジョブ表現（本文バイナリは含めない） */
+function printJobView(j) {
+  const { contentB64, ...rest } = j;
+  return rest;
+}
+function cloudPrntAdminView() {
+  ensureCloudPrnt();
+  expirePrintJobs();
+  const roles = {};
+  for (const role of CLOUDPRNT_ROLES) {
+    const r = db.settings.cloudPrnt[role];
+    roles[role] = {
+      enabled: !!r.enabled,
+      token: r.token || '',
+      urlPath: r.token ? '/cloudprnt/' + role + '/' + r.token : '',
+      lastPollAt: r.lastPollAt || null,
+      mac: r.mac || '', model: r.model || '', statusCode: r.statusCode || '',
+      pending: db.printJobs.filter((j) => j.role === role && (j.status === 'queued' || j.status === 'sent')).length,
+    };
+  }
+  const jobs = [...db.printJobs].slice(-50).reverse().map(printJobView);
+  return { roles, jobs };
+}
+/* プリンターURLのレート制限（IPごと・1分窓）：失敗60回超／合計600回超で429。
+   トークン総当たりと異常なポーリングから守る（メモリ上のみ） */
+const cloudPrntRate = new Map();
+function cloudPrntRateCheck(req) {
+  const ip = (req.socket && req.socket.remoteAddress) || 'unknown';
+  const now = Date.now();
+  let e = cloudPrntRate.get(ip);
+  if (!e || now - e.windowStart >= 60000) { e = { windowStart: now, total: 0, failed: 0 }; cloudPrntRate.set(ip, e); }
+  e.total += 1;
+  if (cloudPrntRate.size > 10000) cloudPrntRate.clear();
+  return e.total > 600 || e.failed > 60;
+}
+function cloudPrntRateFail(req) {
+  const ip = (req.socket && req.socket.remoteAddress) || 'unknown';
+  const e = cloudPrntRate.get(ip);
+  if (e) e.failed += 1;
+}
+/* プリンター認証：役割が正しく、有効で、トークンが一致するときだけ通す。
+   比較は両方を sha256 化してから timingSafeEqual（長さ・内容で時間が変わらない）。
+   失敗は理由を明かさず一律404（無効・トークン違い・役割違いを区別しない） */
+function cloudPrntAuth(req, res, role, token) {
+  if (cloudPrntRateCheck(req)) { send(res, 429, { ok: false, error: 'too many requests' }); return null; }
+  const r = cloudPrntRole(role);
+  const ok = !!(r && r.enabled && r.token && token &&
+    crypto.timingSafeEqual(
+      crypto.createHash('sha256').update(String(token)).digest(),
+      crypto.createHash('sha256').update(String(r.token)).digest()));
+  if (!ok) {
+    cloudPrntRateFail(req);
+    send(res, 404, { ok: false, error: 'not found' });
+    return null;
+  }
+  return r;
+}
+
+/* ---- StarPRNT コマンド組み立て ----
+   初期化 ESC @ の後、ESC GS ) U（fn48・m=1）でUTF-8を有効化して日本語を送る。
+   配置 ESC GS a n（0=左／1=中央／2=右）、太字 ESC E／解除 ESC F、
+   Code128 は ESC b 6 2 2 80 <データ> RS（バー下にFontAで番号＋改行、モジュール3ドット、高さ80）、
+   カットは数行送ってから ESC d 3（カット位置まで送ってパーシャルカット）。
+   レシート幅は48文字（全角=2）として折り返し・右寄せを計算する */
+const STAR_WIDTH = 48;
+function starDisplayWidth(str) {
+  let w = 0;
+  for (const ch of String(str || '')) {
+    const cp = ch.codePointAt(0);
+    w += (cp >= 0x1100 && (cp <= 0x115f || cp === 0x2329 || cp === 0x232a ||
+      (cp >= 0x2e80 && cp <= 0xa4cf) || (cp >= 0xac00 && cp <= 0xd7a3) ||
+      (cp >= 0xf900 && cp <= 0xfaff) || (cp >= 0xfe30 && cp <= 0xfe6f) ||
+      (cp >= 0xff00 && cp <= 0xff60) || (cp >= 0xffe0 && cp <= 0xffe6))) ? 2 : 1;
+  }
+  return w;
+}
+function starWrap(text, width) {
+  const w = width || STAR_WIDTH;
+  const lines = [];
+  for (const raw of String(text == null ? '' : text).replace(/[\u0000-\u001f\u007f]/g, ' ').split('\n')) {
+    let cur = '', curW = 0;
+    for (const ch of raw) {
+      const cw = starDisplayWidth(ch);
+      if (cur && curW + cw > w) { lines.push(cur); cur = ''; curW = 0; }
+      cur += ch; curW += cw;
+    }
+    lines.push(cur);
+  }
+  return lines;
+}
+const starYen = (n) => '¥' + yen(n).toLocaleString('ja-JP');
+function createStarBuilder() {
+  const parts = [Buffer.from([0x1b, 0x40, 0x1b, 0x1d, 0x29, 0x55, 0x02, 0x00, 0x30, 0x01])];
+  const preview = [];
+  const raw = (bytes) => parts.push(Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes));
+  const builder = {
+    line(text, opts) {
+      const o = opts || {};
+      const align = o.align === 'center' ? 1 : (o.align === 'right' ? 2 : 0);
+      raw([0x1b, 0x1d, 0x61, align]);
+      if (o.bold) raw([0x1b, 0x45]);
+      for (const l of starWrap(text)) {
+        parts.push(Buffer.from(l + '\n', 'utf8'));
+        preview.push(l);
+      }
+      if (o.bold) raw([0x1b, 0x46]);
+      raw([0x1b, 0x1d, 0x61, 0]);
+      return builder;
+    },
+    blank(n) {
+      const count = n || 1;
+      parts.push(Buffer.from('\n'.repeat(count), 'utf8'));
+      for (let i = 0; i < count; i++) preview.push('');
+      return builder;
+    },
+    rule() { return builder.line('-'.repeat(STAR_WIDTH)); },
+    /* 「ラベル        ¥1,000」形式。収まらない場合はラベルを折り返して金額を右寄せの次行にする */
+    amount(label, amountText, opts) {
+      const o = opts || {};
+      const amt = String(amountText);
+      const labelLines = starWrap(label, Math.max(8, STAR_WIDTH - starDisplayWidth(amt) - 1));
+      if (labelLines.length === 1 && starDisplayWidth(labelLines[0]) + 1 + starDisplayWidth(amt) <= STAR_WIDTH) {
+        const pad = STAR_WIDTH - starDisplayWidth(labelLines[0]) - starDisplayWidth(amt);
+        return builder.line(labelLines[0] + ' '.repeat(pad) + amt, o);
+      }
+      for (const l of labelLines) builder.line(l, o);
+      return builder.line(amt, { ...o, align: 'right' });
+    },
+    barcode(code) {
+      const data = String(code || '').replace(/[^\x20-\x7e]/g, '');
+      if (!data) return builder;
+      raw([0x1b, 0x1d, 0x61, 1]); // 中央寄せ
+      raw(Buffer.concat([
+        Buffer.from([0x1b, 0x62, 0x06, 0x02, 0x02, 0x50]),
+        Buffer.from(data, 'ascii'),
+        Buffer.from([0x1e, 0x0a]),
+      ]));
+      raw([0x1b, 0x1d, 0x61, 0]);
+      preview.push('[バーコード ' + data + ']');
+      return builder;
+    },
+    cut() {
+      parts.push(Buffer.from('\n\n\n', 'utf8'));
+      raw([0x1b, 0x64, 0x03]); // カット位置まで送ってパーシャルカット
+      return builder;
+    },
+    build() {
+      return { buffer: Buffer.concat(parts), textPreview: preview.join('\n') };
+    },
+  };
+  return builder;
+}
+/* 日時を日本時間（Asia/Tokyo）で YYYY/MM/DD HH:MM:SS にする */
+function formatJstDateTime(iso) {
+  const d = iso ? new Date(iso) : new Date();
+  if (isNaN(d.getTime())) return '';
+  const parts = new Intl.DateTimeFormat('ja-JP', {
+    timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+  }).formatToParts(d);
+  const get = (t) => (parts.find((x) => x.type === t) || {}).value || '';
+  return `${get('year')}/${get('month')}/${get('day')} ${get('hour')}:${get('minute')}:${get('second')}`;
+}
+function orderPaymentLabel(o) {
+  if (o.channel === 'store') return o.paymentMethod || '現金';
+  return o.payMethod === 'stripe' ? 'クレジットカード払い' : '銀行振込等';
+}
+function orderMemberNumberOf(o) {
+  if (o.memberNumber) return o.memberNumber;
+  if (o.memberId) {
+    const m = db.members.find((x) => x.id === o.memberId);
+    if (m && m.memberNumber) return m.memberNumber;
+  }
+  return '';
+}
+/* レシート本文（店頭販売・オンライン注文共通）。
+   opts: {pointsGranted, pointBalance} が分かるときだけポイント行を出す */
+function buildOrderReceipt(order, opts) {
+  const o = order || {};
+  const s = db.settings;
+  const b = createStarBuilder();
+  b.line(s.shopName || 'カードショップ', { align: 'center', bold: true });
+  if (s.address) b.line(s.address, { align: 'center' });
+  if (s.phone) b.line('電話番号：' + s.phone, { align: 'center' });
+  b.line('レシート', { align: 'center', bold: true });
+  b.line(formatJstDateTime(o.createdAt));
+  b.line((o.channel === 'store' ? '店頭販売 ' : '注文番号 ') + (o.number || ''));
+  if (o.status === 'キャンセル') b.line('※取消済み', { bold: true });
+  b.rule();
+  for (const it of o.items || []) {
+    b.line(String(it.name || '') + (it.taxMode === 'excl' ? '（税別）' : ''));
+    b.amount('  ' + starYen(it.unitPrice) + ' x ' + yen(it.qty), starYen(yen(it.unitPrice) * yen(it.qty)));
+  }
+  b.rule();
+  b.amount('小計', starYen(o.subtotal));
+  if (yen(o.shippingFee) > 0) b.amount('送料' + (o.deliveryMethodName ? '（' + o.deliveryMethodName + '）' : ''), starYen(o.shippingFee));
+  if (o.taxMode === 'excl' || o.taxMode === 'mixed') {
+    if (o.taxableBase !== undefined && o.taxableBase !== null) b.amount('税別対象', starYen(o.taxableBase));
+    b.amount('消費税（10%）', starYen(o.taxAmount));
+  } else {
+    b.amount('内消費税（10%）', starYen(Math.floor(yen(o.total) * 10 / 110)));
+  }
+  b.amount('合計', starYen(o.total), { bold: true });
+  b.line('支払い方法：' + orderPaymentLabel(o));
+  const granted = opts && opts.pointsGranted != null ? yen(opts.pointsGranted) : yen(o.pointsGranted);
+  const balance = opts && opts.pointBalance != null ? opts.pointBalance
+    : (o.memberId ? pointBalanceOf(o.memberId) : null);
+  const memberNumber = orderMemberNumberOf(o);
+  if (memberNumber) {
+    b.rule();
+    b.line('会員番号：' + memberNumber);
+    if (granted > 0) b.line('付与ポイント：' + granted.toLocaleString('ja-JP') + 'ポイント');
+    if (balance != null && (o.channel === 'store' || granted > 0)) {
+      b.line('ポイント残高：' + yen(balance).toLocaleString('ja-JP') + 'ポイント');
+    }
+  }
+  b.blank(1);
+  b.line('ありがとうございました', { align: 'center' });
+  b.cut();
+  return b.build();
+}
+/* 領収書本文（支払い済み・キャンセル以外の注文用。判定は呼び出し側） */
+function buildOrderInvoice(order) {
+  const o = order || {};
+  const s = db.settings;
+  const b = createStarBuilder();
+  b.line('領収書', { align: 'center', bold: true });
+  b.blank(1);
+  b.line(((o.customer && o.customer.name) || '') + ' 様', { bold: true });
+  b.blank(1);
+  b.amount('金額', starYen(o.total) + '（税込）', { bold: true });
+  b.line('但しお品代として（注文番号 ' + (o.number || '') + '）');
+  b.line('上記正に領収いたしました。');
+  b.blank(1);
+  b.line('発行日：' + formatJstDateTime(o.paidAt || o.createdAt).slice(0, 10));
+  b.line('領収書番号：' + (o.number || ''));
+  b.rule();
+  for (const it of o.items || []) {
+    b.line(String(it.name || '') + (it.taxMode === 'excl' ? '（税別）' : ''));
+    b.amount('  ' + starYen(it.unitPrice) + ' x ' + yen(it.qty), starYen(yen(it.unitPrice) * yen(it.qty)));
+  }
+  if (yen(o.shippingFee) > 0) b.amount('送料', starYen(o.shippingFee));
+  if (o.taxMode === 'excl' || o.taxMode === 'mixed') {
+    if (o.taxableBase !== undefined && o.taxableBase !== null) b.amount('税別対象', starYen(o.taxableBase));
+    b.amount('消費税（10%）', starYen(o.taxAmount));
+  } else {
+    b.amount('内消費税（10%）', starYen(Math.floor(yen(o.total) * 10 / 110)));
+  }
+  b.amount('合計（税込）', starYen(o.total), { bold: true });
+  b.line('支払い方法：' + orderPaymentLabel(o));
+  b.rule();
+  b.line(s.shopName || 'カードショップ', { bold: true });
+  if (s.address) b.line(s.address);
+  if (s.phone) b.line('電話番号：' + s.phone);
+  if (s.invoiceNumber) b.line('登録番号：' + s.invoiceNumber);
+  b.cut();
+  return b.build();
+}
+/* 商品ラベル本文（mC-Label3想定）：商品名・価格（セール優先・税別表示）・Code128（番号はバー下印字）。
+   ラベル用紙・カット位置は実機の用紙設定に依存するため、末尾はカットコマンドで終える */
+function buildProductLabel(product) {
+  const p = product || {};
+  const b = createStarBuilder();
+  const excl = effectiveTaxMode(p, db.settings.taxMode) === 'excl';
+  b.line(p.name || '', { align: 'center', bold: true });
+  b.line(starYen(effectivePrice(p)) + (excl ? '（税別）' : ''), { align: 'center', bold: true });
+  b.barcode(p.barcode || '');
+  b.cut();
+  return b.build();
+}
+function buildCloudPrntTest(role) {
+  const s = db.settings;
+  const b = createStarBuilder();
+  b.line(s.shopName || 'カードショップ', { align: 'center', bold: true });
+  b.line('CloudPRNT テスト印刷', { align: 'center', bold: true });
+  b.line(role === 'label' ? 'ラベルプリンター（mC-Label3）' : 'レシートプリンター（mC-Print3）', { align: 'center' });
+  b.line(formatJstDateTime(new Date().toISOString()), { align: 'center' });
+  b.line('日本語テスト：あいうえお漢字カタカナ', { align: 'center' });
+  b.barcode('P0000019');
+  b.cut();
+  return b.build();
+}
+
 const routes = [];
 function route(method, pattern, handler) {
   const keys = [];
@@ -1398,6 +1778,11 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   // ポイント設定も店舗ポリシーとして初期値に戻す（データ保持時は残高・履歴はそのまま残る）
   db.settings.pointsEnabled = true; db.settings.pointEarnAmount = 100; db.settings.pointEarnPoints = 1;
   db.rankTiers = defaultRankTiers(); // 会員ランク設定も初期値に戻す（商品ごとの制限はデータ保持時はそのまま）
+  // CloudPRNT のトークンは所有者に紐付く秘密のため、データ保持モードでも必ず無効化・消去する。
+  // 印刷ジョブ（レシート・ラベルの内容を含む）も次の所有者に残さない
+  db.settings.cloudPrnt = defaultCloudPrntSettings();
+  db.printJobs = [];
+  db.settings.printJobSeq = 0;
   if (wipe) {
     db.products = []; db.orders = []; db.members = []; db.pointLedger = [];
     db.auctions = []; db.notices = [];
@@ -1612,6 +1997,12 @@ function finalizeRegisterSale(prep, paymentMethod, stripePaymentIntentId) {
       order.pointEntryId = entry.id;
     } else granted = 0;
   }
+  // CloudPRNT レシートプリンターが有効なら、会計確定と同時にレシートを印刷キューへ入れる
+  // （無効なら enqueuePrintJob が null を返して何もしない。ブラウザ印刷は従来どおり）
+  try {
+    const built = buildOrderReceipt(order, { pointsGranted: granted, pointBalance: member ? pointBalanceOf(member.id) : null });
+    enqueuePrintJob('receipt', 'pos-receipt', 'レシート ' + order.number, built.buffer, built.textPreview);
+  } catch (e) { console.error('CloudPRNTレシートのキュー投入に失敗しました:', e); }
   saveDB();
   return {
     order,
@@ -2465,6 +2856,192 @@ route('POST', '/api/admin/stripe/terminal/readers/register', async (req, res) =>
       terminal: stripeTerminalStatusView(),
     });
   } catch (e) { send(res, 502, { ok: false, error: terminalErrorMessage(e) }); }
+});
+
+/* ---- Star CloudPRNT プリンター用エンドポイント ----
+   プリンター本体がポーリング／ジョブ取得／完了確認に来る入口（管理ログインは使わない。
+   URL内のトークンが認証）。応答形式は Star CloudPRNT プロトコルに合わせる */
+route('POST', '/cloudprnt/:role/:token', async (req, res, p) => {
+  const r = cloudPrntAuth(req, res, p.role, p.token);
+  if (!r) return;
+  // ポーリング本文は空・不正JSONでも受け付ける（機種・ファームウェア差を吸収する）
+  let body = {};
+  try { body = await readBody(req); } catch { body = {}; }
+  const q = new URL(req.url, 'http://localhost').searchParams;
+  r.lastPollAt = new Date().toISOString();
+  const mac = String((body && body.printerMAC) || q.get('mac') || '').slice(0, 64);
+  if (mac) r.mac = mac;
+  if (body && body.statusCode !== undefined && body.statusCode !== null) r.statusCode = String(body.statusCode).slice(0, 64);
+  const ua = String(req.headers['user-agent'] || '').slice(0, 200);
+  if (ua) r.model = ua;
+  expirePrintJobs();
+  const job = db.printJobs.find((j) => j.role === p.role && j.status === 'queued');
+  saveDB();
+  if (!job) return send(res, 200, { jobReady: false });
+  send(res, 200, { jobReady: true, mediaTypes: [CLOUDPRNT_MEDIA_TYPE], jobToken: job.id });
+});
+route('GET', '/cloudprnt/:role/:token', async (req, res, p) => {
+  const r = cloudPrntAuth(req, res, p.role, p.token);
+  if (!r) return;
+  const q = new URL(req.url, 'http://localhost').searchParams;
+  expirePrintJobs();
+  const jobToken = q.get('token');
+  let job;
+  if (jobToken) {
+    job = db.printJobs.find((j) => j.id === jobToken && j.role === p.role);
+    if (!job) return send(res, 404, { ok: false, error: 'job not found' });
+    // 取得済み・完了済みジョブの再取得は二重印刷防止のため410で断る
+    if (job.status !== 'queued') return send(res, 410, { ok: false, error: 'job already delivered' });
+  } else {
+    // token無しで取りに来る旧ファームウェア向け：最古の未取得ジョブを渡す
+    job = db.printJobs.find((j) => j.role === p.role && j.status === 'queued');
+    if (!job) return send(res, 404, { ok: false, error: 'no job' });
+  }
+  job.status = 'sent';
+  job.sentAt = new Date().toISOString();
+  r.lastPollAt = job.sentAt;
+  saveDB();
+  const buf = Buffer.from(job.contentB64 || '', 'base64');
+  res.writeHead(200, {
+    'Content-Type': CLOUDPRNT_MEDIA_TYPE,
+    'Content-Length': buf.length,
+    'Cache-Control': 'no-store',
+  });
+  res.end(buf);
+});
+route('DELETE', '/cloudprnt/:role/:token', async (req, res, p) => {
+  const r = cloudPrntAuth(req, res, p.role, p.token);
+  if (!r) return;
+  req.resume();
+  const q = new URL(req.url, 'http://localhost').searchParams;
+  const jobToken = q.get('token');
+  const code = String(q.get('code') || '');
+  const job = jobToken ? db.printJobs.find((j) => j.id === jobToken && j.role === p.role) : null;
+  // 不明なジョブでも200を返す（プリンターが確認を繰り返すループを止めるため）
+  if (!job) return send(res, 200, { ok: true });
+  if (job.status !== 'completed') {
+    if (code.startsWith('200')) {
+      job.status = 'completed';
+      job.completedAt = new Date().toISOString();
+      job.error = '';
+    } else {
+      job.status = 'failed';
+      job.completedAt = new Date().toISOString();
+      job.error = code ? ('プリンターエラー: ' + code.slice(0, 100)) : '印刷エラー';
+    }
+    saveDB();
+  }
+  send(res, 200, { ok: true });
+});
+
+/* ---- Star CloudPRNT 管理API（店舗管理のみ） ----
+   トークンを含むため管理ログイン必須。公開API・お客様画面には出さない */
+route('GET', '/api/admin/cloudprnt', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  send(res, 200, { ok: true, ...cloudPrntAdminView() });
+});
+route('PUT', '/api/admin/cloudprnt', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  const r = cloudPrntRole(b.role);
+  if (!r) return send(res, 400, { ok: false, error: 'プリンターの種類が不正です' });
+  if (b.enabled !== undefined) {
+    r.enabled = !!b.enabled;
+    // 有効化時にトークンが無ければ発行する（48桁hex）。無効化してもトークンは保持する
+    if (r.enabled && !r.token) r.token = crypto.randomBytes(24).toString('hex');
+  }
+  saveDB();
+  send(res, 200, { ok: true, ...cloudPrntAdminView() });
+});
+route('POST', '/api/admin/cloudprnt/:role/regenerate-token', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const r = cloudPrntRole(p.role);
+  if (!r) return send(res, 400, { ok: false, error: 'プリンターの種類が不正です' });
+  // 再発行すると旧URLは即座に使えなくなる（プリンター側の設定変更が必要）
+  r.token = crypto.randomBytes(24).toString('hex');
+  saveDB();
+  send(res, 200, { ok: true, ...cloudPrntAdminView() });
+});
+route('POST', '/api/admin/cloudprnt/:role/test-print', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const r = cloudPrntRole(p.role);
+  if (!r) return send(res, 400, { ok: false, error: 'プリンターの種類が不正です' });
+  if (!r.enabled) return send(res, 400, { ok: false, error: 'プリンターが無効です。先に有効にして、表示されたURLをプリンターに設定してください' });
+  const built = buildCloudPrntTest(p.role);
+  const job = enqueuePrintJob(p.role, 'test', 'テスト印刷（' + (p.role === 'label' ? 'ラベル' : 'レシート') + '）', built.buffer, built.textPreview);
+  send(res, 200, { ok: true, job: printJobView(job), ...cloudPrntAdminView() });
+});
+route('POST', '/api/admin/cloudprnt/jobs/:id/cancel', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  ensureCloudPrnt();
+  const job = db.printJobs.find((j) => j.id === p.id);
+  if (!job) return send(res, 404, { ok: false, error: '印刷ジョブが見つかりません' });
+  if (job.status !== 'queued') return send(res, 400, { ok: false, error: '未印刷のジョブだけ取り消せます' });
+  job.status = 'cancelled';
+  job.completedAt = new Date().toISOString();
+  saveDB();
+  send(res, 200, { ok: true, job: printJobView(job), ...cloudPrntAdminView() });
+});
+route('POST', '/api/admin/cloudprnt/jobs/:id/reprint', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  ensureCloudPrnt();
+  const src = db.printJobs.find((j) => j.id === p.id);
+  if (!src) return send(res, 404, { ok: false, error: '印刷ジョブが見つかりません' });
+  const r = cloudPrntRole(src.role);
+  if (!r || !r.enabled) return send(res, 400, { ok: false, error: '対象のプリンターが無効です。有効にしてから再印刷してください' });
+  const job = enqueuePrintJob(src.role, src.kind, src.title, Buffer.from(src.contentB64 || '', 'base64'), src.textPreview);
+  send(res, 200, { ok: true, job: printJobView(job), ...cloudPrntAdminView() });
+});
+/* 注文のレシート／領収書をレシートプリンターへ送る（店舗管理のみ）。
+   領収書は支払い済み・キャンセル以外の注文だけ（A4領収書と同じ条件） */
+route('POST', '/api/admin/cloudprnt/print-order', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  const doc = b.doc === 'invoice' ? 'invoice' : (b.doc === 'receipt' || b.doc === undefined ? 'receipt' : null);
+  if (!doc) return send(res, 400, { ok: false, error: '印刷する書類の種類が不正です' });
+  const o = db.orders.find((x) => x.id === b.orderId);
+  if (!o) return send(res, 404, { ok: false, error: '注文が見つかりません' });
+  if (doc === 'invoice' && (!o.paid || o.status === 'キャンセル')) {
+    return send(res, 400, { ok: false, error: 'お支払い済みの注文のみ領収書を印刷できます' });
+  }
+  const r = cloudPrntRole('receipt');
+  if (!r || !r.enabled) return send(res, 400, { ok: false, error: 'レシートプリンターが無効です。店舗情報のCloudPRNT設定で有効にしてください' });
+  const built = doc === 'invoice' ? buildOrderInvoice(o) : buildOrderReceipt(o, null);
+  const job = enqueuePrintJob('receipt', doc === 'invoice' ? 'order-invoice' : 'order-receipt',
+    (doc === 'invoice' ? '領収書 ' : 'レシート ') + o.number, built.buffer, built.textPreview);
+  send(res, 200, { ok: true, job: printJobView(job), ...cloudPrntAdminView() });
+});
+/* 商品ラベルをラベルプリンターへ送る（店舗管理のみ）。商品ごとに1ジョブ、最大200件。
+   all=true は落札分を除く全商品。バーコード未発行の商品は対象外として数える */
+route('POST', '/api/admin/cloudprnt/print-labels', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  const r = cloudPrntRole('label');
+  if (!r || !r.enabled) return send(res, 400, { ok: false, error: 'ラベルプリンターが無効です。店舗情報のCloudPRNT設定で有効にしてください' });
+  let products;
+  if (b.all === true) {
+    products = db.products.filter((x) => !x.prizeFor);
+  } else if (Array.isArray(b.productIds)) {
+    products = [];
+    for (const id of b.productIds) {
+      const prod = db.products.find((x) => x.id === id);
+      if (!prod) return send(res, 404, { ok: false, error: '商品が見つかりません' });
+      if (!products.includes(prod)) products.push(prod);
+    }
+  } else {
+    return send(res, 400, { ok: false, error: '印刷する商品を指定してください' });
+  }
+  if (!products.length) return send(res, 400, { ok: false, error: '印刷できる商品がありません（商品を選んでください）' });
+  if (products.length > 200) return send(res, 400, { ok: false, error: '一度に印刷できるラベルは200件までです' });
+  const jobs = [];
+  for (const prod of products) {
+    if (!prod.barcode) continue;
+    const built = buildProductLabel(prod);
+    const job = enqueuePrintJob('label', 'product-label', '商品ラベル：' + prod.name, built.buffer, built.textPreview);
+    if (job) jobs.push(printJobView(job));
+  }
+  if (!jobs.length) return send(res, 400, { ok: false, error: 'バーコードが発行された商品がありません' });
+  send(res, 200, { ok: true, count: jobs.length, jobs, ...cloudPrntAdminView() });
 });
 
 /* ---- 静的配信・アップロード ---- */
