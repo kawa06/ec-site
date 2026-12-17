@@ -697,7 +697,14 @@ tr.memberExact td{background:var(--acc-soft)}
           <button type="button" class="btn hidden" id="aQueueSelectedLabels">選択した商品のラベルをプリンターへ送信</button>
           <button type="button" class="btn hidden" id="aQueueAllLabels">全商品のラベルをプリンターへ送信</button>
         </div>
-        <p class="mut">バーコードはベクター（SVG）で印刷されるため、拡大してもぼやけません。QLを選ぶと62mm幅・1枚ずつ改ページするレイアウトになります（プリンター側でも同じラベルサイズを選んでください）。</p>
+        <div class="row" style="align-items:center;margin-bottom:8px" id="aLabelFilter"></div>
+        <div class="row" style="align-items:center;margin-bottom:8px">
+          <button type="button" class="btn" id="aSelectFilterLabels">表示中をすべて選択</button>
+          <button type="button" class="btn" id="aClearLabelSel">選択を解除</button>
+          <button type="button" class="btn" id="aPrintFilterLabels">表示中のラベルを印刷</button>
+          <button type="button" class="btn hidden" id="aQueueFilterLabels">表示中のラベルをプリンターへ送信</button>
+        </div>
+        <p class="mut">バーコードはベクター（SVG）で印刷されるため、拡大してもぼやけません。QLを選ぶと62mm幅・1枚ずつ改ページするレイアウトになります（プリンター側でも同じラベルサイズを選んでください）。ラベルを印刷（プリンターへ送信した場合は送信成功）すると、その商品は印刷済みとして記録され、印刷時の価格も残ります。あとで価格（セール価格含む）を変えると「価格変更あり」に入ります。この記録が始まる前からある商品は、印刷したかどうか分からないため「未印刷」として表示されます。同じ商品のラベルは在庫数にかかわらず1枚だけ印刷され、件数は商品数で表示されます。一度に印刷できるのは200件までです。</p>
         <div id="aProducts"></div>
         <div id="aProductEdit" class="hidden">
           <h3>商品を編集</h3>
@@ -2182,14 +2189,54 @@ $('#adminLogout2').onclick=doAdminLogout;
 /* 商品管理 */
 /* バーコードラベル印刷の選択状態（再描画しても保持する） */
 const labelSelectedIds=new Set();
+/* ラベル印刷状態：未印刷／価格変更あり（印刷時の価格と現在のラベル価格が違う）／印刷済み。
+   価格未設定の下書きは価格変更の対象外（価格が決まってから判定する） */
+let labelFilter='all';
+function labelPriceOf(p){return p.priceSet===false?null:(p.salePrice!=null?Number(p.salePrice):Number(p.price||0));}
+function labelStatusOf(p){
+  if(!p.labelPrintedAt)return 'unprinted';
+  const cur=labelPriceOf(p);
+  if(cur!=null&&cur!==p.labelPrintedPrice)return 'changed';
+  return 'printed';
+}
+function labelBadgeHtml(p){
+  if(p.prizeFor)return '';
+  const st=labelStatusOf(p), cur=labelPriceOf(p);
+  let b='';
+  if(st==='unprinted')b='<span class="badge">ラベル未印刷</span>';
+  else if(st==='changed')b=`<span class="badge sale">ラベル価格変更 ${p.labelPrintedPrice==null?'価格未設定':yen(p.labelPrintedPrice)}→${yen(cur)}</span>`;
+  else b=`<span class="mut">ラベル印刷済み ${esc(fmtDate(p.labelPrintedAt))}</span>`;
+  if(cur==null)b+=' <span class="badge stop">価格未設定（下書き）</span>';
+  return ' ／ '+b;
+}
+function labelFilterList(){
+  const list=(adminData?adminData.products:[]).filter(p=>!p.prizeFor);
+  if(labelFilter==='unprinted')return list.filter(p=>labelStatusOf(p)==='unprinted');
+  if(labelFilter==='changed')return list.filter(p=>labelStatusOf(p)==='changed');
+  if(labelFilter==='todo')return list.filter(p=>labelStatusOf(p)!=='printed');
+  return list;
+}
+function renderLabelFilter(){
+  const box=$('#aLabelFilter'); if(!box)return;
+  const list=(adminData?adminData.products:[]).filter(p=>!p.prizeFor);
+  const un=list.filter(p=>labelStatusOf(p)==='unprinted').length;
+  const ch=list.filter(p=>labelStatusOf(p)==='changed').length;
+  const tabs=[['all',`すべて（${list.length}）`],['unprinted',`未印刷（${un}）`],['changed',`価格変更あり（${ch}）`],['todo',`未印刷＋価格変更（${un+ch}）`]];
+  box.innerHTML='<span style="margin:0">ラベル印刷の絞り込み：</span>'+tabs.map(([k,t])=>`<button type="button" class="btn${labelFilter===k?' primary':''}" data-label-filter="${k}">${t}</button>`).join('');
+  box.querySelectorAll('[data-label-filter]').forEach(b=>b.onclick=()=>{labelFilter=b.dataset.labelFilter;renderAdminProducts();});
+  const q=$('#aQueueFilterLabels'); if(q)q.classList.toggle('hidden',!cloudPrntEnabled('label'));
+}
 function renderAdminProducts(){
   const box=$('#aProducts');
+  renderLabelFilter();
   if(!adminData.products.length){box.innerHTML='<p class="mut">商品はまだ登録されていません。</p>';return;}
-  box.innerHTML=adminData.products.map(p=>`<div class="card" style="margin-bottom:8px">
+  const shown=labelFilter==='all'?adminData.products:labelFilterList();
+  if(!shown.length){box.innerHTML='<p class="mut">この絞り込みに当てはまる商品はありません。</p>';return;}
+  box.innerHTML=shown.map(p=>`<div class="card" style="margin-bottom:8px">
     <div class="row" style="justify-content:space-between">
       <div>${p.image?`<img class="thumb-s" src="${p.image}" alt="">`:''} <b>${esc(p.name)}</b> <span class="mut">${esc(p.category||'')}</span>
       <br>${p.salePrice!=null?`<span class="oldprice">${yen(p.price)}</span><span class="saleprice">${yen(p.salePrice)}</span>`:yen(p.price)}${itemTaxExcl(p)?'（税別）':''}
-      ／ 在庫 ${p.stock} 点${p.soldOut?'（売り切れ）':''} ／ ${p.active?'公開中':'停止'} ／ 消費税：${p.taxMode==='excl'?'税別':(p.taxMode==='incl'?'税込み':'全体設定に従う')}${Number(p.maxQtyPerOrder||0)>0?` ／ お一人様${Number(p.maxQtyPerOrder)}点まで`:''}${Number(p.maxQtyPerMember||0)>0?` ／ 累計${Number(p.maxQtyPerMember)}点まで`:''}${p.minRank?` ／ ${rankIconHtml(rankTierById(p.minRank),'rankIconSm')}${esc(minRankLabel(p))}`:''}${p.newBadge?' ／ 新着':''}${p.noSmallDelivery?' ／ 小型配送不可':''}${Number(p.smallDeliveryQtyThreshold||0)>0?` ／ ${Number(p.smallDeliveryQtyThreshold)}点以上は小型配送不可`:''}${p.prizeFor?' ／ オークション落札分（落札者専用・非公開）':''}
+      ／ 在庫 ${p.stock} 点${p.soldOut?'（売り切れ）':''} ／ ${p.active?'公開中':'停止'} ／ 消費税：${p.taxMode==='excl'?'税別':(p.taxMode==='incl'?'税込み':'全体設定に従う')}${Number(p.maxQtyPerOrder||0)>0?` ／ お一人様${Number(p.maxQtyPerOrder)}点まで`:''}${Number(p.maxQtyPerMember||0)>0?` ／ 累計${Number(p.maxQtyPerMember)}点まで`:''}${p.minRank?` ／ ${rankIconHtml(rankTierById(p.minRank),'rankIconSm')}${esc(minRankLabel(p))}`:''}${p.newBadge?' ／ 新着':''}${p.noSmallDelivery?' ／ 小型配送不可':''}${Number(p.smallDeliveryQtyThreshold||0)>0?` ／ ${Number(p.smallDeliveryQtyThreshold)}点以上は小型配送不可`:''}${p.prizeFor?' ／ オークション落札分（落札者専用・非公開）':''}${labelBadgeHtml(p)}
       <br>商品バーコード：<span class="productBarcode">${esc(p.barcode||'―')}</span></div>
       <div class="row">
         ${p.prizeFor?'':`<label style="margin:0;font-weight:400"><input type="checkbox" class="labelSel" data-id="${p.id}" style="width:auto" ${labelSelectedIds.has(p.id)?'checked':''}> ラベル</label>
@@ -2215,8 +2262,12 @@ window.addEventListener('afterprint',()=>setPrintMode(''));
 /* 商品バーコードラベルの印刷（A4・3列グリッド。ブラウザ印刷／PDF保存） */
 function printLabels(products){
   const siteTax=adminData&&adminData.settings?adminData.settings.taxMode:'incl';
-  const labels=(products||[]).map(p=>labelHtml(p,siteTax)).filter(Boolean);
+  /* 同じ商品は1枚だけ（在庫数分は印刷しない）。一度に最大200件 */
+  const seen=new Set();
+  const list=(products||[]).filter(p=>p&&p.barcode&&!seen.has(p.id||p.barcode)&&seen.add(p.id||p.barcode)).slice(0,200);
+  const labels=list.map(p=>labelHtml(p,siteTax)).filter(Boolean);
   if(!labels.length){msg('印刷できる商品がありません（商品を選んでください）');return;}
+  if((products||[]).length>200)msg('一度に印刷できるラベルは200件までのため、最初の200件だけ印刷します');
   /* ラベルサイズ（A4 3列／Brother QL 62×29mm／62×100mm）で用紙とレイアウトを切り替える */
   const sizeEl=$('#aLabelSize');
   const size=sizeEl&&['ql29','ql100'].includes(sizeEl.value)?sizeEl.value:'a4';
@@ -2225,6 +2276,11 @@ function printLabels(products){
   area.innerHTML=`<div class="labelSheet${size==='a4'?'':' '+size}">${labels.join('')}</div>`;
   setPrintMode('print-labels');
   window.print();
+  /* 印刷を実行した商品だけ印刷済みとして記録する（印字した価格のスナップショット付き） */
+  const items=list.filter(p=>p.id).map(p=>({id:p.id,price:labelPriceOf(p)}));
+  if(items.length)api('/api/admin/labels/mark-printed',{method:'POST',headers:aHead(),body:JSON.stringify({items})})
+    .then(r=>{if(adminData&&r.products)for(const u of r.products){const t=adminData.products.find(x=>x.id===u.id);if(t){t.labelPrintedAt=u.labelPrintedAt;t.labelPrintedPrice=u.labelPrintedPrice;}}renderAdminProducts();})
+    .catch(()=>{});
 }
 window.printProductLabel=id=>{
   const p=adminData?adminData.products.find(x=>x.id===id):null;
@@ -2238,6 +2294,13 @@ $('#aPrintSelectedLabels').onclick=()=>{
 $('#aPrintAllLabels').onclick=()=>{
   const list=adminData?adminData.products.filter(p=>!p.prizeFor):[];
   if(!list.length){msg('商品はまだ登録されていません');return;}
+  printLabels(list);
+};
+$('#aSelectFilterLabels').onclick=()=>{labelFilterList().forEach(p=>labelSelectedIds.add(p.id));renderAdminProducts();};
+$('#aClearLabelSel').onclick=()=>{labelSelectedIds.clear();renderAdminProducts();};
+$('#aPrintFilterLabels').onclick=()=>{
+  const list=labelFilterList();
+  if(!list.length){msg('表示中の商品がありません');return;}
   printLabels(list);
 };
 window.editProduct=id=>{
@@ -2255,7 +2318,7 @@ window.editProduct=id=>{
   /* ラベルは編集中の商品名・価格で印刷する（バーコード番号は発行済みのものを使う） */
   const eqBtn=$('#eQueueLabel');
   if(eqBtn){eqBtn.classList.toggle('hidden',!cloudPrntEnabled('label'));eqBtn.onclick=()=>queueProductLabel(id);}
-  $('#ePrintLabel').onclick=()=>printLabels([{name:$('#eName').value.trim()||p.name,price:Number($('#ePrice').value||0),salePrice:$('#eSalePrice').value==='' ? null : Number($('#eSalePrice').value),taxMode:$('#eTaxMode').value,barcode:p.barcode}]);
+  $('#ePrintLabel').onclick=()=>printLabels([{id:p.id,priceSet:p.priceSet,name:$('#eName').value.trim()||p.name,price:Number($('#ePrice').value||0),salePrice:$('#eSalePrice').value==='' ? null : Number($('#eSalePrice').value),taxMode:$('#eTaxMode').value,barcode:p.barcode}]);
   $('#eSave').onclick=async()=>{
     try{
       const body={name:$('#eName').value.trim(),category:$('#eCat').value.trim(),price:Number($('#ePrice').value||0),salePrice:$('#eSalePrice').value===''?'':Number($('#eSalePrice').value),stock:Number($('#eStock').value||0),condition:$('#eCondition').value,description:$('#eDesc').value,newBadge:$('#eNewBadge').checked,noSmallDelivery:$('#eNoSmall').checked,smallDeliveryQtyThreshold:Number($('#eSmallQtyTh').value||0),taxMode:$('#eTaxMode').value,maxQtyPerOrder:Number($('#eMaxQty').value||0),maxQtyPerMember:Number($('#eMaxQtyMember').value||0),minRank:$('#eMinRank').value,active:$('#eActive').value==='1'};
@@ -3610,7 +3673,8 @@ async function queueLabels(body,label){
   try{
     const r=await api('/api/admin/cloudprnt/print-labels',{method:'POST',headers:aHead(),body:JSON.stringify(body)});
     cloudPrntState=r; renderCloudPrnt();
-    msg(label+'をプリンターへ送信しました（'+Number(r.count||0)+'件・印刷待ちに入りました）',1);
+    msg(label+'をプリンターへ送信しました（'+Number(r.count||0)+'件・印刷待ちに入りました。送信成功時点で印刷済みとして記録されます）',1);
+    loadAdmin();
   }catch(e){msg('ラベルをプリンターへ送れませんでした：'+e.message);}
 }
 window.queueProductLabel=id=>queueLabels({productIds:[id]},'ラベル');
@@ -3620,6 +3684,11 @@ $('#aQueueSelectedLabels').onclick=()=>{
   queueLabels({productIds:ids},'選択した商品のラベル');
 };
 $('#aQueueAllLabels').onclick=()=>queueLabels({all:true},'全商品のラベル');
+$('#aQueueFilterLabels').onclick=()=>{
+  const ids=labelFilterList().slice(0,200).map(p=>p.id);
+  if(!ids.length){msg('表示中の商品がありません');return;}
+  queueLabels({productIds:ids},'表示中のラベル');
+};
 
 /* セキュリティ：パスワード変更・譲渡用リセット */
 $('#pwChange').onclick=async()=>{
