@@ -557,6 +557,14 @@ function normalizeThankYouMessage(v) {
 function thankYouMessage() {
   return normalizeThankYouMessage(db && db.settings ? db.settings.thankYouMessage : undefined);
 }
+/* 領収書の店用控え：領収書（A4印刷・CloudPRNT）を1回でお客様用＋店用控えの2枚出す設定。
+   初期値は有効（2枚）。店頭レジレシートは別設定で、初期値は無効（会計を止めないため1枚） */
+function receiptStoreCopyEnabled() {
+  return !(db && db.settings) || db.settings.receiptStoreCopyEnabled !== false;
+}
+function registerReceiptStoreCopyEnabled() {
+  return !!(db && db.settings && db.settings.registerReceiptStoreCopyEnabled === true);
+}
 function defaultDB() {
   return {
     settings: {
@@ -574,6 +582,8 @@ function defaultDB() {
       stripeFeeRatePercent: 3.6, // 純売上集計でStripe実手数料が取れないときの概算手数料率（%）
       stockRuleV2Migrated: false, // 未払い注文が在庫を抑えていた旧方式からの移行済みフラグ（移行時に一度だけ在庫を戻す）
       thankYouMessage: DEFAULT_THANK_YOU_MESSAGE, // お礼メッセージ（領収書・注文完了・注文詳細・店頭レシートの下部。空=表示しない）
+      receiptStoreCopyEnabled: true, // 領収書は店用控えも印刷する（A4／CloudPRNTで1回に2枚。初期値は有効）
+      registerReceiptStoreCopyEnabled: false, // 店頭レジレシートも店用控えを印刷する（初期値は無効＝1枚）
       stripeSecretKey: '',  // 管理画面で保存した Stripe シークレットキー（サーバー側のみ保持）
       stripePaymentsEnabled: true, // 管理画面で切り替える Stripe決済の有効／無効
       stripeTerminalEnabled: false, // Stripe Terminal（店頭カード決済・S700等）の有効／無効
@@ -745,6 +755,9 @@ function loadDB() {
     }
     // お礼メッセージは後から追加した項目。旧データ・不正値は初期文、長すぎる値は500文字で切り詰める（空文字は「表示しない」として保持）
     db.settings.thankYouMessage = normalizeThankYouMessage(db.settings.thankYouMessage);
+    // 領収書・店頭レシートの店用控えは後から追加した項目。旧データ・不正値は初期値（領収書=有効／レシート=無効）にする
+    if (typeof db.settings.receiptStoreCopyEnabled !== 'boolean') db.settings.receiptStoreCopyEnabled = true;
+    if (typeof db.settings.registerReceiptStoreCopyEnabled !== 'boolean') db.settings.registerReceiptStoreCopyEnabled = false;
     // Stripe Terminal 設定は後から追加した項目。旧データ・不正値は無効・未登録にする
     if (typeof db.settings.stripeTerminalEnabled !== 'boolean') db.settings.stripeTerminalEnabled = false;
     if (typeof db.settings.stripeTerminalReaderId !== 'string' || (db.settings.stripeTerminalReaderId && !/^tmr_[A-Za-z0-9]+$/.test(db.settings.stripeTerminalReaderId))) db.settings.stripeTerminalReaderId = '';
@@ -2244,6 +2257,7 @@ function buildOrderReceipt(order, opts) {
   if (s.address) b.line(s.address, { align: 'center' });
   if (s.phone) b.line('電話番号：' + s.phone, { align: 'center' });
   b.line('レシート', { align: 'center', bold: true });
+  if (opts && opts.copyLabel) b.line('（' + opts.copyLabel + '）', { align: 'center', bold: true });
   b.line(formatJstDateTime(o.createdAt));
   b.line((o.channel === 'store' ? '店頭販売 ' : '注文番号 ') + (o.number || ''));
   if (o.status === 'キャンセル') b.line('※取消済み', { bold: true });
@@ -2287,12 +2301,14 @@ function buildOrderReceipt(order, opts) {
   b.cut();
   return b.build();
 }
-/* 領収書本文（支払い済み・キャンセル以外の注文用。判定は呼び出し側） */
-function buildOrderInvoice(order) {
+/* 領収書本文（支払い済み・キャンセル以外の注文用。判定は呼び出し側）。
+   opts.copyLabel（店用控え）があるとタイトル下に（店用控え）と印字する */
+function buildOrderInvoice(order, opts) {
   const o = order || {};
   const s = db.settings;
   const b = createStarBuilder();
   b.line('領収書', { align: 'center', bold: true });
+  if (opts && opts.copyLabel) b.line('（' + opts.copyLabel + '）', { align: 'center', bold: true });
   b.blank(1);
   b.line(((o.customer && o.customer.name) || '') + ' 様', { bold: true });
   b.blank(1);
@@ -3837,6 +3853,8 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.settings.stripeFeeRatePercent = 3.6; // 純売上集計の概算手数料率も初期値に戻す
   db.settings.stockRuleV2Migrated = true; // 在庫ルール移行は済んだものとして扱う（リセット後に旧方式の在庫戻しをしない）
   db.settings.thankYouMessage = DEFAULT_THANK_YOU_MESSAGE; // お礼メッセージも初期文に戻す
+  db.settings.receiptStoreCopyEnabled = true; // 領収書の店用控えも初期値（有効＝2枚）に戻す
+  db.settings.registerReceiptStoreCopyEnabled = false; // 店頭レシートの店用控えも初期値（無効＝1枚）に戻す
   // 配送方法ごとの梱包料金も初期値（小型50円・大型160円・無料0円）に戻す
   // （商品ごとの梱包料金は、商品が残るデータ保持モードではそのまま。全消去では商品ごと消える）
   if (Array.isArray(db.settings.deliveryMethods)) {
@@ -3892,6 +3910,8 @@ route('GET', '/api/admin/overview', async (req, res) => {
       unpaidOrderExpiryHours: unpaidOrderExpiryHours(),
       stripeFeeRatePercent: stripeFeeRatePercent(),
       thankYouMessage: thankYouMessage(),
+      receiptStoreCopyEnabled: receiptStoreCopyEnabled(),
+      registerReceiptStoreCopyEnabled: registerReceiptStoreCopyEnabled(),
       pointsEnabled: pointSettingsView().enabled,
       pointEarnAmount: pointSettingsView().earnAmount,
       pointEarnPoints: pointSettingsView().earnPoints,
@@ -4087,8 +4107,14 @@ function finalizeRegisterSale(prep, paymentMethod, stripePaymentIntentId) {
   // CloudPRNT レシートプリンターが有効なら、会計確定と同時にレシートを印刷キューへ入れる
   // （無効なら enqueuePrintJob が null を返して何もしない。ブラウザ印刷は従来どおり）
   try {
-    const built = buildOrderReceipt(order, { pointsGranted: granted, pointBalance: member ? pointBalanceOf(member.id) : null });
+    const receiptOpts = { pointsGranted: granted, pointBalance: member ? pointBalanceOf(member.id) : null };
+    const built = buildOrderReceipt(order, receiptOpts);
     enqueuePrintJob('receipt', 'pos-receipt', 'レシート ' + order.number, built.buffer, built.textPreview);
+    // 店頭レシートの店用控え設定が有効なときだけ、店用控えも続けてキューへ入れる（初期値は無効＝1枚）
+    if (registerReceiptStoreCopyEnabled()) {
+      const copyBuilt = buildOrderReceipt(order, { ...receiptOpts, copyLabel: '店用控え' });
+      enqueuePrintJob('receipt', 'pos-receipt', 'レシート（店用控え） ' + order.number, copyBuilt.buffer, copyBuilt.textPreview);
+    }
   } catch (e) { console.error('CloudPRNTレシートのキュー投入に失敗しました:', e); }
   linkOrderPaid(order); linkPushOrderStock(order);
   // 店頭販売で売り切れて満たせなくなった未払い注文は強制キャンセルする
@@ -4824,6 +4850,14 @@ route('PUT', '/api/admin/settings', async (req, res) => {
     }
     db.settings.thankYouMessage = normalizeThankYouMessage(b.thankYouMessage);
   }
+  if (b.receiptStoreCopyEnabled !== undefined) {
+    if (typeof b.receiptStoreCopyEnabled !== 'boolean') return send(res, 400, { ok: false, error: '領収書の店用控えの設定が不正です' });
+    db.settings.receiptStoreCopyEnabled = b.receiptStoreCopyEnabled;
+  }
+  if (b.registerReceiptStoreCopyEnabled !== undefined) {
+    if (typeof b.registerReceiptStoreCopyEnabled !== 'boolean') return send(res, 400, { ok: false, error: '店頭レシートの店用控えの設定が不正です' });
+    db.settings.registerReceiptStoreCopyEnabled = b.registerReceiptStoreCopyEnabled;
+  }
   if (b.taxMode !== undefined) {
     if (!TAX_MODES.includes(b.taxMode)) return send(res, 400, { ok: false, error: '価格表示（消費税）の設定が不正です' });
     db.settings.taxMode = b.taxMode;
@@ -5528,10 +5562,26 @@ route('POST', '/api/admin/cloudprnt/print-order', async (req, res) => {
   }
   const r = cloudPrntRole('receipt');
   if (!r || !r.enabled) return send(res, 400, { ok: false, error: 'レシートプリンターが無効です。店舗情報のCloudPRNT設定で有効にしてください' });
-  const built = doc === 'invoice' ? buildOrderInvoice(o) : buildOrderReceipt(o, null);
-  const job = enqueuePrintJob('receipt', doc === 'invoice' ? 'order-invoice' : 'order-receipt',
-    (doc === 'invoice' ? '領収書 ' : 'レシート ') + o.number, built.buffer, built.textPreview);
-  send(res, 200, { ok: true, job: printJobView(job), ...cloudPrntAdminView() });
+  // 店用控え設定が有効なら、お客様用に続けて店用控えも同じ送信でキューへ入れる（1回で2枚）。
+  // 領収書は初期値有効、レシート（店頭レジ含む）は別設定で初期値無効
+  const storeCopy = doc === 'invoice' ? receiptStoreCopyEnabled() : registerReceiptStoreCopyEnabled();
+  const docLabel = doc === 'invoice' ? '領収書' : 'レシート';
+  const jobs = [];
+  for (const copyLabel of (storeCopy ? ['', '店用控え'] : [''])) {
+    const built = doc === 'invoice'
+      ? buildOrderInvoice(o, copyLabel ? { copyLabel } : null)
+      : buildOrderReceipt(o, copyLabel ? { copyLabel } : null);
+    const job = enqueuePrintJob('receipt', doc === 'invoice' ? 'order-invoice' : 'order-receipt',
+      docLabel + (copyLabel ? '（' + copyLabel + '）' : '') + ' ' + o.number, built.buffer, built.textPreview);
+    if (job) jobs.push(job);
+  }
+  // jobs は管理画面のジョブ一覧（全件）として cloudPrntAdminView のものを残し、
+  // 今回投入した分は queuedJobs（お客様用→店用控えの順）と count で返す
+  send(res, 200, {
+    ok: true, ...cloudPrntAdminView(),
+    job: jobs.length ? printJobView(jobs[0]) : null,
+    queuedJobs: jobs.map(printJobView), count: jobs.length, storeCopy,
+  });
 });
 /* 商品ラベルをラベルプリンターへ送る（店舗管理のみ）。商品ごとに1ジョブ、最大200件。
    all=true は落札分を除く全商品。バーコード未発行の商品は対象外として数える */
