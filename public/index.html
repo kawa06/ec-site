@@ -211,6 +211,12 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ink);box
 .shopHead .shopNameWrap{display:flex;align-items:center;gap:8px;min-width:0}
 .shopIcon{width:36px;height:36px;border-radius:50%;object-fit:cover;flex:none;border:1px solid var(--line);background:#fff}
 .shopIconPreview{width:48px;height:48px;border-radius:50%;object-fit:cover;border:1px solid var(--line);background:#fff;vertical-align:middle}
+/* ランクアイコン（ランク名の横。未設定時は表示しない） */
+.rankIcon{width:20px;height:20px;border-radius:50%;object-fit:cover;vertical-align:-4px;margin-right:4px;border:1px solid var(--line);background:#fff}
+.rankIconLg{width:28px;height:28px;vertical-align:-7px}
+.rankIconSm{width:16px;height:16px;vertical-align:-3px;margin-right:3px}
+.rankIconPreview{width:40px;height:40px;border-radius:50%;object-fit:cover;border:1px solid var(--line);background:#fff;vertical-align:middle}
+.badge .rankIcon{border:none}
 /* 右上の更新ボタン（お客様画面。押すとページ再読み込みで最新の価格・在庫・プログラムに） */
 .refreshBtn{flex:none;width:44px;height:44px;display:flex;align-items:center;justify-content:center;background:#fff;border:1px solid var(--line);border-radius:4px;color:var(--ink);cursor:pointer;padding:0}
 .refreshBtn svg{width:22px;height:22px}
@@ -802,7 +808,7 @@ tr.memberExact td{background:var(--acc-soft)}
           <p class="mut">店舗でのお買い物専用です。オンライン注文へのポイント付与・使用は行いません。設定の変更は今後の付与にだけ効き、過去の付与・残高は変わりません。有効期限はありません（退会時に失効します）。</p>
           <label>会員ランク設定</label>
           <div id="rankTierRows"></div>
-          <p class="mut">ランクは、支払い済み注文（店頭販売を含む。キャンセル・未払いは除く）の購入回数と累計金額（税込合計）の両方を満たした最高ランクになります。商品ごとに「ランク制限」を付けると、そのランク以上の会員だけが購入できます。初期ランクの条件は0回・0円に固定です。</p>
+          <p class="mut">ランク名・条件・アイコンをランクごとに変更できます。アイコンは画像を選んで「アイコンを設定」を押すと正方形の切り取り調整が開き、マイページ・会員証・管理画面・ランク制限バッジのランク名の横に表示されます（未設定ならランク名のみ）。ランクは、支払い済み注文（店頭販売を含む。キャンセル・未払いは除く）の購入回数と累計金額（税込合計）の両方を満たした最高ランクになります。商品ごとに「ランク制限」を付けると、そのランク以上の会員だけが購入できます。初期ランクの条件は0回・0円に固定です。</p>
           <button type="button" class="btn" id="rankTiersSave">ランク設定を保存</button>
           <label>所在地</label><input id="sAddress">
           <label>電話番号（任意・領収書に表示されます）</label><input id="sPhone">
@@ -975,10 +981,12 @@ const orderShippingTaxSuffix=o=>orderShippingTaxExcl(o)?'（税別）':'';
 /* PURCHASE_LIMIT_START */
 /* 会員ランク・個数制限・ランク制限（表示用。確定判定はサーバー側で行う）。
    ランク名・条件は公開APIの rankTiers、自分のランクは会員情報（myMember.rank）から取る */
-const DEFAULT_RANK_TIERS_CLIENT=[{id:'regular',name:'一般会員',minCount:0,minAmount:0},{id:'bronze',name:'ブロンズ',minCount:3,minAmount:30000},{id:'silver',name:'シルバー',minCount:10,minAmount:150000},{id:'gold',name:'ゴールド',minCount:25,minAmount:500000}];
+const DEFAULT_RANK_TIERS_CLIENT=[{id:'regular',name:'一般会員',minCount:0,minAmount:0,icon:''},{id:'bronze',name:'ブロンズ',minCount:3,minAmount:30000,icon:''},{id:'silver',name:'シルバー',minCount:10,minAmount:150000,icon:''},{id:'gold',name:'ゴールド',minCount:25,minAmount:500000,icon:''}];
 const rankTiers=()=>(pub&&Array.isArray(pub.rankTiers)&&pub.rankTiers.length)?pub.rankTiers:DEFAULT_RANK_TIERS_CLIENT;
 const rankTierById=id=>rankTiers().find(t=>t.id===id)||null;
 const rankDisplayName=tier=>!tier?'':(tier.id==='regular'?tier.name:tier.name+'会員');
+/* ランクアイコン画像（設定時のみ。未設定・不正値は空文字で従来表示） */
+const rankIconHtml=(tier,cls)=>{const u=tier&&typeof tier.icon==='string'&&tier.icon.startsWith('/uploads/')?tier.icon:'';return u?`<img class="rankIcon${cls?' '+cls:''}" src="${escAttr(u)}" alt="">`:'';};
 function minRankLevelClient(minRank){
   if(!minRank)return -1;
   if(minRank==='member'||minRank==='regular')return 0;
@@ -996,7 +1004,7 @@ function limitBadgesHtml(p){
   let h='';
   if(Number(p.maxQtyPerOrder||0)>0)h+=`<span class="badge limit">お一人様${Number(p.maxQtyPerOrder)}点まで</span>`;
   if(Number(p.maxQtyPerMember||0)>0)h+=`<span class="badge limit">お一人様合計${Number(p.maxQtyPerMember)}点まで</span>`;
-  if(p.minRank)h+=`<span class="badge limit">${esc(minRankLabel(p))}</span>`;
+  if(p.minRank)h+=`<span class="badge limit">${rankIconHtml(rankTierById(p.minRank),'rankIconSm')}${esc(minRankLabel(p))}</span>`;
   if(Number(p.smallDeliveryQtyThreshold||0)>0)h+=`<span class="badge limit">${Number(p.smallDeliveryQtyThreshold)}点以上は小型配送不可</span>`;
   return h;
 }
@@ -1085,7 +1093,7 @@ function memberCardHtml(member){
     <div class="memberCardShop">${icon}<span>${esc(shop.name||'')}</span></div>
     <div class="memberCardLabel">会員証</div>
     <div class="memberCardName">${esc(member.name)} 様</div>
-    ${member.rank&&member.rank.tier?`<div class="memberCardRank">ランク：${esc(rankDisplayName(member.rank.tier))}</div>`:''}
+    ${member.rank&&member.rank.tier?`<div class="memberCardRank">ランク：${rankIconHtml(member.rank.tier)}${esc(rankDisplayName(member.rank.tier))}</div>`:''}
     <div class="memberCardBarcode">${code128Svg(member.memberNumber)}</div>
     <div class="memberCardNumber">${esc(member.memberNumber)}</div>
     <p class="memberCardNote">店頭でこの画面のバーコードをご提示ください</p>
@@ -1189,10 +1197,10 @@ function myRankHtml(member){
   if(!member||!member.rank||!member.rank.tier)return '';
   const r=member.rank, next=r.nextTier;
   const nextText=next
-    ? '次のランク「'+esc(rankDisplayName(next))+'」まで：あと購入 '+Math.max(0,Number(next.minCount||0)-Number(r.count||0))+' 回・累計 '+yen(Math.max(0,Number(next.minAmount||0)-Number(r.amount||0)))+'（条件：'+Number(next.minCount||0)+'回以上・累計'+yen(next.minAmount)+'以上）'
+    ? '次のランク「'+rankIconHtml(next,'rankIconSm')+esc(rankDisplayName(next))+'」まで：あと購入 '+Math.max(0,Number(next.minCount||0)-Number(r.count||0))+' 回・累計 '+yen(Math.max(0,Number(next.minAmount||0)-Number(r.amount||0)))+'（条件：'+Number(next.minCount||0)+'回以上・累計'+yen(next.minAmount)+'以上）'
     : '最高ランクです';
   return `<div class="pointCard"><h3 style="margin-top:0">会員ランク</h3>
-    <div class="pointBalance">ランク：${esc(rankDisplayName(r.tier))}</div>
+    <div class="pointBalance">ランク：${rankIconHtml(r.tier,'rankIconLg')}${esc(rankDisplayName(r.tier))}</div>
     <p class="mut">購入実績：${Number(r.count||0)} 回・累計 ${yen(r.amount||0)}（支払い済み注文・店頭販売含む）<br>${nextText}</p></div>`;
 }
 function myPointsHtml(points){
@@ -2106,7 +2114,7 @@ function renderAdminProducts(){
     <div class="row" style="justify-content:space-between">
       <div>${p.image?`<img class="thumb-s" src="${p.image}" alt="">`:''} <b>${esc(p.name)}</b> <span class="mut">${esc(p.category||'')}</span>
       <br>${p.salePrice!=null?`<span class="oldprice">${yen(p.price)}</span><span class="saleprice">${yen(p.salePrice)}</span>`:yen(p.price)}${itemTaxExcl(p)?'（税別）':''}
-      ／ 在庫 ${p.stock} 点${p.soldOut?'（売り切れ）':''} ／ ${p.active?'公開中':'停止'} ／ 消費税：${p.taxMode==='excl'?'税別':(p.taxMode==='incl'?'税込み':'全体設定に従う')}${Number(p.maxQtyPerOrder||0)>0?` ／ お一人様${Number(p.maxQtyPerOrder)}点まで`:''}${Number(p.maxQtyPerMember||0)>0?` ／ 累計${Number(p.maxQtyPerMember)}点まで`:''}${p.minRank?` ／ ${esc(minRankLabel(p))}`:''}${p.newBadge?' ／ 新着':''}${p.noSmallDelivery?' ／ 小型配送不可':''}${Number(p.smallDeliveryQtyThreshold||0)>0?` ／ ${Number(p.smallDeliveryQtyThreshold)}点以上は小型配送不可`:''}${p.prizeFor?' ／ オークション落札分（落札者専用・非公開）':''}
+      ／ 在庫 ${p.stock} 点${p.soldOut?'（売り切れ）':''} ／ ${p.active?'公開中':'停止'} ／ 消費税：${p.taxMode==='excl'?'税別':(p.taxMode==='incl'?'税込み':'全体設定に従う')}${Number(p.maxQtyPerOrder||0)>0?` ／ お一人様${Number(p.maxQtyPerOrder)}点まで`:''}${Number(p.maxQtyPerMember||0)>0?` ／ 累計${Number(p.maxQtyPerMember)}点まで`:''}${p.minRank?` ／ ${rankIconHtml(rankTierById(p.minRank),'rankIconSm')}${esc(minRankLabel(p))}`:''}${p.newBadge?' ／ 新着':''}${p.noSmallDelivery?' ／ 小型配送不可':''}${Number(p.smallDeliveryQtyThreshold||0)>0?` ／ ${Number(p.smallDeliveryQtyThreshold)}点以上は小型配送不可`:''}${p.prizeFor?' ／ オークション落札分（落札者専用・非公開）':''}
       <br>商品バーコード：<span class="productBarcode">${esc(p.barcode||'―')}</span></div>
       <div class="row">
         ${p.prizeFor?'':`<label style="margin:0;font-weight:400"><input type="checkbox" class="labelSel" data-id="${p.id}" style="width:auto" ${labelSelectedIds.has(p.id)?'checked':''}> ラベル</label>
@@ -2335,7 +2343,7 @@ function renderRegister(){
   const memberBox=$('#regMember'),linesBox=$('#regLines'),totalsBox=$('#regTotals');
   if(!memberBox||!linesBox||!totalsBox)return;
   memberBox.innerHTML=registerMember
-    ? `<div class="regMemberBox">会員：<b>${esc(registerMember.name)} 様</b>（${esc(registerMember.memberNumber)}）${registerMember.rank&&registerMember.rank.tier?'／ランク '+esc(rankDisplayName(registerMember.rank.tier)):''}／ポイント残高 ${Number(registerMember.pointBalance||0).toLocaleString('ja-JP')}ポイント <button type="button" class="btn" id="regMemberClear">紐付けを外す</button></div>`
+    ? `<div class="regMemberBox">会員：<b>${esc(registerMember.name)} 様</b>（${esc(registerMember.memberNumber)}）${registerMember.rank&&registerMember.rank.tier?'／ランク '+rankIconHtml(registerMember.rank.tier)+esc(rankDisplayName(registerMember.rank.tier)):''}／ポイント残高 ${Number(registerMember.pointBalance||0).toLocaleString('ja-JP')}ポイント <button type="button" class="btn" id="regMemberClear">紐付けを外す</button></div>`
     : '<p class="mut">会員証を読み取ると、会計時にポイントが付きます（任意）。</p>';
   const clearBtn=$('#regMemberClear');
   if(clearBtn)clearBtn.onclick=()=>{registerMember=null;renderRegister();focusRegisterInput();};
@@ -2635,7 +2643,7 @@ function renderAdminMembers(){
   if(!adminData.members.length){box.innerHTML='<p class="mut">会員はまだいません。</p>';return;}
   if(!list.length){box.innerHTML='<p class="mut">該当する会員はいません。会員番号をご確認ください。</p>';return;}
   box.innerHTML='<table><tr><th>会員番号</th><th>氏名</th><th>メール</th><th>電話</th><th>住所</th><th>ランク</th><th>注文件数</th><th>ポイント</th><th>登録日</th><th>状態</th><th></th></tr>'+
-    list.map(m=>`<tr${q&&normalizeMemberNumberQuery(m.memberNumber)===q?' class="memberExact"':''}><td>${esc(m.memberNumber||'―')}</td><td>${esc(m.name)}</td><td>${esc(m.email)}</td><td>${esc(m.phone)}</td><td>${m.withdrawn?'―':`〒${esc(m.postal||'')} ${esc(m.prefecture||'')} ${esc(m.address||'')}`}</td><td>${m.rank&&m.rank.tier?esc(rankDisplayName(m.rank.tier)):'―'}</td><td>${m.orderCount}</td><td>${Number(m.pointBalance||0).toLocaleString('ja-JP')}</td><td>${fmtDate(m.createdAt)}</td><td>${m.withdrawn?`退会済み${m.withdrawnAt?`（${fmtDate(m.withdrawnAt)}）`:''}`:'会員'}</td><td><button type="button" class="btn" data-member-detail="${m.id}">詳細・ポイント</button></td></tr>`).join('')+'</table>';
+    list.map(m=>`<tr${q&&normalizeMemberNumberQuery(m.memberNumber)===q?' class="memberExact"':''}><td>${esc(m.memberNumber||'―')}</td><td>${esc(m.name)}</td><td>${esc(m.email)}</td><td>${esc(m.phone)}</td><td>${m.withdrawn?'―':`〒${esc(m.postal||'')} ${esc(m.prefecture||'')} ${esc(m.address||'')}`}</td><td>${m.rank&&m.rank.tier?rankIconHtml(m.rank.tier)+esc(rankDisplayName(m.rank.tier)):'―'}</td><td>${m.orderCount}</td><td>${Number(m.pointBalance||0).toLocaleString('ja-JP')}</td><td>${fmtDate(m.createdAt)}</td><td>${m.withdrawn?`退会済み${m.withdrawnAt?`（${fmtDate(m.withdrawnAt)}）`:''}`:'会員'}</td><td><button type="button" class="btn" data-member-detail="${m.id}">詳細・ポイント</button></td></tr>`).join('')+'</table>';
   box.querySelectorAll('[data-member-detail]').forEach(b=>b.onclick=()=>openAdminMemberDetail(b.dataset.memberDetail));
 }
 /* 会員詳細（ポイント残高・履歴・付与／使用／調整）。バーコード読取の完全一致でも開く */
@@ -2669,7 +2677,7 @@ function renderAdminMemberDetail(r){
   box.innerHTML=`<div class="pointCard"><h3 style="margin-top:0">会員詳細</h3>
     <div>会員番号：<b>${esc(m.memberNumber||'―')}</b>／${esc(m.name)} 様${m.withdrawn?'（退会済み）':''}</div>
     <div class="mut">${esc(m.email)}${m.phone?`／${esc(m.phone)}`:''}／注文 ${m.orderCount}件／登録 ${fmtDate(m.createdAt)}</div>
-    ${m.rank&&m.rank.tier?`<div>ランク：<b>${esc(rankDisplayName(m.rank.tier))}</b>（購入実績 ${Number(m.rank.count||0)}回・累計 ${yen(m.rank.amount||0)}）</div>`:''}
+    ${m.rank&&m.rank.tier?`<div>ランク：${rankIconHtml(m.rank.tier)}<b>${esc(rankDisplayName(m.rank.tier))}</b>（購入実績 ${Number(m.rank.count||0)}回・累計 ${yen(m.rank.amount||0)}）</div>`:''}
     <div class="pointBalance" style="margin-top:8px">${Number(r.balance||0).toLocaleString('ja-JP')} <small>ポイント</small></div>
     ${forms}
     <h4 style="margin:16px 0 4px">ポイント履歴</h4>
@@ -2766,7 +2774,7 @@ function renderAdminSettings(){
 function renderRankTierRows(){
   const box=$('#rankTierRows'); if(!box||!adminData)return;
   const tiers=adminData.rankTiers||rankTiers();
-  box.innerHTML=tiers.map((t,i)=>`<div class="row" style="align-items:center"><span style="min-width:84px">${i===0?'初期ランク':'ランク'+(i+1)}</span><input id="rtName-${t.id}" value="${escAttr(t.name)}" style="flex:1;margin:0" aria-label="ランク名"><label style="margin:0">購入</label><input id="rtCount-${t.id}" type="number" min="0" step="1" value="${Number(t.minCount||0)}" style="width:80px;margin:0" ${i===0?'disabled':''}><span>回以上・累計</span><input id="rtAmount-${t.id}" type="number" min="0" step="1" value="${Number(t.minAmount||0)}" style="width:120px;margin:0" ${i===0?'disabled':''}><span>円以上</span></div>`).join('');
+  box.innerHTML=tiers.map((t,i)=>`<div class="card" style="margin-bottom:8px"><div class="row" style="align-items:center"><span style="min-width:84px">${i===0?'初期ランク':'ランク'+(i+1)}</span><input id="rtName-${t.id}" value="${escAttr(t.name)}" style="flex:1;margin:0" aria-label="ランク名"><label style="margin:0">購入</label><input id="rtCount-${t.id}" type="number" min="0" step="1" value="${Number(t.minCount||0)}" style="width:80px;margin:0" ${i===0?'disabled':''}><span>回以上・累計</span><input id="rtAmount-${t.id}" type="number" min="0" step="1" value="${Number(t.minAmount||0)}" style="width:120px;margin:0" ${i===0?'disabled':''}><span>円以上</span></div><div class="row" style="align-items:center;margin-top:6px"><span>${t.icon?`<img class="rankIconPreview" src="${escAttr(t.icon)}" alt="">`:'<span class="mut">アイコン未設定</span>'}</span><input id="rtIconFile-${t.id}" type="file" accept="image/jpeg,image/png" style="flex:1;margin:0" aria-label="ランクアイコン画像"><button type="button" class="btn" onclick="setRankIcon('${t.id}')">アイコンを設定（切り取り）</button>${t.icon?`<button type="button" class="btn" onclick="delRankIcon('${t.id}')">アイコンを削除</button>`:''}</div></div>`).join('');
 }
 $('#rankTiersSave').onclick=async()=>{
   if(!adminData||!adminData.rankTiers)return;
@@ -2781,6 +2789,42 @@ $('#rankTiersSave').onclick=async()=>{
     msg('ランク設定を保存しました',1); loadAdmin('aSecSettings'); loadPublic();
   }catch(e){msg(e.message);}
 };
+/* ランクアイコンの設定・削除（店舗アイコンと同じ正方形切り取り256×256）。
+   名前・条件の未保存編集を消さないよう、アイコン操作後は管理画面全体を再読み込みせず
+   プレビューだけ差し替える（loadPublic でバッジ等へは即反映） */
+function refreshRankTierRowsPreservingEdits(){
+  const keep={};
+  if(adminData&&adminData.rankTiers)for(const t of adminData.rankTiers){
+    const n=$('#rtName-'+t.id),c=$('#rtCount-'+t.id),a=$('#rtAmount-'+t.id);
+    if(n)keep[t.id]={name:n.value,count:c?c.value:'',amount:a?a.value:''};
+  }
+  renderRankTierRows();
+  for(const id of Object.keys(keep)){
+    const n=$('#rtName-'+id),c=$('#rtCount-'+id),a=$('#rtAmount-'+id);
+    if(n)n.value=keep[id].name; if(c)c.value=keep[id].count; if(a)a.value=keep[id].amount;
+  }
+}
+async function setRankIcon(id){
+  const inp=$('#rtIconFile-'+id); const f=inp&&inp.files[0];
+  if(!f){msg('アイコン画像ファイルを選んでください');return;}
+  const data=await openCropEditor(f,{ratio:1,outW:256,outH:256,
+    hintCrop:'画像をドラッグして位置を調整し、スライダーで拡大・縮小できます。枠（正方形）がランク名の横のアイコン表示範囲です。',
+    hintFit:'写真全体を枠（正方形）に収めて表示します。余白の色を選べます。'});
+  if(!data){msg('アイコンの設定をキャンセルしました');return;}
+  try{
+    const r=await api('/api/admin/rank-tiers/'+encodeURIComponent(id)+'/icon',{method:'POST',headers:aHead(),body:JSON.stringify({data})});
+    if(adminData&&r.rankTiers)adminData.rankTiers=r.rankTiers;
+    msg('ランクアイコンを設定しました',1); refreshRankTierRowsPreservingEdits(); loadPublic();
+  }catch(e){msg(e.message);}
+}
+async function delRankIcon(id){
+  if(!confirm('このランクのアイコンを削除しますか？\nランク名のみの表示に戻ります。'))return;
+  try{
+    const r=await api('/api/admin/rank-tiers/'+encodeURIComponent(id)+'/icon',{method:'DELETE',headers:aHead()});
+    if(adminData&&r.rankTiers)adminData.rankTiers=r.rankTiers;
+    msg('ランクアイコンを削除しました',1); refreshRankTierRowsPreservingEdits(); loadPublic();
+  }catch(e){msg(e.message);}
+}
 /* 価格入力欄の税表示メモ：入力ミスを防ぐ。オークションは全体設定、商品は商品ごとの消費税選択
    （全体設定に従う場合は全体設定）で有効区分を判定する */
 function updateTaxNotes(){
