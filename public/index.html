@@ -1714,7 +1714,7 @@ function myRankHtml(member){
 }
 function myPointsHtml(points){
   if(!points)return '';
-  const st=points.settings||{enabled:true,earnAmount:100,earnPoints:1};
+  const st=points.settings||{enabled:true,earnAmount:300,earnPoints:1};
   const history=points.history||[];
   if(!st.enabled&&!points.balance&&!history.length)return '';
   return `<div class="pointCard"><h3 style="margin-top:0">ポイント</h3>
@@ -1902,13 +1902,13 @@ applyCardView();
 /* ---- オンライン注文のポイント（付与・利用） ---- */
 let myPointsBalance=null;
 function pointSettingsClient(){
-  return (pub&&pub.points)?pub.points:{enabled:true,earnAmount:100,earnPoints:1,onlineEarnEnabled:true,onlineRedeemEnabled:true,redeemMin:1,redeemMaxPercent:100};
+  return (pub&&pub.points)?pub.points:{enabled:true,earnAmount:300,earnPoints:1,onlineEarnEnabled:true,onlineRedeemEnabled:true,redeemMin:1,redeemMaxPercent:100};
 }
 /* 獲得予定ポイント（会員ログイン中のみ。対象額＝ポイント利用後の商品代金・税込換算） */
 function onlineEarnForecast(base){
   const st=pointSettingsClient();
   if(!memberToken||!st.enabled||st.onlineEarnEnabled===false)return null;
-  return Math.floor(Math.max(0,Number(base||0))/Math.max(1,Number(st.earnAmount||100)))*Math.max(1,Number(st.earnPoints||1));
+  return Math.floor(Math.max(0,Number(base||0))/Math.max(1,Number(st.earnAmount||300)))*Math.max(1,Number(st.earnPoints||1));
 }
 function readPointsUsed(id){
   const el=document.getElementById(id);
@@ -4753,7 +4753,7 @@ function renderRegister(){
     if(registerMember&&adminData&&adminData.settings){
       const st=adminData.settings;
       if(st.pointsEnabled!==false){
-        const earned=Math.floor(t.total/Math.max(1,st.pointEarnAmount||100))*Math.max(1,st.pointEarnPoints||1);
+        const earned=Math.floor(t.total/Math.max(1,st.pointEarnAmount||300))*Math.max(1,st.pointEarnPoints||1);
         pointsLine=`<div>付与予定ポイント：${earned.toLocaleString('ja-JP')}ポイント</div>`;
       }else pointsLine='<div>ポイント付与は現在停止中です</div>';
     }
@@ -5278,7 +5278,7 @@ async function openAdminMemberDetail(id){
 }
 function renderAdminMemberDetail(r){
   adminMemberDetail=r;
-  const m=r.member, st=r.settings||{enabled:true,earnAmount:100,earnPoints:1};
+  const m=r.member, st=r.settings||{enabled:true,earnAmount:300,earnPoints:1};
   const box=$('#aMemberDetail'); if(!box)return;
   const forms=m.withdrawn?'<p class="mut">退会済みの会員のため、ポイント操作はできません（残高は失効済みです）。</p>':`
     <h4 style="margin:12px 0 4px">ポイント付与（店頭購入）</h4>
@@ -5389,7 +5389,7 @@ function renderAdminSettings(){
   renderRankTierRows();
   renderMinRankOptions();
   $('#sPointsEnabled').checked=s.pointsEnabled!==false;
-  $('#sPointEarnAmount').value=s.pointEarnAmount||100;
+  $('#sPointEarnAmount').value=s.pointEarnAmount||300;
   $('#sPointEarnPoints').value=s.pointEarnPoints||1;
   $('#sOnlinePointsEarn').checked=s.onlinePointsEarnEnabled!==false;
   $('#sOnlinePointsRedeem').checked=s.onlinePointsRedeemEnabled!==false;
