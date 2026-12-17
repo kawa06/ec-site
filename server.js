@@ -23,11 +23,24 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
    キーはサーバー側でのみ保持し、APIレスポンスには末尾4文字以外の形で絶対に出さない。 */
 let StripeLib = null;
 try { StripeLib = require('stripe'); } catch (e) { console.error('stripe パッケージを読み込めませんでした:', e.message); }
+/* Stripe API の接続先。通常は api.stripe.com。環境変数 STRIPE_API_BASE_URL は
+   起動時にだけ読み（管理画面・リクエストからは変更できない）、ローカルでのモック検証用。
+   http は localhost のときだけ許可し、それ以外は https のみ受け付ける */
+const STRIPE_API_OPTIONS = (() => {
+  const raw = process.env.STRIPE_API_BASE_URL;
+  if (!raw) return null;
+  try {
+    const u = new URL(raw);
+    const local = ['localhost', '127.0.0.1', '::1'].includes(u.hostname);
+    if (u.protocol !== 'https:' && !(u.protocol === 'http:' && local)) return null;
+    return { host: u.hostname, port: u.port ? Number(u.port) : (u.protocol === 'https:' ? 443 : 80), protocol: u.protocol.replace(':', '') };
+  } catch { return null; }
+})();
 const clientCache = new Map();
 function stripeClientForKey(key) {
   if (!key || !StripeLib) return null;
   if (!clientCache.has(key)) {
-    try { clientCache.set(key, StripeLib(key)); } catch (e) { return null; }
+    try { clientCache.set(key, STRIPE_API_OPTIONS ? StripeLib(key, STRIPE_API_OPTIONS) : StripeLib(key)); } catch (e) { return null; }
   }
   return clientCache.get(key);
 }
@@ -42,6 +55,15 @@ function stripeClient() {
   return stripeClientForKey(stripeKeySource().key);
 }
 const stripeEnabled = () => !!stripeClient();
+/* Stripe Terminal（店頭カード決済）用クライアント。オンライン決済の有効／無効とは独立に、
+   Terminal 自体の有効設定とリーダー登録で制御する。キーはオンラインと同じものを共用する */
+function stripeTerminalClient() {
+  if (!db || db.settings.stripeTerminalEnabled !== true) return null;
+  return stripeClientForKey(stripeKeySource().key);
+}
+function stripeTerminalConfigured() {
+  return !!(db && db.settings.stripeTerminalEnabled === true && db.settings.stripeTerminalReaderId && stripeKeySource().key);
+}
 
 const ORDER_STATUSES = ['注文受付', '支払い済み', '発送済み', '完了', 'キャンセル'];
 /* 会員ランク：買取サイトと同じ考え方で、購入実績（支払い済み・キャンセル以外の注文の
@@ -262,6 +284,9 @@ function defaultDB() {
       smallDeliveryTotalQtyThreshold: 0, // 注文の合計点数がこの数以上で小型配送不可（0=しきい値なし）
       stripeSecretKey: '',  // 管理画面で保存した Stripe シークレットキー（サーバー側のみ保持）
       stripePaymentsEnabled: true, // 管理画面で切り替える Stripe決済の有効／無効
+      stripeTerminalEnabled: false, // Stripe Terminal（店頭カード決済・S700等）の有効／無効
+      stripeTerminalReaderId: '',  // 登録済みリーダーのID（tmr_…。サーバー側のみ保持）
+      stripeTerminalLocationId: '', // リーダーの所在地ID（tml_…）
       adminPassHash: null, orderSeq: 0, memberSeq: 0, // 会員番号の連番カウンタ（退会しても戻さない）
       productBarcodeSeq: 0, // 商品バーコードの連番カウンタ（商品を削除しても戻さない）
       /* 店舗限定ポイント：店頭で会員証バーコードを読み取り、購入金額に応じて付与する。
@@ -310,6 +335,10 @@ function loadDB() {
     if (!Number.isInteger(db.settings.pointEarnPoints) || db.settings.pointEarnPoints < 1) db.settings.pointEarnPoints = 1;
     // 合計点数による小型配送不可のしきい値は後から追加した項目。旧データ・不正値は0（なし）にする
     if (!Number.isInteger(db.settings.smallDeliveryTotalQtyThreshold) || db.settings.smallDeliveryTotalQtyThreshold < 0) db.settings.smallDeliveryTotalQtyThreshold = 0;
+    // Stripe Terminal 設定は後から追加した項目。旧データ・不正値は無効・未登録にする
+    if (typeof db.settings.stripeTerminalEnabled !== 'boolean') db.settings.stripeTerminalEnabled = false;
+    if (typeof db.settings.stripeTerminalReaderId !== 'string' || (db.settings.stripeTerminalReaderId && !/^tmr_[A-Za-z0-9]+$/.test(db.settings.stripeTerminalReaderId))) db.settings.stripeTerminalReaderId = '';
+    if (typeof db.settings.stripeTerminalLocationId !== 'string' || (db.settings.stripeTerminalLocationId && !/^tml_[A-Za-z0-9]+$/.test(db.settings.stripeTerminalLocationId))) db.settings.stripeTerminalLocationId = '';
     let migrated = false;
     // セッション有効期限（30日）：期限が無い旧セッションは作成時刻＋30日で補完し、期限切れは破棄する
     const nowMs = Date.now();
@@ -355,6 +384,8 @@ function loadDB() {
       if (o.taxMode === undefined) { o.taxMode = 'incl'; migrated = true; }
       if (o.taxAmount === undefined) { o.taxAmount = 0; migrated = true; }
       if (o.stripeSessionId === undefined) { o.stripeSessionId = null; migrated = true; }
+      if (o.stripePaymentIntentId === undefined) { o.stripePaymentIntentId = null; migrated = true; }
+      if (o.stripeRefundId === undefined) { o.stripeRefundId = null; migrated = true; }
       if (o.paidAt === undefined) { o.paidAt = null; migrated = true; }
       if (o.deliveryMethodId === undefined) { o.deliveryMethodId = null; migrated = true; }
       if (o.deliveryMethodName === undefined) { o.deliveryMethodName = ''; migrated = true; }
@@ -808,6 +839,14 @@ function needAdmin(req, res) {
 }
 /* お客様向けの注文表現（StripeセッションIDなど内部情報は含めない） */
 function orderPublic(o) {
+  const c = { ...o };
+  delete c.stripeSessionId;
+  delete c.stripePaymentIntentId;
+  delete c.stripeRefundId;
+  return c;
+}
+/* 店舗管理向けの注文表現（Stripeの決済ID・返金IDを含む。管理APIでのみ使う） */
+function orderAdminView(o) {
   const c = { ...o };
   delete c.stripeSessionId;
   return c;
@@ -1344,6 +1383,10 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.settings.adminPassHash = null;
   // Stripe のキーは所有者が変わるため、データ保持モードでも必ず消去する（次の所有者に残さない）
   db.settings.stripeSecretKey = '';
+  // Stripe Terminal の登録（リーダー・所在地）も所有者に紐付くため必ず消去する
+  db.settings.stripeTerminalEnabled = false;
+  db.settings.stripeTerminalReaderId = '';
+  db.settings.stripeTerminalLocationId = '';
   deleteUploadFile(db.settings.shopIcon); db.settings.shopIcon = '';
   db.settings.shopName = 'カードショップ';
   db.settings.address = ''; db.settings.hours = ''; db.settings.legal = '';
@@ -1376,7 +1419,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
   send(res, 200, {
     ok: true,
     products: db.products.map(adminProduct),
-    orders: [...db.orders].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(orderPublic),
+    orders: [...db.orders].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(orderAdminView),
     members: db.members.map(adminMemberView),
     settings: {
       shopName: s.shopName, shopIcon: imageUrlOrEmpty(s.shopIcon), taxMode: taxModeOf(s.taxMode), address: s.address, hours: s.hours, phone: s.phone || '', invoiceNumber: s.invoiceNumber || '', legal: s.legal, shipFrom: s.shipFrom,
@@ -1476,37 +1519,34 @@ route('GET', '/api/admin/scan', async (req, res) => {
   }
   return send(res, 404, { ok: false, type: 'unknown', code, error: `バーコード「${code}」は商品（P…）でも会員（M…）でもありません` });
 });
-/* 店頭レジの支払い方法（記録のみ。実際の決済処理は行わない） */
+/* 店頭レジの支払い方法（現金・カード等は記録のみ。Stripe Terminal は実際に決済する） */
 const STORE_PAYMENT_METHODS = ['現金', 'カード', '電子マネー', 'QRコード決済', 'その他'];
-/* 店頭販売の確定（店舗管理のみ）：商品バーコード（または商品ID）と数量の明細を受け取り、
-   在庫を減らして注文履歴に店頭販売（channel='store'・ステータス完了）として記録し、
-   会員が紐付いていれば購入金額（税込合計）に応じてポイントを付与する。
-   価格・税区分はサーバー側の現在の商品情報で確定する（画面側の表示価格は使わない）。
-   在庫不足の明細が1つでもあれば、一切変更せずに理由を返して会計を止める。
-   公開停止中の商品も、店頭に実物がある前提で販売できる（オンライン公開とは独立）。
+const TERMINAL_PAYMENT_METHOD = 'Stripe Terminal（カード）';
+/* 店頭販売の明細検証と金額計算（確定はしない）。
+   商品バーコード（または商品ID）と数量の明細を受け取り、価格・税区分はサーバー側の
+   現在の商品情報で確定する（画面側の表示価格は使わない）。在庫不足の明細が1つでも
+   あれば一切変更せずに理由を返す。公開停止中の商品も店頭販売できる（オンライン公開と独立）。
    個数制限・ランク制限は管理者の裁量販売として店頭レジでは適用しない（在庫のみ判定）。
    ただし店頭販売分も会員の累計購入個数・ランク実績には数える。
-   オークション落札分の非公開商品は店頭レジでは販売できない */
-route('POST', '/api/admin/register/sale', async (req, res) => {
-  if (!needAdmin(req, res)) return;
-  const b = await readBody(req);
-  const paymentMethod = b.paymentMethod === undefined ? '現金' : String(b.paymentMethod);
-  if (!STORE_PAYMENT_METHODS.includes(paymentMethod)) return send(res, 400, { ok: false, error: '支払い方法が不正です' });
-  if (!Array.isArray(b.items) || !b.items.length) return send(res, 400, { ok: false, error: '商品が読み取られていません' });
+   オークション落札分の非公開商品は店頭レジでは販売できない。
+   成功時は { member, items, subtotal, taxMode, taxableBase, taxAmount, total }、
+   失敗時は { errorStatus, error } を返す */
+function prepareRegisterSale(b) {
+  if (!Array.isArray(b.items) || !b.items.length) return { errorStatus: 400, error: '商品が読み取られていません' };
   // 明細を商品ごとに合算する（同じ商品を複数回読み取った分・重複行をまとめる）
   const merged = new Map();
   for (const it of b.items) {
     const code = normalizeScanCode(it && it.barcode);
     const prod = code ? db.products.find((x) => x.barcode === code)
       : db.products.find((x) => x.id === (it && it.productId));
-    if (!prod) return send(res, 404, { ok: false, error: code ? `商品バーコード「${code}」の商品は見つかりませんでした` : '商品が見つかりません' });
-    if (prod.prizeFor) return send(res, 400, { ok: false, error: `「${prod.name}」はオークション落札分のため店頭レジで販売できません` });
+    if (!prod) return { errorStatus: 404, error: code ? `商品バーコード「${code}」の商品は見つかりませんでした` : '商品が見つかりません' };
+    if (prod.prizeFor) return { errorStatus: 400, error: `「${prod.name}」はオークション落札分のため店頭レジで販売できません` };
     const qty = Number(it.qty);
-    if (!Number.isInteger(qty) || qty < 1 || qty > 999) return send(res, 400, { ok: false, error: `「${prod.name}」の数量が不正です` });
+    if (!Number.isInteger(qty) || qty < 1 || qty > 999) return { errorStatus: 400, error: `「${prod.name}」の数量が不正です` };
     merged.set(prod.id, { prod, qty: (merged.get(prod.id) ? merged.get(prod.id).qty : 0) + qty });
   }
   for (const { prod, qty } of merged.values()) {
-    if (qty > prod.stock) return send(res, 400, { ok: false, error: `「${prod.name}」の在庫が不足しています（在庫 ${prod.stock} 点・会計 ${qty} 点）。数量を減らすか在庫を直してください` });
+    if (qty > prod.stock) return { errorStatus: 400, error: `「${prod.name}」の在庫が不足しています（在庫 ${prod.stock} 点・会計 ${qty} 点）。数量を減らすか在庫を直してください` };
   }
   // 会員の紐付け（任意）：会員番号（バーコード読取）または会員IDで指定する
   let member = null;
@@ -1514,8 +1554,8 @@ route('POST', '/api/admin/register/sale', async (req, res) => {
   if (memberCode || b.memberId) {
     member = memberCode ? db.members.find((x) => x.memberNumber === memberCode)
       : db.members.find((x) => x.id === b.memberId);
-    if (!member) return send(res, 404, { ok: false, error: memberCode ? `会員番号「${memberCode}」の会員は見つかりませんでした` : '会員が見つかりません' });
-    if (member.withdrawn) return send(res, 400, { ok: false, error: '退会済みの会員にはポイントを付与できません' });
+    if (!member) return { errorStatus: 404, error: memberCode ? `会員番号「${memberCode}」の会員は見つかりませんでした` : '会員が見つかりません' };
+    if (member.withdrawn) return { errorStatus: 400, error: '退会済みの会員にはポイントを付与できません' };
   }
   const siteTaxMode = taxModeOf(db.settings.taxMode);
   const items = [...merged.values()].map(({ prod, qty }) => ({
@@ -1525,7 +1565,20 @@ route('POST', '/api/admin/register/sale', async (req, res) => {
   const subtotal = items.reduce((sum, it) => sum + it.unitPrice * it.qty, 0);
   // 消費税はオンライン注文と同じ計算（送料0円）：税別明細の合計に10%（切り捨て）を1回だけ加える
   const { taxMode, taxableBase, taxAmount } = orderTaxCalc(items, 0, siteTaxMode);
-  const total = subtotal + taxAmount;
+  return { member, items, subtotal, taxMode, taxableBase, taxAmount, total: subtotal + taxAmount };
+}
+/* 店頭販売の確定：注文履歴に店頭販売（channel='store'・ステータス完了）として記録し、
+   在庫を減らして、会員が紐付いていれば購入金額（税込合計）に応じてポイントを付与する。
+   確定直前に在庫を再確認し、不足していれば何も変更せずに { error } を返す
+   （Stripe Terminal の支払い待ちの間に在庫が動いた場合の二重販売防止） */
+function finalizeRegisterSale(prep, paymentMethod, stripePaymentIntentId) {
+  for (const it of prep.items) {
+    const prod = db.products.find((x) => x.id === it.productId);
+    if (!prod || it.qty > prod.stock) {
+      return { error: `「${it.name}」の在庫が不足しています（在庫 ${prod ? prod.stock : 0} 点・会計 ${it.qty} 点）。数量を減らすか在庫を直してください` };
+    }
+  }
+  const member = prep.member;
   db.settings.orderSeq += 1;
   const order = {
     id: uid(), number: 'POS-' + String(db.settings.orderSeq).padStart(6, '0'),
@@ -1535,12 +1588,14 @@ route('POST', '/api/admin/register/sale', async (req, res) => {
     customer: member
       ? { name: member.name, email: member.email, phone: member.phone, postal: '', prefecture: '', address: '', note: '店頭販売' }
       : { name: '店頭のお客様', email: '', phone: '', postal: '', prefecture: '', address: '', note: '店頭販売' },
-    items,
+    items: prep.items,
     deliveryMethodId: null, deliveryMethodName: '店頭販売',
-    subtotal, shippingFee: 0, taxMode, taxableBase, taxAmount, total,
+    subtotal: prep.subtotal, shippingFee: 0, taxMode: prep.taxMode, taxableBase: prep.taxableBase,
+    taxAmount: prep.taxAmount, total: prep.total,
     status: '完了', // 店頭で受け渡し済みのため完了として履歴に入る
     payMethod: 'store', paymentMethod,
-    paid: true, paidAt: new Date().toISOString(), stripeSessionId: null, stockDeducted: false,
+    paid: true, paidAt: new Date().toISOString(), stripeSessionId: null,
+    stripePaymentIntentId: stripePaymentIntentId || null, stripeRefundId: null, stockDeducted: false,
     pointsGranted: 0, pointEntryId: null,
     shipMemo: '', trackingNumber: '', trackingCarrier: '', createdAt: new Date().toISOString(),
   };
@@ -1550,29 +1605,223 @@ route('POST', '/api/admin/register/sale', async (req, res) => {
   const settings = pointSettingsView();
   let granted = 0;
   if (member && settings.enabled) {
-    granted = Math.floor(total / settings.earnAmount) * settings.earnPoints;
+    granted = Math.floor(prep.total / settings.earnAmount) * settings.earnPoints;
     if (granted >= 1) {
-      const entry = addPointEntry(member, 'grant', granted, total, '店頭販売 ' + order.number, settings);
+      const entry = addPointEntry(member, 'grant', granted, prep.total, '店頭販売 ' + order.number, settings);
       order.pointsGranted = granted;
       order.pointEntryId = entry.id;
     } else granted = 0;
   }
   saveDB();
-  send(res, 200, {
-    ok: true, order: orderPublic(order),
+  return {
+    order,
     member: member ? adminMemberView(member) : null,
     points: member ? { granted, balance: pointBalanceOf(member.id), settings } : null,
-  });
+  };
+}
+route('POST', '/api/admin/register/sale', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  const paymentMethod = b.paymentMethod === undefined ? '現金' : String(b.paymentMethod);
+  if (!STORE_PAYMENT_METHODS.includes(paymentMethod)) return send(res, 400, { ok: false, error: '支払い方法が不正です' });
+  const prep = prepareRegisterSale(b);
+  if (prep.error) return send(res, prep.errorStatus || 400, { ok: false, error: prep.error });
+  const done = finalizeRegisterSale(prep, paymentMethod, null);
+  if (done.error) return send(res, 400, { ok: false, error: done.error });
+  send(res, 200, { ok: true, order: orderAdminView(done.order), member: done.member, points: done.points });
+});
+/* ---- Stripe Terminal（店頭カード決済・Reader S700等のサーバー主導型） ----
+   店頭レジの合計金額で PaymentIntent（card_present）を作成し、登録済みリーダーへ
+   送信する。支払いが成功したときだけ店頭販売を確定する（在庫・ポイント・売上記録）。
+   失敗・キャンセル・タイムアウトでは何も変更せず、明細はそのまま再試行できる。
+   二重送信・二重課金防止：画面側が会計ごとに発行する checkoutKey を冪等キーに使い、
+   同じキーの再送は同じチェックアウトを返す。カード情報はサーバーを通らない */
+const terminalCheckouts = new Map(); // checkoutKey -> チェックアウト状態（メモリ上のみ）
+const TERMINAL_MIN_AMOUNT = 50; // Stripeの日本円の最低請求額（円）
+function terminalErrorMessage(e) {
+  const code = e && e.code ? String(e.code) : '';
+  const msg = e && e.message ? String(e.message) : '';
+  if (code === 'resource_missing' || /no such/i.test(msg)) return 'Stripeに登録されたリーダー／所在地が見つかりません。Stripe設定で登録内容を確認してください';
+  if (/offline/i.test(msg) || code === 'terminal_reader_offline') return 'カードリーダーがオフラインです。電源とWi-Fi接続を確認してください';
+  if (/busy/i.test(msg)) return 'カードリーダーが他の処理中です。少し待ってからもう一度お試しください';
+  if (e && e.type === 'StripeAuthenticationError') return 'Stripeキーが正しくありません。Stripe設定を確認してください';
+  if (e && e.type === 'StripeConnectionError') return 'Stripeに接続できませんでした。ネットワークを確認して、もう一度お試しください';
+  return 'Stripeでエラーが発生しました：' + (msg || '不明なエラー');
+}
+function terminalCheckoutView(c) {
+  return {
+    checkoutKey: c.key, paymentIntentId: c.paymentIntentId, amount: c.amount,
+    status: c.status, // waiting（端末で支払い待ち）/ processing / succeeded / failed / canceled
+    message: c.message || '',
+    order: c.order ? orderAdminView(c.order) : null,
+    member: c.member || null, points: c.points || null,
+  };
+}
+/* チェックアウトの現在状態をStripeに問い合わせ、成功していれば店頭販売を確定する（1回だけ）。
+   確定時に在庫不足だった場合は自動で返金し、販売は記録しない */
+async function refreshTerminalCheckout(c) {
+  if (c.status === 'succeeded' || c.status === 'failed' || c.status === 'canceled') return c;
+  const stripe = stripeTerminalClient() || stripeClientForKey(stripeKeySource().key);
+  if (!stripe) { c.status = 'failed'; c.message = 'Stripeキーが設定されていません'; return c; }
+  let pi;
+  try { pi = await stripe.paymentIntents.retrieve(c.paymentIntentId); }
+  catch (e) { c.message = terminalErrorMessage(e); return c; } // 一時的な取得失敗では状態を確定させない
+  if (pi.status === 'succeeded') {
+    if (!c.order) {
+      const done = finalizeRegisterSale(c.prep, TERMINAL_PAYMENT_METHOD, pi.id);
+      if (done.error) {
+        // 支払い済みなのに在庫不足で確定できない場合は、自動返金して販売を記録しない
+        try {
+          const refund = await stripe.refunds.create(
+            { payment_intent: pi.id, reason: 'requested_by_customer' },
+            { idempotencyKey: 'pos-terminal-stock-refund-' + c.key });
+          c.status = 'failed';
+          c.message = '支払いは完了しましたが、' + done.error + ' 代金は自動で返金しました（返金ID：' + refund.id + '）。';
+        } catch (e2) {
+          c.status = 'failed';
+          c.message = '支払いは完了しましたが在庫不足で販売を確定できず、自動返金も失敗しました。Stripeダッシュボードで返金してください（決済ID：' + pi.id + '）。';
+        }
+        return c;
+      }
+      c.order = done.order; c.member = done.member; c.points = done.points;
+    }
+    c.status = 'succeeded'; c.message = '';
+    return c;
+  }
+  if (pi.status === 'canceled') { c.status = 'canceled'; c.message = '支払いがキャンセルされました'; return c; }
+  if (pi.status === 'processing') { c.status = 'processing'; return c; }
+  // requires_payment_method / requires_confirmation など：リーダーのアクション結果を見る
+  try {
+    const reader = await stripe.terminal.readers.retrieve(c.readerId);
+    const action = reader && reader.action;
+    if (action && action.status === 'failed') {
+      const failure = action.failure_message || (pi.last_payment_error && pi.last_payment_error.message) || '';
+      c.status = 'failed';
+      c.message = 'カード決済が完了しませんでした' + (failure ? '（' + failure + '）' : '') + '。明細はそのままです。もう一度お試しください';
+      return c;
+    }
+    if (action && action.status === 'in_progress') { c.status = 'waiting'; return c; }
+  } catch (e) { /* リーダー取得の失敗は致命的でないため、支払い待ちのままにする */ }
+  if (pi.last_payment_error && pi.status === 'requires_payment_method') {
+    c.status = 'failed';
+    c.message = 'カード決済が完了しませんでした（' + (pi.last_payment_error.message || 'カードが利用できませんでした') + '）。明細はそのままです。もう一度お試しください';
+    return c;
+  }
+  c.status = 'waiting';
+  return c;
+}
+route('POST', '/api/admin/register/terminal/checkout', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  const checkoutKey = String(b.checkoutKey || '').trim();
+  if (!/^[A-Za-z0-9_-]{8,80}$/.test(checkoutKey)) return send(res, 400, { ok: false, error: '会計キーが不正です。画面を再読み込みしてください' });
+  // 同じ会計キーの再送（連打・通信再送）は既存チェックアウトを返す（二重課金防止）
+  const existing = terminalCheckouts.get(checkoutKey);
+  if (existing) {
+    await refreshTerminalCheckout(existing);
+    return send(res, 200, { ok: true, checkout: terminalCheckoutView(existing) });
+  }
+  // 別の会計が支払い待ちの間は新しいカード会計を始めない（リーダーは1台前提）
+  for (const c of terminalCheckouts.values()) {
+    if (c.status === 'waiting' || c.status === 'processing') {
+      return send(res, 409, { ok: false, error: '別のカード会計が支払い待ちです。端末の支払いを完了するか、キャンセルしてからお試しください' });
+    }
+  }
+  if (!stripeTerminalConfigured()) {
+    return send(res, 400, { ok: false, error: 'Stripe Terminalが設定されていません。店舗情報のStripe設定で、Terminalを有効にしてリーダーを登録してください' });
+  }
+  const prep = prepareRegisterSale(b);
+  if (prep.error) return send(res, prep.errorStatus || 400, { ok: false, error: prep.error });
+  if (prep.total < TERMINAL_MIN_AMOUNT) {
+    return send(res, 400, { ok: false, error: `Stripe Terminalの最低請求額は${TERMINAL_MIN_AMOUNT}円です（合計 ${prep.total} 円）。現金など他の支払い方法をお使いください` });
+  }
+  const stripe = stripeTerminalClient();
+  const readerId = db.settings.stripeTerminalReaderId;
+  // 先にリーダーの状態を確認し、オフラインなら決済を作らずに理由を返す
+  let reader;
+  try { reader = await stripe.terminal.readers.retrieve(readerId); }
+  catch (e) { return send(res, 502, { ok: false, error: terminalErrorMessage(e) }); }
+  if (reader && reader.status === 'offline') {
+    return send(res, 502, { ok: false, error: 'カードリーダーがオフラインです。電源とWi-Fi接続を確認してください' });
+  }
+  let pi;
+  try {
+    pi = await stripe.paymentIntents.create({
+      amount: prep.total, currency: 'jpy',
+      payment_method_types: ['card_present'], capture_method: 'automatic',
+      description: (db.settings.shopName || 'カードショップ') + ' 店頭販売',
+      metadata: { source: 'pos-register', checkout_key: checkoutKey },
+    }, { idempotencyKey: 'pos-terminal-pi-' + checkoutKey });
+  } catch (e) { return send(res, 502, { ok: false, error: terminalErrorMessage(e) }); }
+  const c = {
+    key: checkoutKey, paymentIntentId: pi.id, readerId, amount: prep.total,
+    prep, status: 'waiting', message: '', order: null, member: null, points: null,
+    createdAt: Date.now(),
+  };
+  terminalCheckouts.set(checkoutKey, c);
+  try {
+    await stripe.terminal.readers.processPaymentIntent(readerId, { payment_intent: pi.id });
+  } catch (e) {
+    c.status = 'failed'; c.message = terminalErrorMessage(e);
+    // 端末へ送れなかった決済は、後から課金されないよう取り消しておく
+    try { await stripe.paymentIntents.cancel(pi.id); } catch {}
+    return send(res, 502, { ok: false, error: c.message, checkout: terminalCheckoutView(c) });
+  }
+  send(res, 200, { ok: true, checkout: terminalCheckoutView(c) });
+});
+route('GET', '/api/admin/register/terminal/checkout/:key', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const c = terminalCheckouts.get(String(p.key || ''));
+  if (!c) return send(res, 404, { ok: false, error: '会計情報が見つかりません。もう一度会計してください' });
+  await refreshTerminalCheckout(c);
+  send(res, 200, { ok: true, checkout: terminalCheckoutView(c) });
+});
+route('POST', '/api/admin/register/terminal/checkout/:key/cancel', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const c = terminalCheckouts.get(String(p.key || ''));
+  if (!c) return send(res, 404, { ok: false, error: '会計情報が見つかりません' });
+  await refreshTerminalCheckout(c);
+  if (c.status === 'succeeded') {
+    return send(res, 200, { ok: true, checkout: terminalCheckoutView(c), note: '支払いが完了していたため、会計を確定しました' });
+  }
+  if (c.status === 'failed' || c.status === 'canceled') {
+    return send(res, 200, { ok: true, checkout: terminalCheckoutView(c) });
+  }
+  const stripe = stripeTerminalClient() || stripeClientForKey(stripeKeySource().key);
+  if (stripe) {
+    try { await stripe.terminal.readers.cancelAction(c.readerId); } catch {}
+    try { await stripe.paymentIntents.cancel(c.paymentIntentId); } catch {}
+  }
+  // キャンセル直前に支払いが完了していた場合は、確定側に倒す
+  await refreshTerminalCheckout(c);
+  if (c.status !== 'succeeded') { c.status = 'canceled'; c.message = '支払いをキャンセルしました。明細はそのままです'; }
+  send(res, 200, { ok: true, checkout: terminalCheckoutView(c) });
 });
 /* 店頭販売の取消（店舗管理のみ）：在庫を戻し、付与したポイントを取り消して
    ステータスをキャンセルにする。ポイントは全額を取り消すため、既に使われていた場合は
    残高がマイナスになることがある（次回以降の付与で相殺される）。退会済み会員は
-   退会時に残高が失効済みのため、二重取消を避けてポイント取消を行わない */
+   退会時に残高が失効済みのため、二重取消を避けてポイント取消を行わない。
+   Stripe Terminal で支払われた販売は、先にStripeへ返金を試み、返金に失敗したら
+   取消自体を行わずに理由を返す（返金なしで在庫だけ戻る状態を作らない） */
 route('POST', '/api/admin/register/sale/:id/void', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
   const o = db.orders.find((x) => x.id === p.id);
   if (!o || o.channel !== 'store') return send(res, 404, { ok: false, error: '店頭販売の記録が見つかりません' });
   if (o.status === 'キャンセル') return send(res, 400, { ok: false, error: 'この店頭販売は既に取消済みです' });
+  let refund = null;
+  if (o.stripePaymentIntentId && !o.stripeRefundId) {
+    const stripe = stripeClientForKey(stripeKeySource().key);
+    if (!stripe) return send(res, 400, { ok: false, error: 'Stripeキーが設定されていないため返金できません。Stripe設定を確認してから取り消してください' });
+    try {
+      refund = await stripe.refunds.create(
+        { payment_intent: o.stripePaymentIntentId, reason: 'requested_by_customer' },
+        { idempotencyKey: 'pos-void-refund-' + o.id });
+    } catch (e) {
+      return send(res, 502, { ok: false, error: 'Stripeへの返金に失敗したため、取消を行いませんでした。' + terminalErrorMessage(e) });
+    }
+    o.stripeRefundId = refund.id;
+    o.refundedAt = new Date().toISOString();
+  }
   restoreStock(o);
   o.status = 'キャンセル';
   o.voidedAt = new Date().toISOString();
@@ -1585,7 +1834,8 @@ route('POST', '/api/admin/register/sale/:id/void', async (req, res, p) => {
   o.pointsReversed = pointsReversed;
   saveDB();
   send(res, 200, {
-    ok: true, order: orderPublic(o), pointsReversed,
+    ok: true, order: orderAdminView(o), pointsReversed,
+    refunded: !!o.stripeRefundId, stripeRefundId: o.stripeRefundId || null,
     member: member ? adminMemberView(member) : null,
     balance: member ? pointBalanceOf(member.id) : null,
   });
@@ -2094,6 +2344,127 @@ route('POST', '/api/admin/stripe/test', async (req, res) => {
   } catch (e) {
     send(res, 400, { ok: false, connected: false, error: 'Stripeに接続できませんでした：' + (e.message || '不明なエラー') });
   }
+});
+
+/* ---- Stripe Terminal 設定（管理画面） ----
+   オンライン決済と同じシークレットキーを使う。リーダーID・所在地IDはサーバー側のみ保持し、
+   管理画面には設定状態として返す（キー自体は返さない）。譲渡用リセットで消去される。
+   日本の所在地は address_kanji（漢字住所）＋ display_name_kanji で登録する */
+function stripeTerminalStatusView() {
+  const s = db.settings;
+  return {
+    enabled: s.stripeTerminalEnabled === true,
+    readerId: s.stripeTerminalReaderId || '',
+    locationId: s.stripeTerminalLocationId || '',
+    stripeConfigured: !!stripeKeySource().key,
+    configured: stripeTerminalConfigured(),
+  };
+}
+route('GET', '/api/admin/stripe/terminal', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  send(res, 200, { ok: true, terminal: stripeTerminalStatusView() });
+});
+route('PUT', '/api/admin/stripe/terminal', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  if (b.enabled !== undefined) db.settings.stripeTerminalEnabled = !!b.enabled;
+  if (b.readerId !== undefined) {
+    const v = String(b.readerId || '').trim();
+    if (v && !/^tmr_[A-Za-z0-9]+$/.test(v)) return send(res, 400, { ok: false, error: 'リーダーIDは tmr_ で始まる形式で入力してください（空欄で未登録に戻ります）' });
+    db.settings.stripeTerminalReaderId = v;
+  }
+  if (b.locationId !== undefined) {
+    const v = String(b.locationId || '').trim();
+    if (v && !/^tml_[A-Za-z0-9]+$/.test(v)) return send(res, 400, { ok: false, error: '所在地IDは tml_ で始まる形式で入力してください（空欄で未登録に戻ります）' });
+    db.settings.stripeTerminalLocationId = v;
+  }
+  saveDB();
+  send(res, 200, { ok: true, terminal: stripeTerminalStatusView() });
+});
+function terminalLocationView(loc) {
+  const a = loc.address_kanji || loc.address_kana || loc.address || {};
+  return {
+    id: loc.id,
+    displayName: loc.display_name_kanji || loc.display_name_kana || loc.display_name || '',
+    address: [a.postal_code, a.state, a.city, a.town, a.line1, a.line2].filter(Boolean).join(' '),
+  };
+}
+route('GET', '/api/admin/stripe/terminal/locations', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const stripe = stripeClientForKey(stripeKeySource().key);
+  if (!stripe) return send(res, 400, { ok: false, error: '先にStripeシークレットキーを設定してください' });
+  try {
+    const list = await stripe.terminal.locations.list({ limit: 100 });
+    send(res, 200, { ok: true, locations: (list.data || []).map(terminalLocationView) });
+  } catch (e) { send(res, 502, { ok: false, error: terminalErrorMessage(e) }); }
+});
+route('POST', '/api/admin/stripe/terminal/locations', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  const displayName = String(b.displayName || db.settings.shopName || '').trim();
+  const postalCode = String(b.postalCode || '').replace(/[^0-9]/g, '');
+  const state = String(b.state || '').trim();
+  const city = String(b.city || '').trim();
+  const town = String(b.town || '').trim();
+  const line1 = String(b.line1 || '').trim();
+  if (!displayName || !state || !city || !line1) {
+    return send(res, 400, { ok: false, error: '店舗名・都道府県・市区町村・住所（番地まで）を入力してください' });
+  }
+  const stripe = stripeClientForKey(stripeKeySource().key);
+  if (!stripe) return send(res, 400, { ok: false, error: '先にStripeシークレットキーを設定してください' });
+  try {
+    const loc = await stripe.terminal.locations.create({
+      display_name_kanji: displayName,
+      address_kanji: {
+        country: 'JP', postal_code: postalCode || undefined, state, city,
+        town: town || undefined, line1,
+      },
+    });
+    db.settings.stripeTerminalLocationId = loc.id;
+    saveDB();
+    send(res, 200, { ok: true, location: terminalLocationView(loc), terminal: stripeTerminalStatusView() });
+  } catch (e) { send(res, 502, { ok: false, error: terminalErrorMessage(e) }); }
+});
+route('GET', '/api/admin/stripe/terminal/readers', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const stripe = stripeClientForKey(stripeKeySource().key);
+  if (!stripe) return send(res, 400, { ok: false, error: '先にStripeシークレットキーを設定してください' });
+  try {
+    const list = await stripe.terminal.readers.list({ limit: 100 });
+    send(res, 200, {
+      ok: true,
+      readers: (list.data || []).map((r) => ({
+        id: r.id, label: r.label || '', deviceType: r.device_type || '',
+        status: r.status || '', locationId: typeof r.location === 'string' ? r.location : (r.location && r.location.id) || '',
+      })),
+    });
+  } catch (e) { send(res, 502, { ok: false, error: terminalErrorMessage(e) }); }
+});
+/* リーダー登録：端末画面に表示される登録コードと所在地IDで登録し、この店舗のリーダーとして保存する */
+route('POST', '/api/admin/stripe/terminal/readers/register', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  const registrationCode = String(b.registrationCode || '').trim();
+  const locationId = String(b.locationId || db.settings.stripeTerminalLocationId || '').trim();
+  const label = String(b.label || '').trim().slice(0, 64);
+  if (!registrationCode) return send(res, 400, { ok: false, error: '端末画面に表示される登録コードを入力してください' });
+  if (!/^tml_[A-Za-z0-9]+$/.test(locationId)) return send(res, 400, { ok: false, error: '先に所在地を作成・選択してください' });
+  const stripe = stripeClientForKey(stripeKeySource().key);
+  if (!stripe) return send(res, 400, { ok: false, error: '先にStripeシークレットキーを設定してください' });
+  try {
+    const reader = await stripe.terminal.readers.create({
+      registration_code: registrationCode, location: locationId,
+      label: label || undefined,
+    });
+    db.settings.stripeTerminalReaderId = reader.id;
+    db.settings.stripeTerminalLocationId = locationId;
+    saveDB();
+    send(res, 200, {
+      ok: true,
+      reader: { id: reader.id, label: reader.label || '', deviceType: reader.device_type || '', status: reader.status || '' },
+      terminal: stripeTerminalStatusView(),
+    });
+  } catch (e) { send(res, 502, { ok: false, error: terminalErrorMessage(e) }); }
 });
 
 /* ---- 静的配信・アップロード ---- */
