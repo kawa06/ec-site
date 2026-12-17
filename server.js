@@ -70,6 +70,8 @@ function stripeTerminalConfigured() {
 }
 
 const ORDER_STATUSES = ['注文受付', '支払い済み', '発送済み', '完了', 'キャンセル'];
+/* お問い合わせ・メッセージのステータス（買取サイトと共通） */
+const INQUIRY_STATUSES = ['未対応', '対応中', '完了'];
 /* 会員ランク：買取サイトと同じ考え方で、購入実績（支払い済み・キャンセル以外の注文の
    件数と税込合計額）から自動判定する。両方の条件（件数・金額）を満たした最高ランクになる。
    店頭販売（POS・完了・支払い済み）も実績に含める。未払いの注文受付は含めない。
@@ -586,11 +588,11 @@ function defaultDB() {
       },
       printJobSeq: 0, // 印刷ジョブの連番カウンタ
       link: { peerUrl: '', secret: '', inventoryEnabled: false, memberEnabled: false, markupPercent: 130, buybackPointsEnabled: false, buybackPointEarnAmount: 100, buybackPointEarnPoints: 1, lastSyncAt: null, lastError: '', peerName: '' }, // 買取サイト連携（初期値は無効・未設定）
-      label72295: { offsetX: 0, offsetY: 0, start: 1 }, // エーワン72295ラベル調整（ずらしmm・開始位置）
+      label72295: { offsetX: 0, offsetY: 0, start: 1 }, inquirySeq: 0, // お問い合わせ受付番号（TO-000001…）の連番 // エーワン72295ラベル調整（ずらしmm・開始位置）
     },
     rankTiers: defaultRankTiers(), // 会員ランク設定（管理画面で変更可。譲渡用リセットで初期値に戻る）
     products: [], orders: [], members: [], sessions: [], auctions: [], notices: [], pointLedger: [], printJobs: [],
-    purchaseReceipts: [], // レシート保管（仕入／備品。店舗管理のみ。公開API・お客様画面には出さない）
+    purchaseReceipts: [], inquiries: [], // お問い合わせ・店舗からのメッセージ（サイト内完結・メール送信なし。公開APIには出さない） // レシート保管（仕入／備品。店舗管理のみ。公開API・お客様画面には出さない）
     labelHistory: [], // ラベル印刷記録の変更履歴（「一つ戻る」用・直近20件。店舗管理のみ）
     linkOutbox: [], linkInboxIds: [], linkSentIds: [], linkActivity: [], linkStockMirror: [],
   };
@@ -626,6 +628,40 @@ function loadDB() {
     if (!Array.isArray(db.sessions)) db.sessions = [];
     if (!Array.isArray(db.auctions)) db.auctions = [];
     if (!Array.isArray(db.notices)) db.notices = [];
+    // お問い合わせ・メッセージは後から追加した項目。旧データは空で補完し、
+    // 不正なスレッド・メッセージは正規化する。受付番号の連番は既存の最大値より
+    // 小さくならないように合わせ、番号が重複しないようにする
+    if (!Array.isArray(db.inquiries)) db.inquiries = [];
+    if (!Number.isInteger(db.settings.inquirySeq) || db.settings.inquirySeq < 0) db.settings.inquirySeq = 0;
+    db.inquiries = db.inquiries.filter((t) => t && typeof t === 'object' && typeof t.id === 'string').map((t) => {
+      const createdAt = typeof t.createdAt === 'string' ? t.createdAt : new Date(0).toISOString();
+      const messages = (Array.isArray(t.messages) ? t.messages : [])
+        .filter((mm) => mm && typeof mm === 'object' && typeof mm.body === 'string')
+        .map((mm) => ({ from: mm.from === 'admin' ? 'admin' : 'customer', body: mm.body, at: typeof mm.at === 'string' ? mm.at : createdAt }));
+      const number = (typeof t.number === 'string' && /^TO-\d{6,}$/.test(t.number)) ? t.number : null;
+      if (number) {
+        const seq = parseInt(number.slice(3), 10);
+        if (Number.isInteger(seq) && seq > db.settings.inquirySeq) db.settings.inquirySeq = seq;
+      }
+      return {
+        id: t.id, number,
+        kind: t.kind === 'shop' ? 'shop' : 'inquiry',
+        memberId: typeof t.memberId === 'string' && t.memberId ? t.memberId : null,
+        orderId: typeof t.orderId === 'string' && t.orderId ? t.orderId : null,
+        orderNumber: typeof t.orderNumber === 'string' ? t.orderNumber : '',
+        name: typeof t.name === 'string' ? t.name : '',
+        email: typeof t.email === 'string' ? t.email : '',
+        phone: typeof t.phone === 'string' ? t.phone : '',
+        subject: typeof t.subject === 'string' ? t.subject : '',
+        status: INQUIRY_STATUSES.includes(t.status) ? t.status : '未対応',
+        messages,
+        adminUnread: typeof t.adminUnread === 'boolean' ? t.adminUnread : t.status === '未対応',
+        customerUnread: typeof t.customerUnread === 'boolean' ? t.customerUnread : false,
+        withdrawn: t.withdrawn === true,
+        createdAt,
+        updatedAt: typeof t.updatedAt === 'string' ? t.updatedAt : createdAt,
+      };
+    });
     if (!Array.isArray(db.pointLedger)) db.pointLedger = [];
     // レシート保管は後から追加した項目。旧データは空で補完し、不正な記録・
     // 存在しない商品への紐付け・パスを含む画像ファイル名は取り除く。
@@ -1439,6 +1475,113 @@ function findCustomerOrder(req, number, phone) {
   if (s && o.memberId && o.memberId === s.ownerId) return o;
   if (phone !== undefined && String(phone || '').trim() && o.customer.phone === String(phone).trim()) return o;
   return null;
+}
+
+/* ---- お問い合わせ・メッセージ（サイト内完結。メールは送信しない） ----
+   お客様→店舗のお問い合わせ（kind='inquiry'・受付番号 TO-000001…）と、
+   店舗→お客様のメッセージ（kind='shop'・会員詳細／注文詳細から送信。注文紐付け任意）を
+   同じスレッド形式（db.inquiries）で扱う。買取サイトのお問い合わせと同じ考え方。
+   返信はサイト内だけに表示され、メールは送らない（お客様がサイトを見た時に表示される）。
+   公開APIには一切出さず、読めるのは本人（会員ログイン／受付番号＋電話番号／
+   注文番号＋電話番号）と店舗管理だけ。未読はスレッド単位のフラグで持ち、
+   スレッドを開いたときに既読にする。ステータスは未対応／対応中／完了で、
+   完了後に本人から返信が来たら対応中へ再オープンする */
+const INQUIRY_LIMITS = { name: 100, phone: 30, email: 254, subject: 100, body: 3000 };
+function ensureInquiries() {
+  if (!Array.isArray(db.inquiries)) db.inquiries = [];
+  if (!Number.isInteger(db.settings.inquirySeq) || db.settings.inquirySeq < 0) db.settings.inquirySeq = 0;
+  return db.inquiries;
+}
+/* 電話番号の比較用正規化：数字だけを取り出す（ハイフン・空白の有無で照合が外れないように） */
+const phoneDigits = (v) => String(v || '').replace(/\D/g, '');
+function phoneMatches(a, b) {
+  const da = phoneDigits(a); const dbDigits = phoneDigits(b);
+  return !!da && da === dbDigits;
+}
+/* お客様向け表現：会員ID・連絡先など本人確認に使った情報は返さない */
+function inquiryCustomerView(t) {
+  return {
+    id: t.id, number: t.number || null, kind: t.kind === 'shop' ? 'shop' : 'inquiry',
+    subject: t.subject || '', status: t.status,
+    orderNumber: t.orderNumber || '',
+    messages: (t.messages || []).map((mm) => ({ from: mm.from, body: mm.body, at: mm.at })),
+    customerUnread: !!t.customerUnread, hasNewReply: !!t.customerUnread,
+    createdAt: t.createdAt, updatedAt: t.updatedAt,
+  };
+}
+/* 店舗管理向け表現：連絡先・会員／注文の紐付けを含む（管理APIでのみ使う） */
+function inquiryAdminView(t) {
+  const member = t.memberId ? db.members.find((m) => m.id === t.memberId) : null;
+  return {
+    ...inquiryCustomerView(t),
+    memberId: t.memberId || null,
+    memberNumber: member ? (member.memberNumber || '') : '',
+    memberWithdrawn: !!(t.withdrawn || (member && member.withdrawn)),
+    orderId: t.orderId || null,
+    name: t.name || '', email: t.email || '', phone: t.phone || '',
+    adminUnread: !!t.adminUnread, hasNewMessage: !!t.adminUnread,
+  };
+}
+function inquirySummary(t, admin) {
+  const v = admin ? inquiryAdminView(t) : inquiryCustomerView(t);
+  const last = (t.messages || [])[t.messages.length - 1];
+  delete v.messages;
+  return { ...v, lastFrom: last ? last.from : null, lastMessage: last ? String(last.body).slice(0, 80) : '' };
+}
+const inquiryAdminUnreadCount = () => ensureInquiries().filter((t) => t.adminUnread).length;
+const inquiryCustomerUnreadCount = (memberId) =>
+  ensureInquiries().filter((t) => t.memberId === memberId && t.customerUnread).length;
+/* 受付番号＋電話番号で本人のお問い合わせスレッドを引く。
+   どちらかが空の照会は受け付けない（退会で匿名化されたスレッドが番号だけで引けるのを防ぐ） */
+function findInquiryByNumberPhone(number, phone) {
+  const num = String(number || '').trim();
+  if (!num || !String(phone || '').trim()) return null;
+  return ensureInquiries().find((t) => t.number === num && phoneMatches(t.phone, phone)) || null;
+}
+/* 入力検証：長さ上限とメール形式。エラー文字列か null を返す */
+function validateInquiryFields(f) {
+  if (f.name !== undefined && f.name.length > INQUIRY_LIMITS.name) return `お名前は${INQUIRY_LIMITS.name}文字以内で入力してください`;
+  if (f.phone !== undefined && f.phone.length > INQUIRY_LIMITS.phone) return `電話番号は${INQUIRY_LIMITS.phone}文字以内で入力してください`;
+  if (f.email) {
+    if (f.email.length > INQUIRY_LIMITS.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email)) return 'メールアドレスの形式が正しくありません';
+  }
+  if (f.subject !== undefined && f.subject.length > INQUIRY_LIMITS.subject) return `件名は${INQUIRY_LIMITS.subject}文字以内で入力してください`;
+  if (f.body !== undefined && f.body.length > INQUIRY_LIMITS.body) return `本文は${INQUIRY_LIMITS.body}文字以内で入力してください`;
+  return null;
+}
+const inquiryBodyOf = (b) => String(b.body !== undefined ? b.body : (b.message || '')).trim();
+/* 本人がメッセージを追加したときの共通処理：管理側を未読にし、完了済みなら再オープンする */
+function customerPostedInquiry(t, body) {
+  const now = new Date().toISOString();
+  t.messages.push({ from: 'customer', body, at: now });
+  t.updatedAt = now;
+  t.adminUnread = true;
+  t.customerUnread = false;
+  if (t.status === '完了') t.status = '対応中'; // 完了したスレッドへの返信は再オープン
+  saveDB();
+}
+/* 店舗がメッセージを追加したときの共通処理：お客様側を未読にし、対応中にする */
+function adminPostedInquiry(t, body) {
+  const now = new Date().toISOString();
+  t.messages.push({ from: 'admin', body, at: now });
+  t.updatedAt = now;
+  t.customerUnread = true;
+  t.adminUnread = false;
+  t.status = '対応中';
+  saveDB();
+}
+/* ゲストのお問い合わせ作成のレート制限（IPごと・10分で10件まで。メモリ上のみ）。
+   会員ログイン中の作成は対象外。総当たり・スパム投稿から守る */
+const inquiryCreateRate = new Map();
+function inquiryCreateRateLimited(req) {
+  const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  const ip = fwd || String((req.socket && req.socket.remoteAddress) || 'unknown');
+  const now = Date.now();
+  let e = inquiryCreateRate.get(ip);
+  if (!e || now - e.windowStart >= 10 * 60 * 1000) { e = { windowStart: now, count: 0 }; inquiryCreateRate.set(ip, e); }
+  e.count += 1;
+  if (inquiryCreateRate.size > 10000) inquiryCreateRate.clear();
+  return e.count > 10;
 }
 
 /* ---- オークション ---- */
@@ -2435,6 +2578,7 @@ route('GET', '/api/member/me', async (req, res) => {
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(orderPublic);
   send(res, 200, {
     ok: true, member: memberPublic(m), orders,
+    messageUnreadCount: inquiryCustomerUnreadCount(m.id), // マイページ・下部ナビの未読バッジ用
     points: { balance: pointBalanceOf(m.id), settings: pointSettingsView(), history: pointHistoryOf(m.id) },
   });
 });
@@ -2484,6 +2628,16 @@ route('POST', '/api/member/withdraw', async (req, res) => {
     o.customer = { name: WITHDRAWN_NAME, email: '', phone: '', postal: '', prefecture: '', address: '', note: '' };
     o.memberWithdrawn = true;
   }
+  // お問い合わせ・メッセージ：スレッド自体は店舗の記録として残し、連絡先だけ匿名化する
+  // （買取サイトと同じ。匿名化後は受付番号＋電話番号でも開けず、店舗からも返信できない）
+  {
+    const myOrderIds = new Set(db.orders.filter((o) => o.memberId === m.id).map((o) => o.id));
+    for (const t of ensureInquiries()) {
+      if (t.memberId !== m.id && !(t.orderId && myOrderIds.has(t.orderId))) continue;
+      t.name = WITHDRAWN_NAME; t.email = ''; t.phone = '';
+      t.customerUnread = false; t.withdrawn = true;
+    }
+  }
   // ポイントは退会で失効させる（残高分を失効として台帳に残し、メモ等の自由記述は消す）
   const pointBalance = pointBalanceOf(m.id);
   if (pointBalance > 0) addPointEntry(m, 'void', -pointBalance, null, '退会により失効', null);
@@ -2499,6 +2653,222 @@ route('POST', '/api/member/withdraw', async (req, res) => {
   saveDB();
   linkEnqueueWithdrawn(withdrawEmail);
   send(res, 200, { ok: true });
+});
+
+/* ---- お問い合わせ・メッセージ（お客様・会員・ゲスト・店舗管理） ---- */
+/* お客様→店舗のお問い合わせ作成。会員ログイン中なら会員に紐付け、
+   フォーム未入力の項目は会員情報で補う（ゲストでも送信できる）。
+   受付番号 TO-000001… を発行し、ゲストは受付番号＋電話番号で返信を読める */
+route('POST', '/api/inquiries', async (req, res) => {
+  const b = await readBody(req);
+  const s = getSession(req, 'member');
+  const m = s ? db.members.find((x) => x.id === s.ownerId && !x.withdrawn) : null;
+  if (!m && inquiryCreateRateLimited(req)) {
+    return send(res, 429, { ok: false, error: 'お問い合わせの送信が多すぎます。時間をおいて再度お試しください' });
+  }
+  const name = String(b.name || (m && m.name) || '').trim();
+  const phone = String(b.phone || (m && m.phone) || '').trim();
+  const email = String(b.email || (m && m.email) || '').trim();
+  const subject = String(b.subject || '').trim();
+  const body = inquiryBodyOf(b);
+  if (!name || !phone || !body) return send(res, 400, { ok: false, error: 'お名前・電話番号・お問い合わせ内容は必須です' });
+  const vErr = validateInquiryFields({ name, phone, email, subject, body });
+  if (vErr) return send(res, 400, { ok: false, error: vErr });
+  ensureInquiries();
+  db.settings.inquirySeq += 1;
+  const now = new Date().toISOString();
+  const t = {
+    id: uid(), number: 'TO-' + String(db.settings.inquirySeq).padStart(6, '0'),
+    kind: 'inquiry', memberId: m ? m.id : null, orderId: null, orderNumber: '',
+    name, email, phone, subject,
+    status: '未対応',
+    messages: [{ from: 'customer', body, at: now }],
+    adminUnread: true, customerUnread: false, withdrawn: false,
+    createdAt: now, updatedAt: now,
+  };
+  db.inquiries.push(t); saveDB();
+  send(res, 200, { ok: true, number: t.number, inquiry: inquiryCustomerView(t) });
+});
+/* ゲスト：受付番号＋電話番号で自分のスレッドを開く（開いたら店舗返信を既読にする） */
+route('POST', '/api/inquiries/lookup', async (req, res) => {
+  const b = await readBody(req);
+  const t = findInquiryByNumberPhone(b.number, b.phone);
+  if (!t) return send(res, 404, { ok: false, error: 'お問い合わせが見つかりません。受付番号と電話番号をご確認ください' });
+  t.customerUnread = false; saveDB();
+  send(res, 200, { ok: true, inquiry: inquiryCustomerView(t) });
+});
+route('POST', '/api/inquiries/lookup/reply', async (req, res) => {
+  const b = await readBody(req);
+  const t = findInquiryByNumberPhone(b.number, b.phone);
+  if (!t) return send(res, 404, { ok: false, error: 'お問い合わせが見つかりません' });
+  const body = inquiryBodyOf(b);
+  if (!body) return send(res, 400, { ok: false, error: '返信内容を入力してください' });
+  const vErr = validateInquiryFields({ body });
+  if (vErr) return send(res, 400, { ok: false, error: vErr });
+  customerPostedInquiry(t, body);
+  send(res, 200, { ok: true, inquiry: inquiryCustomerView(t) });
+});
+/* 会員：自分のメッセージ一覧（お問い合わせ＋店舗からのメッセージ。他人のものは読めない） */
+function memberInquiryList(req, res) {
+  const m = needMember(req, res);
+  if (!m) return;
+  const list = ensureInquiries().filter((t) => t.memberId === m.id)
+    .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
+    .map((t) => inquirySummary(t, false));
+  send(res, 200, {
+    ok: true, inquiries: list, messages: list,
+    unreadCount: list.filter((t) => t.customerUnread).length,
+  });
+}
+route('GET', '/api/member/inquiries', memberInquiryList);
+route('GET', '/api/member/messages', memberInquiryList);
+function memberInquiryDetail(req, res, p) {
+  const m = needMember(req, res);
+  if (!m) return;
+  const t = ensureInquiries().find((x) => x.id === p.id && x.memberId === m.id);
+  if (!t) return send(res, 404, { ok: false, error: 'メッセージが見つかりません' });
+  t.customerUnread = false; saveDB(); // 開いたら既読
+  send(res, 200, { ok: true, inquiry: inquiryCustomerView(t), unreadCount: inquiryCustomerUnreadCount(m.id) });
+}
+route('GET', '/api/member/inquiries/:id', memberInquiryDetail);
+route('GET', '/api/member/messages/:id', memberInquiryDetail);
+async function memberInquiryReply(req, res, p) {
+  const m = needMember(req, res);
+  if (!m) return;
+  const t = ensureInquiries().find((x) => x.id === p.id && x.memberId === m.id);
+  if (!t) return send(res, 404, { ok: false, error: 'メッセージが見つかりません' });
+  const b = await readBody(req);
+  const body = inquiryBodyOf(b);
+  if (!body) return send(res, 400, { ok: false, error: '返信内容を入力してください' });
+  const vErr = validateInquiryFields({ body });
+  if (vErr) return send(res, 400, { ok: false, error: vErr });
+  customerPostedInquiry(t, body);
+  send(res, 200, { ok: true, inquiry: inquiryCustomerView(t), unreadCount: inquiryCustomerUnreadCount(m.id) });
+}
+route('POST', '/api/member/inquiries/:id/reply', memberInquiryReply);
+route('POST', '/api/member/messages/:id/reply', memberInquiryReply);
+/* ゲスト注文に紐付いた店舗メッセージへの返信：注文番号＋電話番号で本人確認する
+   （会員本人の注文ならログインでも可。findCustomerOrder と同じ判定） */
+route('POST', '/api/orders/lookup/messages/:id/reply', async (req, res, p) => {
+  const b = await readBody(req);
+  const o = findCustomerOrder(req, b.number, b.phone);
+  if (!o) return send(res, 404, { ok: false, error: '注文が見つかりません。注文番号と電話番号をご確認ください' });
+  const t = ensureInquiries().find((x) => x.id === p.id && x.orderId === o.id);
+  if (!t) return send(res, 404, { ok: false, error: 'メッセージが見つかりません' });
+  const body = inquiryBodyOf(b);
+  if (!body) return send(res, 400, { ok: false, error: '返信内容を入力してください' });
+  const vErr = validateInquiryFields({ body });
+  if (vErr) return send(res, 400, { ok: false, error: vErr });
+  customerPostedInquiry(t, body);
+  send(res, 200, { ok: true, inquiry: inquiryCustomerView(t) });
+});
+/* 店舗管理：お問い合わせ・メッセージ一覧（未読数付き） */
+function adminInquiryList(req, res) {
+  if (!needAdmin(req, res)) return;
+  const list = [...ensureInquiries()]
+    .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
+    .map((t) => inquirySummary(t, true));
+  send(res, 200, { ok: true, inquiries: list, messages: list, unreadCount: inquiryAdminUnreadCount() });
+}
+route('GET', '/api/admin/inquiries', adminInquiryList);
+route('GET', '/api/admin/messages', adminInquiryList);
+function adminInquiryDetail(req, res, p) {
+  if (!needAdmin(req, res)) return;
+  const t = ensureInquiries().find((x) => x.id === p.id);
+  if (!t) return send(res, 404, { ok: false, error: 'メッセージが見つかりません' });
+  t.adminUnread = false; saveDB(); // 開いたら既読
+  send(res, 200, { ok: true, inquiry: inquiryAdminView(t), unreadCount: inquiryAdminUnreadCount() });
+}
+route('GET', '/api/admin/inquiries/:id', adminInquiryDetail);
+route('GET', '/api/admin/messages/:id', adminInquiryDetail);
+async function adminInquiryReply(req, res, p) {
+  if (!needAdmin(req, res)) return;
+  const t = ensureInquiries().find((x) => x.id === p.id);
+  if (!t) return send(res, 404, { ok: false, error: 'メッセージが見つかりません' });
+  const member = t.memberId ? db.members.find((x) => x.id === t.memberId) : null;
+  if (t.withdrawn || (member && member.withdrawn)) {
+    return send(res, 400, { ok: false, error: '退会済みのお客様のため、このスレッドには返信できません（連絡先は匿名化されています）' });
+  }
+  const b = await readBody(req);
+  const body = inquiryBodyOf(b);
+  if (!body) return send(res, 400, { ok: false, error: '返信内容を入力してください' });
+  const vErr = validateInquiryFields({ body });
+  if (vErr) return send(res, 400, { ok: false, error: vErr });
+  adminPostedInquiry(t, body);
+  send(res, 200, { ok: true, inquiry: inquiryAdminView(t), unreadCount: inquiryAdminUnreadCount() });
+}
+route('POST', '/api/admin/inquiries/:id/reply', adminInquiryReply);
+route('POST', '/api/admin/messages/:id/reply', adminInquiryReply);
+async function adminInquiryStatus(req, res, p) {
+  if (!needAdmin(req, res)) return;
+  const t = ensureInquiries().find((x) => x.id === p.id);
+  if (!t) return send(res, 404, { ok: false, error: 'メッセージが見つかりません' });
+  const b = await readBody(req);
+  if (!INQUIRY_STATUSES.includes(b.status)) return send(res, 400, { ok: false, error: '不正なステータスです' });
+  t.status = b.status;
+  t.updatedAt = new Date().toISOString();
+  saveDB();
+  send(res, 200, { ok: true, inquiry: inquiryAdminView(t), unreadCount: inquiryAdminUnreadCount() });
+}
+route('POST', '/api/admin/inquiries/:id/status', adminInquiryStatus);
+route('POST', '/api/admin/messages/:id/status', adminInquiryStatus);
+/* 店舗→お客様の新規メッセージ（会員詳細／注文詳細から送信）。
+   memberId か orderId のどちらか（両方でも可）が必須で、注文紐付けは任意。
+   会員宛てはマイページ「メッセージ」に、ゲスト注文宛ては注文状況の確認
+   （注文番号＋電話番号）に表示される。メールは送信しない */
+route('POST', '/api/admin/messages', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  const body = inquiryBodyOf(b);
+  const subject = String(b.subject || '').trim();
+  if (!body) return send(res, 400, { ok: false, error: 'メッセージ内容を入力してください' });
+  const vErr = validateInquiryFields({ subject, body });
+  if (vErr) return send(res, 400, { ok: false, error: vErr });
+  let order = null;
+  if (b.orderId) {
+    order = db.orders.find((o) => o.id === String(b.orderId)) || null;
+    if (!order) return send(res, 404, { ok: false, error: '注文が見つかりません' });
+  }
+  let member = null;
+  if (b.memberId) {
+    member = db.members.find((x) => x.id === String(b.memberId)) || null;
+    if (!member) return send(res, 404, { ok: false, error: '会員が見つかりません' });
+  }
+  if (!member && !order) return send(res, 400, { ok: false, error: '送信先の会員または注文を指定してください' });
+  if (order && member && order.memberId && order.memberId !== member.id) {
+    return send(res, 400, { ok: false, error: '指定した注文はその会員の注文ではありません' });
+  }
+  if (order && member && !order.memberId) {
+    return send(res, 400, { ok: false, error: '指定した注文はゲスト注文のため、会員には紐付けられません' });
+  }
+  if (!member && order && order.memberId) member = db.members.find((x) => x.id === order.memberId) || null;
+  if (member && member.withdrawn) {
+    return send(res, 400, { ok: false, error: '退会済みの会員にはメッセージを送れません' });
+  }
+  if (order && order.memberWithdrawn) {
+    return send(res, 400, { ok: false, error: '退会済みのお客様の注文のため、メッセージを送れません' });
+  }
+  const name = member ? member.name : String((order.customer && order.customer.name) || '');
+  const phone = member ? member.phone : String((order.customer && order.customer.phone) || '');
+  const email = member ? member.email : String((order.customer && order.customer.email) || '');
+  if (!member && !phone) {
+    return send(res, 400, { ok: false, error: 'この注文には電話番号が無いため、お客様がメッセージを確認できません（店頭販売のゲスト注文など）' });
+  }
+  const now = new Date().toISOString();
+  const t = {
+    id: uid(), number: null, kind: 'shop',
+    memberId: member ? member.id : null,
+    orderId: order ? order.id : null,
+    orderNumber: order ? order.number : '',
+    name, email, phone,
+    subject: subject || (order ? `注文 ${order.number} について` : '店舗からのメッセージ'),
+    status: '対応中',
+    messages: [{ from: 'admin', body, at: now }],
+    adminUnread: false, customerUnread: true, withdrawn: false,
+    createdAt: now, updatedAt: now,
+  };
+  ensureInquiries().push(t); saveDB();
+  send(res, 200, { ok: true, inquiry: inquiryAdminView(t), unreadCount: inquiryAdminUnreadCount() });
 });
 
 /* ---- オークション（お客様・会員） ---- */
@@ -2729,7 +3099,17 @@ route('POST', '/api/orders/lookup', async (req, res) => {
   const b = await readBody(req);
   const o = findCustomerOrder(req, b.number, b.phone);
   if (!o) return send(res, 404, { ok: false, error: '注文が見つかりません。注文番号と電話番号をご確認ください' });
-  send(res, 200, { ok: true, order: orderPublic(o), stripeEnabled: stripeEnabled() });
+  // この注文に紐付いた店舗メッセージも一緒に返す（ゲストは注文番号＋電話番号で読める）。
+  // 表示した時点で店舗メッセージは既読にする
+  const threads = ensureInquiries().filter((t) => t.orderId === o.id)
+    .sort((a, b2) => String(b2.updatedAt).localeCompare(String(a.updatedAt)));
+  const messageUnreadCount = threads.filter((t) => t.customerUnread).length;
+  for (const t of threads) t.customerUnread = false;
+  if (messageUnreadCount) saveDB();
+  send(res, 200, {
+    ok: true, order: orderPublic(o), stripeEnabled: stripeEnabled(),
+    messages: threads.map(inquiryCustomerView), messageUnreadCount,
+  });
 });
 /* Stripe Checkout セッションを作成し、注文にセッションIDを記録する。
    注文確定時の自動遷移（POST /api/orders）と、完了画面・注文状況確認からの
@@ -2877,6 +3257,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.settings.label72295 = { offsetX: 0, offsetY: 0, start: 1 }; // ラベル調整も初期値に戻す
   if (wipe) {
     db.products = []; db.orders = []; db.members = []; db.pointLedger = []; db.linkActivity = []; db.linkStockMirror = [];
+    db.inquiries = []; db.settings.inquirySeq = 0; // お問い合わせ・メッセージも全消去（データ保持モードでは店舗の記録として残る）
     db.auctions = []; db.notices = [];
     db.settings.orderSeq = 0;
     db.settings.memberSeq = 0; // 会員を全消去したときだけ連番も初期化（データ保持時は番号・連番とも保持）
@@ -2918,6 +3299,8 @@ route('GET', '/api/admin/overview', async (req, res) => {
     deliveryMethods: (s.deliveryMethods || []).map(deliveryMethodPublic),
     areas: AREA_NAMES, prefectures: PREFECTURES,
     statuses: ORDER_STATUSES, stripeEnabled: stripeEnabled(),
+    inquiryUnreadCount: inquiryAdminUnreadCount(), // 管理メニューの未読バッジ用
+    messageUnreadCount: inquiryAdminUnreadCount(),
   });
 });
 /* 会員番号で会員を検索する（店舗管理のみ。完全一致・前方一致）。
