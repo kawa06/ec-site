@@ -115,7 +115,7 @@ img.detail{width:100%;aspect-ratio:63/88;object-fit:cover;border-radius:10px;bor
 .cropFrame img{position:absolute;max-width:none;user-select:none;-webkit-user-drag:none;pointer-events:none}
 #cropBgBtns button.on{outline:3px solid var(--acc)}
 img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px solid var(--line);vertical-align:middle}
-/* レシート保管（仕入／備品・店舗管理のみ） */
+/* レシート保管（仕入／備品／送料・店舗管理のみ） */
 .receiptThumb{width:72px;height:72px;object-fit:cover;border-radius:8px;border:1px solid var(--line);vertical-align:middle;cursor:pointer;background:#f5f5f5}
 .receiptPicker{max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:6px 0}
 .receiptPicker label{display:flex;gap:8px;align-items:center;margin:4px 0;font-weight:400}
@@ -391,6 +391,9 @@ tr.memberExact td{background:var(--acc-soft)}
 /* 追跡番号のカメラ読み取り（店舗管理・注文カード） */
 .trackScanVideo{width:100%;max-height:55dvh;object-fit:cover;border-radius:10px;background:#000}
 .trackScanGuide{position:relative;margin:10px 0}
+.trackScanGuide video{width:100%;max-height:55dvh;object-fit:cover;border-radius:10px;background:#000;display:block}
+.trackScanGuide canvas.drawingBuffer{display:none}
+.trackScanDiag{font-size:12px;color:var(--mut);word-break:break-all;margin:2px 0}
 .trackScanGuide::after{content:"";position:absolute;left:8%;right:8%;top:38%;height:24%;border:2px solid #fff;border-radius:8px;box-shadow:0 0 0 999px rgba(0,0,0,.25);pointer-events:none}
 .trackScanCandidates{display:flex;flex-direction:column;gap:8px;margin:10px 0}
 .trackScanCandidates .btn{text-align:left;word-break:break-all}
@@ -885,10 +888,10 @@ tr.memberExact td{background:var(--acc-soft)}
       </div>
       <div id="aSecReceipts">
         <h3>レシート保管</h3>
-        <p class="mut">仕入レシートは「この商品を買って、ここで販売している」証明として商品に紐付けて保管できます。備品レシート（スリーブ・プリンター等の購入分）は商品に紐付けず、品目・用途を書いて保管できます。どちらもレシート番号だけでも、画像だけでも、両方でも保存できます。店舗管理だけに表示され、お客様画面・公開APIには出ません。仕入レシートは買取連携の下書き商品にも紐付けられます。</p>
+        <p class="mut">仕入レシートは「この商品を買って、ここで販売している」証明として商品に紐付けて保管できます。備品レシート（スリーブ・プリンター等の購入分）と送料レシート（発送時に払った運賃の控え。メモに注文番号を書くと後で探しやすくなります）は商品に紐付けず、品目・用途を書いて保管できます。いずれもレシート番号だけでも、画像だけでも、両方でも保存できます。店舗管理だけに表示され、お客様画面・公開APIには出ません。仕入レシートは買取連携の下書き商品にも紐付けられます。</p>
         <div class="card">
           <h4 id="rFormTitle" style="margin-top:0">レシートを登録</h4>
-          <label>区分</label><select id="rCategory"><option value="purchase">仕入</option><option value="supplies">備品</option></select>
+          <label>区分</label><select id="rCategory"><option value="purchase">仕入</option><option value="supplies">備品</option><option value="shipping">送料</option></select>
           <div id="rItemWrap" class="hidden"><label>品目・用途</label><input id="rItem" placeholder="例：スリーブ、プリンター、梱包材"></div>
           <label>レシート番号（画像がある場合は空欄可）</label><input id="rNumber" placeholder="例：R-20261217-001">
           <div class="formGrid"><div style="flex:1"><label>購入店名</label><input id="rStore" placeholder="例：○○カードショップ"></div><div style="flex:1"><label>購入日</label><input id="rDate" type="date"></div><div style="flex:1"><label>購入金額（円）</label><input id="rAmount" type="number" min="0" step="1"></div></div>
@@ -909,6 +912,7 @@ tr.memberExact td{background:var(--acc-soft)}
           <button type="button" class="chip on" data-rcat="all">すべて</button>
           <button type="button" class="chip" data-rcat="purchase">仕入</button>
           <button type="button" class="chip" data-rcat="supplies">備品</button>
+          <button type="button" class="chip" data-rcat="shipping">送料</button>
         </div>
         <p class="mut" id="rTotals"></p>
         <div class="searchSortRow">
@@ -920,7 +924,7 @@ tr.memberExact td{background:var(--acc-soft)}
       </div>
       <div id="aSecAnalytics">
         <h3>売上集計</h3>
-        <p class="mut">売上は「支払い済みで、キャンセル・取消・返金されていない注文＋店頭販売」の税込合計（送料・梱包料金・消費税込み）に、支払い済みの追加請求（支払い日のオンライン売上。注文件数には数えません）を加えたものです。支払い日時（無い旧注文は注文日時）を日本時間の日付で集計します。商品別・カテゴリ別は明細金額（単価×数量）の合計で、送料・梱包料金・消費税の加算分は含みません。仕入・備品はレシート保管の購入日で集計します（購入日が無いレシートは全期間のときだけ含みます）。純売上は総売上からStripe手数料・返金・紛争を引いたもので、Stripeの実額を取得して計算します（取得できない場合は手数料率による概算と表示します。現金等の店頭売上には手数料を引きません）。差引（純売上−仕入−備品）は在庫の増減や未払い分を考えない大まかな目安です。</p>
+        <p class="mut">売上は「支払い済みで、キャンセル・取消・返金されていない注文＋店頭販売」の税込合計（送料・梱包料金・消費税込み）に、支払い済みの追加請求（支払い日のオンライン売上。注文件数には数えません）を加えたものです。支払い日時（無い旧注文は注文日時）を日本時間の日付で集計します。商品別・カテゴリ別は明細金額（単価×数量）の合計で、送料・梱包料金・消費税の加算分は含みません。仕入・備品・送料はレシート保管の購入日で集計します（購入日が無いレシートは全期間のときだけ含みます）。純売上は総売上からStripe手数料・返金・紛争を引いたもので、Stripeの実額を取得して計算します（取得できない場合は手数料率による概算と表示します。現金等の店頭売上には手数料を引きません）。差引（純売上−仕入−備品−送料レシート）は在庫の増減や未払い分を考えない大まかな目安です。送料レシートは発送時に払った運賃の実費で、お客様から受け取った送料とは別に引いています。</p>
         <div class="analyticsPeriod" id="salesPeriodChips"></div>
         <div class="row hidden" id="salesCustomRow" style="align-items:center">
           <label style="margin:0">開始日<input id="salesFrom" type="date" style="width:auto;margin:0 4px"></label>
@@ -1187,9 +1191,10 @@ tr.memberExact td{background:var(--acc-soft)}
   <div class="cropPanel">
     <h3 id="trackScanTitle" style="margin-top:0">伝票のバーコードを読み取る</h3>
     <p class="mut" style="margin:6px 0">伝票のバーコードを枠の中に入れてください。読み取った番号は追跡番号の欄に入りますが、保存はされません。番号を確認してから「ステータスを保存」を押してください。</p>
-    <div class="trackScanGuide"><video id="trackScanVideo" class="trackScanVideo" playsinline muted autoplay></video></div>
+    <div class="trackScanGuide" id="trackScanGuide"><video id="trackScanVideo" class="trackScanVideo" playsinline muted autoplay></video></div>
     <div id="trackScanZoomRow" class="trackScanZoom hidden"><label for="trackScanZoom">ズーム</label><input type="range" id="trackScanZoom" min="1" max="3" step="0.1" value="1"></div>
     <p id="trackScanStatus" class="mut" aria-live="polite">カメラを起動しています…</p>
+    <p id="trackScanDiag" class="trackScanDiag"></p>
     <div id="trackScanCandidates" class="trackScanCandidates"></div>
     <div class="row">
       <button type="button" class="btn hidden" id="trackScanTorch">ライトを付ける</button>
@@ -2344,7 +2349,10 @@ function trackingLineHtml(o){
 /* ---- 追跡番号のカメラ読み取り（店舗管理のみ） ----
    写真のアップロードではなく、カメラ映像をその場で読み取る。映像は端末内だけで処理する。
    iPhone Safari では BarcodeDetector が使えないことが多いため、読み取りボタンを押したときだけ
-   ZXing（@zxing/browser）をCDNから遅延読み込みする。通常ページ表示では読み込まない。
+   読み取りライブラリをCDNから遅延読み込みする。通常ページ表示では読み込まない。
+   ヤマト伝票のNW-7(Codabar)はZXingでは実物が読めなかった（2026-12-17実写真で検証）ため、
+   主方式はQuagga2（@ericblade/quagga2。同じ実写真で A510383545361A と読めることを確認済み）。
+   BarcodeDetectorがCodabar対応の環境ではそれを使い、Quagga2が読み込めない場合だけZXingに落とす。
    読み取った番号は欄に入れるだけで保存しない（管理が確認して既存の保存ボタンで保存する）。 */
 function normalizeTrackingScanValue(raw){
   return String(raw==null?'':raw).trim().toUpperCase().replace(/[\s\-‐‑‒–—―ー]+/g,'');
@@ -2412,10 +2420,13 @@ function trackingScanDrawFrame(video,canvas,mode,digitalZoom){
   }
   return true;
 }
-function trackingScanBuildHints(ZXingBrowser){
-  if(!ZXingBrowser||!ZXingBrowser.DecodeHintType||!ZXingBrowser.BarcodeFormat)return null;
+function trackingScanBuildHints(ZXingBrowser,ZXingLibrary){
+  /* DecodeHintTypeは@zxing/browserには無く@zxing/library側にある（旧実装はここで
+     常にnullになり、TRY_HARDERも形式指定も効いていなかった） */
+  const lib=ZXingLibrary||window.ZXing;
+  if(!lib||!lib.DecodeHintType||!(lib.BarcodeFormat||(ZXingBrowser&&ZXingBrowser.BarcodeFormat)))return null;
   const hints=new Map();
-  const F=ZXingBrowser.BarcodeFormat, H=ZXingBrowser.DecodeHintType;
+  const F=lib.BarcodeFormat||ZXingBrowser.BarcodeFormat, H=lib.DecodeHintType;
   /* 送り状はCode128/NW-7(Codabar)が中心。QR・DataMatrix・PDF417の伝票もあるため広く受ける */
   hints.set(H.POSSIBLE_FORMATS,
     [F.CODE_128,F.CODE_39,F.CODE_93,F.EAN_13,F.EAN_8,F.ITF,F.UPC_A,F.UPC_E,F.CODABAR,F.QR_CODE,F.DATA_MATRIX,F.PDF_417]
@@ -2426,8 +2437,36 @@ function trackingScanBuildHints(ZXingBrowser){
 }
 let trackingScanState=null;
 let trackingScanZxingPromise=null;
+let trackingScanQuaggaPromise=null;
+function trackingScanLoadScript(src){
+  return new Promise((resolve,reject)=>{
+    const s=document.createElement('script');
+    s.src=src; s.async=true;
+    s.onload=resolve; s.onerror=()=>reject(new Error('読み取りライブラリを読み込めませんでした'));
+    document.head.appendChild(s);
+  });
+}
 function trackingScanSetStatus(text){
   const el=$('#trackScanStatus'); if(el)el.textContent=text;
+}
+/* 診断表示：読めない時にスクショで原因が分かるよう、方式・判定回数・映像サイズ・
+   最終検出値/エラーをモーダル下部に小さく出す */
+function trackingScanDiagUpdate(st){
+  const el=$('#trackScanDiag'); if(!el||!st)return;
+  const d=st.diag||{};
+  const parts=[];
+  if(d.engine)parts.push('方式：'+d.engine);
+  if(d.frames!=null)parts.push('判定 '+d.frames+'回');
+  if(d.videoSize)parts.push('映像 '+d.videoSize);
+  if(d.lastRaw)parts.push('最終検出：'+d.lastRaw+(d.lastFormat?'（'+d.lastFormat+'）':''));
+  if(d.lastError)parts.push('エラー：'+d.lastError);
+  el.textContent=parts.join(' ／ ');
+}
+function trackingScanDiagSet(st,patch){
+  if(!st)return;
+  st.diag=Object.assign({},st.diag,patch);
+  const now=Date.now();
+  if(patch.lastRaw||patch.lastError||now-(st.diagAt||0)>500){st.diagAt=now;trackingScanDiagUpdate(st);}
 }
 function trackingScanStop(hide=true){
   const st=trackingScanState;
@@ -2437,10 +2476,18 @@ function trackingScanStop(hide=true){
     if(st.timer)clearInterval(st.timer);
     try{if(st.controls&&st.controls.stop)st.controls.stop();}catch(e){}
     try{if(st.reader&&st.reader.reset)st.reader.reset();}catch(e){}
+    if(st.quagga){
+      try{if(st.quagga.offDetected)st.quagga.offDetected(st.quaggaOnDetected);}catch(e){}
+      try{if(st.quagga.offProcessed)st.quagga.offProcessed(st.quaggaOnProcessed);}catch(e){}
+      try{st.quagga.stop();}catch(e){}
+      st.quagga=null;
+    }
+    const guide=$('#trackScanGuide');
+    if(guide)guide.querySelectorAll('video:not(#trackScanVideo),canvas').forEach(n=>n.remove());
     if(st.stream)st.stream.getTracks().forEach(t=>{try{t.stop();}catch(e){}});
   }
   const video=$('#trackScanVideo');
-  if(video){try{video.pause();}catch(e){} video.srcObject=null;}
+  if(video){try{video.pause();}catch(e){} video.srcObject=null; video.style.display='';}
   const torch=$('#trackScanTorch'); if(torch)torch.classList.add('hidden');
   const zoomRow=$('#trackScanZoomRow'); if(zoomRow)zoomRow.classList.add('hidden');
   if(hide){const wrap=$('#trackScanWrap'); if(wrap)wrap.classList.add('hidden');}
@@ -2505,8 +2552,12 @@ function trackingScanCameraError(e){
   return 'カメラを起動できませんでした。キャンセルして追跡番号を手入力してください。'+(e&&e.message?'（'+e.message+'）':'');
 }
 function trackingScanVideoTrack(st){
-  const video=$('#trackScanVideo');
-  const stream=(video&&video.srcObject)||st.stream;
+  const videos=[...document.querySelectorAll('#trackScanGuide video')];
+  for(const video of videos){
+    const stream=video.srcObject;
+    if(stream&&stream.getVideoTracks&&stream.getVideoTracks()[0])return stream.getVideoTracks()[0];
+  }
+  const stream=st.stream;
   return stream&&stream.getVideoTracks?stream.getVideoTracks()[0]:null;
 }
 function trackingScanSetupTorch(st){
@@ -2535,6 +2586,8 @@ function trackingScanSetupZoom(st){
   let caps={};
   try{caps=(track&&track.getCapabilities&&track.getCapabilities())||{};}catch(e){}
   const hw=caps.zoom&&caps.zoom.max>caps.zoom.min?caps.zoom:null;
+  /* Quagga2方式では切り抜きデジタルズームが効かないため、ハードウェアズームが無い端末では出さない */
+  if(st.quagga&&!hw){row.classList.add('hidden');return;}
   st.digitalZoom=1;
   if(hw){
     slider.min=hw.min; slider.max=Math.min(hw.max,hw.min*4); slider.step=hw.step||0.1; slider.value=hw.min;
@@ -2587,25 +2640,29 @@ function trackingScanStartLoop(st,decodeCanvas){
     }
     const video=$('#trackScanVideo');
     if(!video||video.readyState<2)return;
+    st.diagFrames=(st.diagFrames||0)+1;
+    trackingScanDiagSet(st,{frames:st.diagFrames,videoSize:video.videoWidth+'×'+video.videoHeight});
     const mode=modes[tick++%modes.length];
     if(!trackingScanDrawFrame(video,canvas,mode,st.digitalZoom))return;
     busy=true;
     try{
       const values=await decodeCanvas(canvas);
-      if(values&&values.length)trackingScanHandleValues(values);
-    }catch(e){/* NotFound等のフレーム単位エラーは無視して続ける */}
+      if(values&&values.length){
+        trackingScanDiagSet(st,{lastRaw:String(values[0]).slice(0,40)});
+        trackingScanHandleValues(values);
+      }
+    }catch(e){
+      /* NotFound等は通常の「まだ読めていない」なので診断にも出さない。それ以外は出す */
+      const en=e&&e.name||'';
+      if(en&&!/NotFound|Checksum|Format/.test(en))trackingScanDiagSet(st,{lastError:en+':'+String(e.message||'').slice(0,60)});
+    }
     busy=false;
   },140);
 }
 function loadTrackingScanZxing(){
   if(window.ZXingBrowser&&window.ZXingBrowser.BrowserMultiFormatReader)return Promise.resolve(window.ZXingBrowser);
   if(trackingScanZxingPromise)return trackingScanZxingPromise;
-  const loadScript=src=>new Promise((resolve,reject)=>{
-    const s=document.createElement('script');
-    s.src=src; s.async=true;
-    s.onload=resolve; s.onerror=()=>reject(new Error('読み取りライブラリを読み込めませんでした'));
-    document.head.appendChild(s);
-  });
+  const loadScript=trackingScanLoadScript;
   /* @zxing/browser のUMDが参照する @zxing/library も先に読み込む（どちらもボタン押下時のみ） */
   trackingScanZxingPromise=loadScript('https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js')
     .then(()=>loadScript('https://unpkg.com/@zxing/browser@0.1.5/umd/zxing-browser.min.js'))
@@ -2622,10 +2679,12 @@ async function trackingScanStartNative(st){
   if(window.BarcodeDetector.getSupportedFormats){
     const supported=await window.BarcodeDetector.getSupportedFormats();
     formats=wanted.filter(f=>supported.includes(f));
-    if(!formats.length)throw new Error('native-formats-unsupported');
+    /* ヤマト伝票はNW-7(Codabar)。対応していない環境ではQuagga2に任せる */
+    if(!formats.includes('codabar'))throw new Error('native-codabar-unsupported');
   }
   if(!await trackingScanStartCamera(st))return;
   const detector=new window.BarcodeDetector({formats});
+  trackingScanDiagSet(st,{engine:'BarcodeDetector'});
   trackingScanStartLoop(st,async canvas=>{
     const codes=await detector.detect(canvas);
     return codes?codes.map(c=>c.rawValue):[];
@@ -2635,8 +2694,9 @@ async function trackingScanStartZxing(st){
   trackingScanSetStatus('読み取り機能を準備しています…');
   const ZXingBrowser=await loadTrackingScanZxing();
   if(!st.active||trackingScanState!==st)return;
-  const reader=new ZXingBrowser.BrowserMultiFormatReader(trackingScanBuildHints(ZXingBrowser)||undefined);
+  const reader=new ZXingBrowser.BrowserMultiFormatReader(trackingScanBuildHints(ZXingBrowser,window.ZXing)||undefined);
   st.reader=reader;
+  trackingScanDiagSet(st,{engine:'ZXing'});
   if(typeof reader.decodeFromCanvas!=='function'){
     /* 古い版向けフォールバック：従来の全体フレーム連続読み取り */
     const video=$('#trackScanVideo');
@@ -2658,6 +2718,90 @@ async function trackingScanStartZxing(st){
     return [typeof result.getText==='function'?result.getText():result.text];
   });
 }
+function loadTrackingScanQuagga(){
+  if(window.Quagga&&window.Quagga.init)return Promise.resolve(window.Quagga);
+  if(trackingScanQuaggaPromise)return trackingScanQuaggaPromise;
+  trackingScanQuaggaPromise=trackingScanLoadScript('https://unpkg.com/@ericblade/quagga2@1.14.1/dist/quagga.min.js')
+    .then(()=>{
+      if(!window.Quagga||!window.Quagga.init)throw new Error('読み取りライブラリを読み込めませんでした');
+      return window.Quagga;
+    })
+    .catch(e=>{trackingScanQuaggaPromise=null;throw e;});
+  return trackingScanQuaggaPromise;
+}
+async function trackingScanStartQuagga(st){
+  trackingScanSetStatus('読み取り機能を準備しています…');
+  const Quagga=await loadTrackingScanQuagga();
+  if(!st.active||trackingScanState!==st)return;
+  const guide=$('#trackScanGuide');
+  const ownVideo=$('#trackScanVideo');
+  if(ownVideo)ownVideo.style.display='none'; // Quaggaが自前のvideoをguide内に追加する
+  st.quagga=Quagga;
+  trackingScanDiagSet(st,{engine:'Quagga2',frames:0});
+  await new Promise((resolve,reject)=>{
+    Quagga.init({
+      inputStream:{
+        name:'Live', type:'LiveStream', target:guide,
+        constraints:{width:{ideal:1280},height:{ideal:720},facingMode:'environment'},
+        area:{top:'10%',right:'0%',left:'0%',bottom:'10%'},
+      },
+      locator:{patchSize:'medium',halfSample:true},
+      numOfWorkers:0, // iOS Safariではワーカー生成で詰まることがあるためメインスレッドで処理
+      frequency:10,
+      decoder:{readers:['codabar_reader','code_128_reader','code_39_reader','ean_reader','ean_8_reader','upc_reader','i2of5_reader']},
+      locate:true,
+    },err=>{
+      if(err){
+        /* カメラ許可拒否等は名前を保って上へ（手入力案内に回す） */
+        const e=new Error(err.message||'カメラを起動できませんでした');
+        e.name=err.name||'';
+        reject(e);
+        return;
+      }
+      resolve();
+    });
+  });
+  if(!st.active||trackingScanState!==st){try{Quagga.stop();}catch(e){}return;}
+  st.diagFrames=0;
+  st.pendingCode=''; st.pendingCount=0; st.pendingAt=0;
+  st.quaggaOnProcessed=result=>{
+    if(!st.active||trackingScanState!==st)return;
+    st.diagFrames+=1;
+    const v=guide&&guide.querySelector('video');
+    trackingScanDiagSet(st,{frames:st.diagFrames,
+      videoSize:v&&v.videoWidth?v.videoWidth+'×'+v.videoHeight:undefined});
+    if(!st.hintShown&&Date.now()-(st.startedAt||0)>9000){
+      st.hintShown=true;
+      trackingScanSetStatus('まだ読み取れていません。明るい場所で、バーコードが枠いっぱいになる距離にし、ズームも試してください。伝票を少し傾けると読めることもあります。');
+    }
+  };
+  st.quaggaOnDetected=result=>{
+    if(!st.active||trackingScanState!==st)return;
+    const code=result&&result.codeResult&&result.codeResult.code;
+    if(!code)return;
+    trackingScanDiagSet(st,{lastRaw:String(code).slice(0,40),
+      lastFormat:result.codeResult.format||''});
+    /* 誤読防止に、同じ値が短時間に2回読めたら確定する */
+    const now=Date.now();
+    if(st.pendingCode===code&&now-st.pendingAt<2000)st.pendingCount+=1;
+    else{st.pendingCode=code;st.pendingCount=1;}
+    st.pendingAt=now;
+    if(st.pendingCount>=2)trackingScanHandleValues([code]);
+  };
+  Quagga.onProcessed(st.quaggaOnProcessed);
+  Quagga.onDetected(st.quaggaOnDetected);
+  Quagga.start();
+  st.startedAt=Date.now(); st.hintShown=false;
+  trackingScanSetStatus('読み取り中…伝票のバーコードを枠の中に入れてください。読めない時は、近づけるかズームを上げてください。');
+  /* Quaggaのvideoが入ってからトーチ/ズームを設定する */
+  setTimeout(()=>{
+    if(!st.active||trackingScanState!==st)return;
+    const v=guide&&guide.querySelector('video');
+    if(v){v.setAttribute('playsinline','');v.muted=true;}
+    trackingScanSetupTorch(st);
+    trackingScanSetupZoom(st);
+  },600);
+}
 window.scanTrackingNumber=async orderId=>{
   trackingScanStop(true);
   const wrap=$('#trackScanWrap');
@@ -2667,20 +2811,33 @@ window.scanTrackingNumber=async orderId=>{
     trackingScanSetStatus('この画面ではカメラを使えません（HTTPS接続とカメラ許可が必要です）。キャンセルして追跡番号を手入力してください。');
     return;
   }
-  const st={orderId,active:true,stream:null,timer:null,controls:null,reader:null,lastRejected:'',lastRejectedAt:0,digitalZoom:1};
+  const st={orderId,active:true,stream:null,timer:null,controls:null,reader:null,quagga:null,lastRejected:'',lastRejectedAt:0,digitalZoom:1,diag:{},diagFrames:0};
   trackingScanState=st;
   trackingScanSetStatus('カメラを起動しています…');
+  trackingScanDiagUpdate(st);
   try{
     if('BarcodeDetector' in window){
       try{await trackingScanStartNative(st);return;}
       catch(e){
         if(!st.active||trackingScanState!==st)return;
-        /* 許可拒否・カメラ無しはZXingでも同じなので、そのまま案内する */
+        /* 許可拒否・カメラ無しは他方式でも同じなので、そのまま案内する */
         if(e&&(e.name==='NotAllowedError'||e.name==='NotFoundError'||e.name==='SecurityError'))throw e;
+        trackingScanDiagSet(st,{lastError:'BarcodeDetector不可（'+String(e&&e.message||e).slice(0,40)+'）→Quagga2へ'});
         if(st.timer)clearInterval(st.timer);
         if(st.stream)st.stream.getTracks().forEach(t=>t.stop());
         st.stream=null;
       }
+    }
+    try{await trackingScanStartQuagga(st);return;}
+    catch(e){
+      if(!st.active||trackingScanState!==st)return;
+      if(e&&(e.name==='NotAllowedError'||e.name==='NotFoundError'||e.name==='SecurityError'))throw e;
+      /* Quagga2が読み込めない/起動できない場合だけZXingに落とす */
+      trackingScanDiagSet(st,{lastError:'Quagga2不可（'+String(e&&e.message||e).slice(0,40)+'）→ZXingへ'});
+      const guide=$('#trackScanGuide');
+      if(guide)guide.querySelectorAll('video:not(#trackScanVideo),canvas').forEach(n=>n.remove());
+      const ownVideo=$('#trackScanVideo'); if(ownVideo)ownVideo.style.display='';
+      st.quagga=null;
     }
     await trackingScanStartZxing(st);
   }catch(e){
@@ -3741,7 +3898,8 @@ function renderSalesAnalytics(r){
       <div class="kpiCard"><div class="kpiLabel">店頭売上</div><div class="kpiValue">${yen(k.storeTotal)}</div><div class="kpiSub">${k.storeCount}件</div></div>
       <div class="kpiCard"><div class="kpiLabel">仕入レシート合計</div><div class="kpiValue">${yen(k.receipts.purchase.total)}</div><div class="kpiSub">${k.receipts.purchase.count}件</div></div>
       <div class="kpiCard"><div class="kpiLabel">備品レシート合計</div><div class="kpiValue">${yen(k.receipts.supplies.total)}</div><div class="kpiSub">${k.receipts.supplies.count}件</div></div>
-      <div class="kpiCard"><div class="kpiLabel">差引（純売上−仕入−備品）</div><div class="kpiValue">${yen(k.diff)}</div><div class="kpiSub">大まかな目安です</div></div>
+      <div class="kpiCard"><div class="kpiLabel">送料レシート合計</div><div class="kpiValue">${yen((k.receipts.shipping||{}).total||0)}</div><div class="kpiSub">${(k.receipts.shipping||{}).count||0}件</div></div>
+      <div class="kpiCard"><div class="kpiLabel">差引（純売上−仕入−備品−送料）</div><div class="kpiValue">${yen(k.diff)}</div><div class="kpiSub">大まかな目安です</div></div>
     </div>
     <p class="mut">Stripe決済分：総額 ${yen(net.stripeGross)} − 手数料 ${yen(net.fees)} − 返金 ${yen(net.refunds||0)}${net.disputes?' − 紛争 '+yen(net.disputes):''} ＝ 純額 ${yen(net.stripeNet)}${estimated?'（概算）':'（Stripe実額。サイト外のStripe決済がある場合はその分も含みます）'}。現金等の店頭売上・店舗案内分には手数料を引きません。</p>
     <div class="chartCard"><h4>売上推移（${r.granularity==='month'?'月別':'日別'}${salesChartMode==='net'?'・純売上':'・オンライン／店頭'}）</h4>
@@ -3768,9 +3926,9 @@ $('#salesCsvBtn').onclick=async()=>{
   }catch(e){msg('CSV出力に失敗しました：'+e.message);}
 };
 
-/* ---- レシート保管（仕入／備品・店舗管理のみ） ----
+/* ---- レシート保管（仕入／備品／送料・店舗管理のみ） ----
    仕入レシートは販売中の商品（下書き・連携商品含む）に紐付けて保管し、
-   備品レシートは品目・用途付きで商品に紐付けずに保管する。
+   備品・送料レシートは品目・用途付きで商品に紐付けずに保管する。
    レシート番号か画像のどちらか（両方可）が必須。画像は管理認証付きAPIから
    取得するため、<img> には直接URLを入れず、認証ヘッダー付きで取得した
    Blob URL を表示する */
@@ -3781,15 +3939,19 @@ let editingReceiptId=null;
 let receiptPendingFiles=[]; // 保存前に選んだ新規画像（File）
 let receiptEditRemoveIdx=new Set(); // 編集中に削除指定した既存画像の番号
 let receiptEditImageCount=0; // 編集中レシートの既存画像枚数
-function receiptCategoryLabel(r){return r&&r.category==='supplies'?'備品':'仕入';}
+const RECEIPT_CATEGORY_LABELS={purchase:'仕入',supplies:'備品',shipping:'送料'};
+function receiptCategoryLabel(r){return RECEIPT_CATEGORY_LABELS[r&&r.category]||'仕入';}
 function updateReceiptCategoryUi(){
-  const supplies=$('#rCategory').value==='supplies';
-  $('#rItemWrap').classList.toggle('hidden',!supplies);
-  $('#rProductWrap').classList.toggle('hidden',supplies);
+  const cat=$('#rCategory').value;
+  const notPurchase=cat!=='purchase';
+  $('#rItemWrap').classList.toggle('hidden',!notPurchase);
+  $('#rProductWrap').classList.toggle('hidden',notPurchase);
+  const item=$('#rItem');
+  if(item)item.placeholder=cat==='shipping'?'例：ヤマト運輸 宅急便60サイズ（メモに注文番号）':'例：スリーブ、プリンター、梱包材';
 }
 function renderReceiptTabs(){
-  const counts=receiptSummary||{all:{count:0},purchase:{count:0},supplies:{count:0}};
-  const labels={all:'すべて',purchase:'仕入',supplies:'備品'};
+  const counts=receiptSummary||{all:{count:0},purchase:{count:0},supplies:{count:0},shipping:{count:0}};
+  const labels={all:'すべて',purchase:'仕入',supplies:'備品',shipping:'送料'};
   document.querySelectorAll('#rTabs .chip').forEach(b=>{
     const cat=b.dataset.rcat;
     b.classList.toggle('on',cat===receiptTab);
@@ -3870,7 +4032,7 @@ function renderReceiptPicker(selectedIds){
 function resetReceiptForm(presetProductIds){
   editingReceiptId=null;
   $('#rFormTitle').textContent='レシートを登録';
-  $('#rCategory').value=(presetProductIds&&presetProductIds.length)?'purchase':(receiptTab==='supplies'?'supplies':'purchase');
+  $('#rCategory').value=(presetProductIds&&presetProductIds.length)?'purchase':(RECEIPT_CATEGORY_LABELS[receiptTab]?receiptTab:'purchase');
   $('#rItem').value='';
   updateReceiptCategoryUi();
   $('#rNumber').value=''; $('#rStore').value=''; $('#rDate').value=''; $('#rAmount').value=''; $('#rMemo').value='';
@@ -3900,10 +4062,10 @@ function renderReceiptList(){
     <div class="row" style="align-items:flex-start">
       ${r.hasImage?receiptThumbStrip(r):'<span class="mut" style="width:72px;text-align:center">画像なし</span>'}
       <div style="flex:1;min-width:200px">
-        <span class="badge${r.category==='supplies'?' newb':''}">${receiptCategoryLabel(r)}</span> <b>${esc(r.number||'（番号なし・画像のみ）')}</b>${r.imageCount?' ／ 画像'+r.imageCount+'枚':''}${r.store?' ／ '+esc(r.store):''}${r.date?' ／ '+esc(r.date):''}${r.amount?' ／ '+yen(r.amount):''}
-        ${r.category==='supplies'&&r.item?'<br>品目・用途：'+esc(r.item):''}
+        <span class="badge${r.category!=='purchase'?' newb':''}">${receiptCategoryLabel(r)}</span> <b>${esc(r.number||'（番号なし・画像のみ）')}</b>${r.imageCount?' ／ 画像'+r.imageCount+'枚':''}${r.store?' ／ '+esc(r.store):''}${r.date?' ／ '+esc(r.date):''}${r.amount?' ／ '+yen(r.amount):''}
+        ${r.category!=='purchase'&&r.item?'<br>品目・用途：'+esc(r.item):''}
         ${r.memo?'<br>'+esc(r.memo):''}
-        ${r.category==='supplies'?'':'<br><span class="mut">紐付け商品：'+(r.products.length?r.products.map(p=>esc(receiptProductLabel(p))).join('、'):'なし')+'</span>'}
+        ${r.category!=='purchase'?'':'<br><span class="mut">紐付け商品：'+(r.products.length?r.products.map(p=>esc(receiptProductLabel(p))).join('、'):'なし')+'</span>'}
       </div>
       <div class="row">
         ${r.hasImage?`<button class="btn" onclick="printReceiptImage('${r.id}')">A4印刷（全${r.imageCount||1}枚）</button>`:''}
@@ -3927,8 +4089,8 @@ window.printReceiptImage=async id=>{
     for(let i=0;i<count;i++)urls.push(await receiptImageBlobUrl(id,i));
     const area=$('#receiptPrint');
     area.innerHTML=`<div class="receipt"><h1>${receiptCategoryLabel(r)}レシート</h1>
-      <p>区分：${receiptCategoryLabel(r)}${r&&r.category==='supplies'&&r.item?' ／ 品目・用途：'+esc(r.item):''} ／ レシート番号：${esc(r&&r.number?r.number:'―')} ／ 購入店名：${esc(r&&r.store?r.store:'―')} ／ 購入日：${esc(r&&r.date?r.date:'―')} ／ 購入金額：${r&&r.amount?yen(r.amount):'―'} ／ 画像：${count}枚</p>
-      ${r&&r.category!=='supplies'&&r.products&&r.products.length?'<p>紐付け商品：'+r.products.map(p=>esc(p.name)).join('、')+'</p>':''}
+      <p>区分：${receiptCategoryLabel(r)}${r&&r.category!=='purchase'&&r.item?' ／ 品目・用途：'+esc(r.item):''} ／ レシート番号：${esc(r&&r.number?r.number:'―')} ／ 購入店名：${esc(r&&r.store?r.store:'―')} ／ 購入日：${esc(r&&r.date?r.date:'―')} ／ 購入金額：${r&&r.amount?yen(r.amount):'―'} ／ 画像：${count}枚</p>
+      ${r&&r.category==='purchase'&&r.products&&r.products.length?'<p>紐付け商品：'+r.products.map(p=>esc(p.name)).join('、')+'</p>':''}
       ${r&&r.memo?'<p>メモ：'+esc(r.memo)+'</p>':''}
       ${urls.map((url,i)=>`<div class="receiptPrintPage"><p>画像 ${i+1}／${count}</p><img class="receiptPrintImg" src="${url}" alt="レシート画像${i+1}"></div>`).join('')}</div>`;
     await Promise.all([...area.querySelectorAll('img')].map(img=>new Promise(resolve=>{if(img.complete)resolve();else{img.onload=resolve;img.onerror=resolve;}})));
@@ -3940,7 +4102,7 @@ window.editPurchaseReceipt=id=>{
   const r=purchaseReceipts.find(x=>x.id===id); if(!r)return;
   editingReceiptId=id;
   $('#rFormTitle').textContent='レシートを編集';
-  $('#rCategory').value=r.category==='supplies'?'supplies':'purchase';
+  $('#rCategory').value=RECEIPT_CATEGORY_LABELS[r.category]?r.category:'purchase';
   $('#rItem').value=r.item||'';
   updateReceiptCategoryUi();
   $('#rNumber').value=r.number||''; $('#rStore').value=r.store||''; $('#rDate').value=r.date||'';
@@ -3981,7 +4143,7 @@ $('#rSave').onclick=async()=>{
     category, item:$('#rItem').value.trim(),
     number:$('#rNumber').value.trim(), store:$('#rStore').value.trim(), date:$('#rDate').value,
     amount:$('#rAmount').value===''?'':Number($('#rAmount').value), memo:$('#rMemo').value.trim(),
-    productIds:category==='supplies'?[]:[...$('#rProductPicker').querySelectorAll('input:checked')].map(cb=>cb.value),
+    productIds:category!=='purchase'?[]:[...$('#rProductPicker').querySelectorAll('input:checked')].map(cb=>cb.value),
   };
   const totalImages=receiptEditImageCount-receiptEditRemoveIdx.size+receiptPendingFiles.length;
   if(totalImages>10){msg('レシート画像は10枚までです');return;}
@@ -4047,7 +4209,7 @@ async function loadProductReceipts(productId){
     </div>`).join(''):'<p class="mut">この商品に紐付いた仕入レシートはまだありません。</p>';
     hydrateReceiptThumbs(box);
     const linkedIds=new Set(receipts.map(r=>r.id));
-    const candidates=(all.receipts||[]).filter(r=>r.category!=='supplies'&&!linkedIds.has(r.id));
+    const candidates=(all.receipts||[]).filter(r=>r.category==='purchase'&&!linkedIds.has(r.id));
     $('#eReceiptSelect').innerHTML=candidates.length
       ?candidates.map(r=>`<option value="${r.id}">${esc(r.number||'番号なし')}${r.store?' ／ '+esc(r.store):''}${r.date?' ／ '+esc(r.date):''}</option>`).join('')
       :'<option value="">紐付けできるレシートがありません</option>';
