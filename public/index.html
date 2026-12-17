@@ -86,6 +86,21 @@ main{max-width:960px;margin:0 auto;padding:16px}
 input,select,textarea{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;font-size:15px;margin:4px 0 10px;background:#fff}
 label{font-size:13px;font-weight:700}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.row>div{min-width:0}
+.formGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;align-items:start}
+.formGrid>div{min-width:0}
+.formGrid input,.formGrid select{width:100%}
+#rTabs{display:flex;overflow:visible}
+#rTabs .chip{flex:1 1 0;min-width:0;padding:8px 4px;text-align:center;white-space:normal;line-height:1.3}
+.searchSortRow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.searchSortRow #rSearch{flex:1 1 220px;min-width:0;margin:0}
+.searchSortRow #rSort{width:auto;max-width:100%;margin:0}
+@media(max-width:560px){
+.formGrid{grid-template-columns:1fr}
+.searchSortRow #rSearch{flex:1 1 100%}
+.searchSortRow #rSort{flex:1 1 auto}
+.kpiGrid{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
+}
 table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid var(--line);padding:8px;text-align:left;font-size:14px;vertical-align:top}
 .err{background:#fdecec;border:1px solid #e5a3a3;padding:10px;border-radius:8px;margin:10px 0}
 .ok{background:#e7f6ec;border:1px solid #9fd3ae;padding:10px;border-radius:8px;margin:10px 0}
@@ -856,7 +871,7 @@ tr.memberExact td{background:var(--acc-soft)}
           <label>区分</label><select id="rCategory"><option value="purchase">仕入</option><option value="supplies">備品</option></select>
           <div id="rItemWrap" class="hidden"><label>品目・用途</label><input id="rItem" placeholder="例：スリーブ、プリンター、梱包材"></div>
           <label>レシート番号（画像がある場合は空欄可）</label><input id="rNumber" placeholder="例：R-20261217-001">
-          <div class="row"><div style="flex:1"><label>購入店名</label><input id="rStore" placeholder="例：○○カードショップ"></div><div style="flex:1"><label>購入日</label><input id="rDate" type="date"></div><div style="flex:1"><label>購入金額（円）</label><input id="rAmount" type="number" min="0" step="1"></div></div>
+          <div class="formGrid"><div style="flex:1"><label>購入店名</label><input id="rStore" placeholder="例：○○カードショップ"></div><div style="flex:1"><label>購入日</label><input id="rDate" type="date"></div><div style="flex:1"><label>購入金額（円）</label><input id="rAmount" type="number" min="0" step="1"></div></div>
           <label>メモ（任意）</label><textarea id="rMemo" rows="2" placeholder="例：BOX2点とシングル3枚の仕入"></textarea>
           <label>レシート画像（JPEG/PNG/WebP・任意。全体が写る写真でOK、切り取りはしません）</label>
           <div id="rCurrentImage"></div>
@@ -876,16 +891,16 @@ tr.memberExact td{background:var(--acc-soft)}
           <button type="button" class="chip" data-rcat="supplies">備品</button>
         </div>
         <p class="mut" id="rTotals"></p>
-        <div class="row" style="align-items:center;margin-bottom:8px">
-          <input id="rSearch" placeholder="レシート番号・店名・商品名・品目で検索" style="flex:1;margin:0">
-          <select id="rSort" style="width:auto;margin:0"><option value="dateDesc">購入日が新しい順</option><option value="dateAsc">購入日が古い順</option><option value="createdDesc">登録が新しい順</option></select>
+        <div class="searchSortRow">
+          <input id="rSearch" placeholder="レシート番号・店名・商品名・品目で検索">
+          <select id="rSort"><option value="dateDesc">購入日が新しい順</option><option value="dateAsc">購入日が古い順</option><option value="createdDesc">登録が新しい順</option></select>
           <button type="button" class="btn" id="rExportCsv">CSV出力（帳簿用）</button>
         </div>
         <div id="rList"></div>
       </div>
       <div id="aSecAnalytics">
         <h3>売上集計</h3>
-        <p class="mut">売上は「支払い済みで、キャンセル・取消・返金されていない注文＋店頭販売」の税込合計（送料・梱包料金・消費税込み）に、支払い済みの追加請求（支払い日のオンライン売上。注文件数には数えません）を加えたものです。支払い日時（無い旧注文は注文日時）を日本時間の日付で集計します。商品別・カテゴリ別は明細金額（単価×数量）の合計で、送料・梱包料金・消費税の加算分は含みません。仕入・備品はレシート保管の購入日で集計します（購入日が無いレシートは全期間のときだけ含みます）。差引は在庫の増減や未払い分を考えない大まかな目安です。</p>
+        <p class="mut">売上は「支払い済みで、キャンセル・取消・返金されていない注文＋店頭販売」の税込合計（送料・梱包料金・消費税込み）に、支払い済みの追加請求（支払い日のオンライン売上。注文件数には数えません）を加えたものです。支払い日時（無い旧注文は注文日時）を日本時間の日付で集計します。商品別・カテゴリ別は明細金額（単価×数量）の合計で、送料・梱包料金・消費税の加算分は含みません。仕入・備品はレシート保管の購入日で集計します（購入日が無いレシートは全期間のときだけ含みます）。純売上は総売上からStripe手数料・返金・紛争を引いたもので、Stripeの実額を取得して計算します（取得できない場合は手数料率による概算と表示します。現金等の店頭売上には手数料を引きません）。差引（純売上−仕入−備品）は在庫の増減や未払い分を考えない大まかな目安です。</p>
         <div class="analyticsPeriod" id="salesPeriodChips"></div>
         <div class="row hidden" id="salesCustomRow" style="align-items:center">
           <label style="margin:0">開始日<input id="salesFrom" type="date" style="width:auto;margin:0 4px"></label>
@@ -903,7 +918,7 @@ tr.memberExact td{background:var(--acc-soft)}
         <div class="card">
           <label>タイトル</label><input id="auTitle">
           <label>説明（任意）</label><textarea id="auDesc" rows="3"></textarea>
-          <div class="row"><div style="flex:1"><label>開始価格（円）<span class="taxNote"></span></label><input id="auStartPrice" type="number" min="1" value="1000"></div><div style="flex:1"><label>即決価格（円・0=即決なし）</label><input id="auBuyNow" type="number" min="0" value="0"></div><div style="flex:1"><label>入札単位（円）</label><input id="auIncrement" type="number" min="1" value="100"></div></div>
+          <div class="formGrid"><div style="flex:1"><label>開始価格（円）<span class="taxNote"></span></label><input id="auStartPrice" type="number" min="1" value="1000"></div><div style="flex:1"><label>即決価格（円・0=即決なし）</label><input id="auBuyNow" type="number" min="0" value="0"></div><div style="flex:1"><label>入札単位（円）</label><input id="auIncrement" type="number" min="1" value="100"></div></div>
           <label>開始日時</label><input id="auStartsAt" type="datetime-local">
           <label>終了日時の指定方法</label>
           <div class="row">
@@ -923,7 +938,7 @@ tr.memberExact td{background:var(--acc-soft)}
           <div class="card">
             <label>タイトル</label><input id="eauTitle">
             <label>説明（任意）</label><textarea id="eauDesc" rows="3"></textarea>
-            <div class="row"><div style="flex:1"><label>開始価格（円）<span class="taxNote"></span></label><input id="eauStartPrice" type="number" min="1"></div><div style="flex:1"><label>即決価格（円・0=即決なし）</label><input id="eauBuyNow" type="number" min="0"></div><div style="flex:1"><label>入札単位（円）</label><input id="eauIncrement" type="number" min="1"></div></div>
+            <div class="formGrid"><div style="flex:1"><label>開始価格（円）<span class="taxNote"></span></label><input id="eauStartPrice" type="number" min="1"></div><div style="flex:1"><label>即決価格（円・0=即決なし）</label><input id="eauBuyNow" type="number" min="0"></div><div style="flex:1"><label>入札単位（円）</label><input id="eauIncrement" type="number" min="1"></div></div>
             <label>開始日時</label><input id="eauStartsAt" type="datetime-local">
             <label>終了日時</label><input id="eauEndsAt" type="datetime-local">
             <p class="mut">入札が入った出品は、開始価格・即決価格・入札単位・開始日時は変更できません（終了日時は延長のみ可能）。</p>
@@ -1013,6 +1028,8 @@ tr.memberExact td{background:var(--acc-soft)}
           <label>合計何点以上で小型配送不可（注文の合計点数・0=なし）</label><input id="sSmallTotalTh" type="number" min="0" max="9999" step="1">
           <label><input type="checkbox" id="sSizeUpEnabled" style="width:auto"> 合算でサイズアップする（初期値は有効）</label>
           <label>未払い注文の支払い期限（時間・初期値48時間）</label><input id="sUnpaidExpiryHours" type="number" min="1" max="720" step="1">
+          <label>Stripe手数料率（概算・%・初期値3.6%）</label><input id="sStripeFeeRate" type="number" min="0" max="20" step="0.01">
+          <p class="mut">売上集計の純売上は、Stripeの実手数料・返金を取得して計算します。取得できない場合だけ、この手数料率で概算します（概算と表示されます）。</p>
           <p class="mut">在庫はお支払いが完了するまで確保されません。未払いの間に売り切れた注文と、支払い期限を過ぎた未払い注文は自動的にキャンセルされ、お客様へサイト内メッセージで知らせます。オークション落札分は対象外です（購入期限は7日間）。</p>
           <p class="mut">60サイズ以上の商品を体積で合算して送料のサイズを決めます。60サイズ＝1単位、80＝2単位、100＝4単位、120＝8単位、140＝16単位、160＝32単位で、合計1単位＝60サイズ、2〜3単位＝80、4〜7単位＝100、8〜15単位＝120、16〜31単位＝140、32単位以上＝160サイズ扱いです。例えば60サイズが2個で80サイズ、80サイズが2個で100サイズ、60サイズが4個で100サイズ、60＋80（1＋2＝3単位）で80サイズ扱いになります。小型商品は、60サイズ以上の商品と一緒の場合は5個で1単位として数えます（60サイズ＋小型5個＝2単位で80サイズ扱い、60サイズ＋小型15個＝4単位で100サイズ扱い）。小型のみの注文は3個で1単位として数えます（小型のみ1〜2個は小型のまま、3〜5個で60サイズ扱い、6〜11個で80サイズ扱い、12〜23個で100サイズ扱い。3個以上は小型配送も選べません）。チェックを外すと、カート内で一番大きい商品のサイズだけで送料を決め、小型のみの注文もサイズアップしません。</p>
           <button class="btn primary" id="sSave">設定を保存</button>
@@ -3450,6 +3467,8 @@ for(const [selId,chkId] of [['aParcelSize','aNoSmall'],['eParcelSize','eNoSmall'
    集計はサーバーAPI（/api/admin/analytics/sales）が保存済み注文・レシートから計算する */
 const ANALYTICS_PERIOD_LABELS=[['today','今日'],['week','今週'],['month','今月'],['lastMonth','先月'],['year','今年'],['all','全期間'],['custom','カスタム']];
 let salesPeriod='month';
+let salesChartMode='gross';
+let lastSalesAnalytics=null;
 function analyticsPeriodChipsHtml(current){
   return ANALYTICS_PERIOD_LABELS.map(([k,t])=>`<button type="button" class="chip${current===k?' on':''}" data-period="${k}">${t}</button>`).join('');
 }
@@ -3535,27 +3554,45 @@ function loadSalesAnalyticsChipsOnly(){
   }
 }
 function renderSalesAnalytics(r){
+  lastSalesAnalytics=r;
   const body=$('#salesAnalyticsBody'); if(!body)return;
   const k=r.kpi;
+  const net=k.net||{source:'estimate',fees:0,refunds:0,disputes:0,total:k.total,stripeGross:0,stripeNet:0,feeRatePercent:3.6,error:''};
+  const estimated=net.source!=='stripe';
   $('#salesRangeLabel').textContent=`集計期間：${r.from} 〜 ${r.to}（${r.granularity==='month'?'月別':'日別'}）`;
   const empty=k.count===0;
-  const series=r.series.map(s=>({key:s.key,label:s.label,total:s.total,count:s.count,a:s.online,b:s.store}));
+  const series=salesChartMode==='net'
+    ? r.series.map(s=>({key:s.key,label:s.label,total:(s.net!=null?s.net:s.total),count:s.count,a:(s.net!=null?s.net:s.total),b:0}))
+    : r.series.map(s=>({key:s.key,label:s.label,total:s.total,count:s.count,a:s.online,b:s.store}));
+  const feeLabel=estimated?`Stripe手数料（概算・手数料率${net.feeRatePercent}%）`:'Stripe手数料（実額）';
   body.innerHTML=`
     ${empty?'<p class="mut">この期間の売上はまだありません。期間を変えると過去の売上も集計できます。</p>':''}
+    ${net.error?'<p class="err">'+esc(net.error)+'</p>':''}
     <div class="kpiGrid">
-      <div class="kpiCard"><div class="kpiLabel">売上合計（税込）</div><div class="kpiValue">${yen(k.total)}</div><div class="kpiSub">注文 ${k.count}件</div></div>
+      <div class="kpiCard"><div class="kpiLabel">総売上（税込）</div><div class="kpiValue">${yen(k.total)}</div><div class="kpiSub">注文 ${k.count}件</div></div>
+      <div class="kpiCard"><div class="kpiLabel">${feeLabel}</div><div class="kpiValue">−${yen(net.fees)}</div><div class="kpiSub">${estimated?'概算です':'Stripe実額'}</div></div>
+      <div class="kpiCard"><div class="kpiLabel">返金${net.disputes?'・紛争':''}</div><div class="kpiValue">−${yen((net.refunds||0)+(net.disputes||0))}</div><div class="kpiSub">返金 ${yen(net.refunds||0)}${net.disputes?'／紛争 '+yen(net.disputes):''}</div></div>
+      <div class="kpiCard"><div class="kpiLabel">純売上${estimated?'（概算）':''}</div><div class="kpiValue">${yen(net.total)}</div><div class="kpiSub">総売上−手数料−返金</div></div>
       <div class="kpiCard"><div class="kpiLabel">平均単価</div><div class="kpiValue">${yen(k.average)}</div><div class="kpiSub">1件あたり</div></div>
       <div class="kpiCard"><div class="kpiLabel">オンライン売上</div><div class="kpiValue">${yen(k.onlineTotal)}</div><div class="kpiSub">${k.onlineCount}件</div></div>
       <div class="kpiCard"><div class="kpiLabel">店頭売上</div><div class="kpiValue">${yen(k.storeTotal)}</div><div class="kpiSub">${k.storeCount}件</div></div>
       <div class="kpiCard"><div class="kpiLabel">仕入レシート合計</div><div class="kpiValue">${yen(k.receipts.purchase.total)}</div><div class="kpiSub">${k.receipts.purchase.count}件</div></div>
       <div class="kpiCard"><div class="kpiLabel">備品レシート合計</div><div class="kpiValue">${yen(k.receipts.supplies.total)}</div><div class="kpiSub">${k.receipts.supplies.count}件</div></div>
-      <div class="kpiCard"><div class="kpiLabel">差引（売上−仕入−備品）</div><div class="kpiValue">${yen(k.diff)}</div><div class="kpiSub">大まかな目安です</div></div>
+      <div class="kpiCard"><div class="kpiLabel">差引（純売上−仕入−備品）</div><div class="kpiValue">${yen(k.diff)}</div><div class="kpiSub">大まかな目安です</div></div>
     </div>
-    <div class="chartCard"><h4>売上推移（${r.granularity==='month'?'月別':'日別'}・オンライン／店頭）</h4>${analyticsBarChartSvg(series,'オンライン','店頭')}</div>
+    <p class="mut">Stripe決済分：総額 ${yen(net.stripeGross)} − 手数料 ${yen(net.fees)} − 返金 ${yen(net.refunds||0)}${net.disputes?' − 紛争 '+yen(net.disputes):''} ＝ 純額 ${yen(net.stripeNet)}${estimated?'（概算）':'（Stripe実額。サイト外のStripe決済がある場合はその分も含みます）'}。現金等の店頭売上・店舗案内分には手数料を引きません。</p>
+    <div class="chartCard"><h4>売上推移（${r.granularity==='month'?'月別':'日別'}${salesChartMode==='net'?'・純売上':'・オンライン／店頭'}）</h4>
+      <div class="chipRow" style="padding-top:0">
+        <button type="button" class="chip${salesChartMode==='gross'?' on':''}" data-chart-mode="gross">総売上</button>
+        <button type="button" class="chip${salesChartMode==='net'?' on':''}" data-chart-mode="net">純売上</button>
+      </div>
+      ${salesChartMode==='net'?analyticsBarChartSvg(series,'純売上',''):analyticsBarChartSvg(series,'オンライン','店頭')}
+    </div>
     <div class="chartCard"><h4>支払い方法別</h4>${analyticsHBarHtml(r.byPayment)}</div>
     <div class="chartCard"><h4>カテゴリ別売上（明細金額）</h4>${analyticsHBarHtml(r.byCategory,null,true)}</div>
     <div class="chartCard"><h4>商品別売上トップ10（明細金額）</h4>${analyticsHBarHtml(r.topProducts)}</div>`;
   analyticsBindBarTips(body);
+  body.querySelectorAll('[data-chart-mode]').forEach(b=>b.onclick=()=>{salesChartMode=b.dataset.chartMode;if(lastSalesAnalytics)renderSalesAnalytics(lastSalesAnalytics);});
 }
 $('#salesCustomApply').onclick=()=>loadSalesAnalytics();
 $('#salesCsvBtn').onclick=async()=>{
@@ -4453,7 +4490,7 @@ function renderAdminSettings(){
   $('#sPhone').value=s.phone||''; $('#sInvoice').value=s.invoiceNumber||'';
   $('#sLegal').value=s.legal; $('#sThankYou').value=s.thankYouMessage||''; $('#sShipFrom').value=s.shipFrom;
   $('#sOrigin').innerHTML=adminData.prefectures.map(p=>`<option ${p===s.originPrefecture?'selected':''}>${p}</option>`).join('');
-  $('#sFreeTh').value=s.freeShippingThreshold; $('#sSmallTotalTh').value=Number(s.smallDeliveryTotalQtyThreshold||0); $('#sSizeUpEnabled').checked=s.sizeUpEnabled!==false; $('#sUnpaidExpiryHours').value=Number(s.unpaidOrderExpiryHours||48);
+  $('#sFreeTh').value=s.freeShippingThreshold; $('#sSmallTotalTh').value=Number(s.smallDeliveryTotalQtyThreshold||0); $('#sSizeUpEnabled').checked=s.sizeUpEnabled!==false; $('#sUnpaidExpiryHours').value=Number(s.unpaidOrderExpiryHours||48); $('#sStripeFeeRate').value=(s.stripeFeeRatePercent!=null?s.stripeFeeRatePercent:3.6);
   $('#sTaxMode').value=s.taxMode==='excl'?'excl':'incl';
   renderRankTierRows();
   renderMinRankOptions();
@@ -4599,7 +4636,7 @@ $('#sIconDel').onclick=async()=>{
 };
 $('#sSave').onclick=async()=>{
   try{
-    await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddress').value,hours:$('#sHours').value,phone:$('#sPhone').value.trim(),invoiceNumber:$('#sInvoice').value.trim(),legal:$('#sLegal').value,thankYouMessage:$('#sThankYou').value,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0),smallDeliveryTotalQtyThreshold:Number($('#sSmallTotalTh').value||0),sizeUpEnabled:$('#sSizeUpEnabled').checked,unpaidOrderExpiryHours:Number($('#sUnpaidExpiryHours').value||48),taxMode:$('#sTaxMode').value,pointsEnabled:$('#sPointsEnabled').checked,pointEarnAmount:Number($('#sPointEarnAmount').value||0),pointEarnPoints:Number($('#sPointEarnPoints').value||0)})});
+    await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddress').value,hours:$('#sHours').value,phone:$('#sPhone').value.trim(),invoiceNumber:$('#sInvoice').value.trim(),legal:$('#sLegal').value,thankYouMessage:$('#sThankYou').value,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0),smallDeliveryTotalQtyThreshold:Number($('#sSmallTotalTh').value||0),sizeUpEnabled:$('#sSizeUpEnabled').checked,unpaidOrderExpiryHours:Number($('#sUnpaidExpiryHours').value||48),stripeFeeRatePercent:Number($('#sStripeFeeRate').value||0),taxMode:$('#sTaxMode').value,pointsEnabled:$('#sPointsEnabled').checked,pointEarnAmount:Number($('#sPointEarnAmount').value||0),pointEarnPoints:Number($('#sPointEarnPoints').value||0)})});
     msg('設定を保存しました',1); loadAdmin(); loadPublic();
   }catch(e){msg(e.message);}
 };
