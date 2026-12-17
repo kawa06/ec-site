@@ -394,6 +394,8 @@ tr.memberExact td{background:var(--acc-soft)}
 .trackScanGuide::after{content:"";position:absolute;left:8%;right:8%;top:38%;height:24%;border:2px solid #fff;border-radius:8px;box-shadow:0 0 0 999px rgba(0,0,0,.25);pointer-events:none}
 .trackScanCandidates{display:flex;flex-direction:column;gap:8px;margin:10px 0}
 .trackScanCandidates .btn{text-align:left;word-break:break-all}
+.trackScanZoom{display:flex;align-items:center;gap:10px;margin:10px 0}
+.trackScanZoom input[type=range]{flex:1;min-height:36px}
 </style>
 </head>
 <body>
@@ -1186,6 +1188,7 @@ tr.memberExact td{background:var(--acc-soft)}
     <h3 id="trackScanTitle" style="margin-top:0">伝票のバーコードを読み取る</h3>
     <p class="mut" style="margin:6px 0">伝票のバーコードを枠の中に入れてください。読み取った番号は追跡番号の欄に入りますが、保存はされません。番号を確認してから「ステータスを保存」を押してください。</p>
     <div class="trackScanGuide"><video id="trackScanVideo" class="trackScanVideo" playsinline muted autoplay></video></div>
+    <div id="trackScanZoomRow" class="trackScanZoom hidden"><label for="trackScanZoom">ズーム</label><input type="range" id="trackScanZoom" min="1" max="3" step="0.1" value="1"></div>
     <p id="trackScanStatus" class="mut" aria-live="polite">カメラを起動しています…</p>
     <div id="trackScanCandidates" class="trackScanCandidates"></div>
     <div class="row">
@@ -2347,18 +2350,79 @@ function normalizeTrackingScanValue(raw){
   return String(raw==null?'':raw).trim().toUpperCase().replace(/[\s\-‐‑‒–—―ー]+/g,'');
 }
 function isTrackingScanCandidate(value){
-  /* 伝票番号は概ね8〜20文字の英数字。商品バーコード等（例：P000001）やURLを誤って入れない */
-  return /^[A-Z0-9]{8,20}$/.test(value)&&(value.match(/[0-9]/g)||[]).length>=8;
+  /* 伝票番号は概ね8〜20文字。商品/カード/会員バーコード（P/C/M+数字7桁）は誤って入れない。
+     UPSの1Z形式は数字が少なくても追跡番号として受ける */
+  if(/^1Z[A-Z0-9]{16}$/.test(value))return true;
+  return /^[A-Z0-9]{8,20}$/.test(value)&&(value.match(/[0-9]/g)||[]).length>=8&&!/^[PMC][0-9]{7}$/.test(value);
 }
 function trackingScanCandidates(values){
   const out=[];
+  const push=v=>{if(v&&isTrackingScanCandidate(v)&&!out.includes(v))out.push(v);};
   (Array.isArray(values)?values:[values]).forEach(raw=>{
-    const normalized=normalizeTrackingScanValue(raw);
-    const found=isTrackingScanCandidate(normalized)?[normalized]
-      :(String(raw==null?'':raw).match(/[0-9][0-9\s\-]{6,}[0-9]/g)||[]).map(normalizeTrackingScanValue).filter(isTrackingScanCandidate);
-    found.forEach(v=>{if(!out.includes(v))out.push(v);});
+    const text=String(raw==null?'':raw);
+    /* NW-7(Codabar)の開始/終了文字A〜Dが付いて返る場合は外して判定する */
+    const codabar=text.trim().match(/^[A-Da-d]([0-9][0-9\s\-]*[0-9])[A-Da-d]$/);
+    if(codabar){push(normalizeTrackingScanValue(codabar[1]));return;}
+    const normalized=normalizeTrackingScanValue(text);
+    if(isTrackingScanCandidate(normalized)){push(normalized);return;}
+    /* そのままでは追跡番号らしくない場合だけ、数字列・英数字列を取り出して判定する */
+    (text.match(/[0-9][0-9\s\-]{6,}[0-9]/g)||[]).forEach(m=>push(normalizeTrackingScanValue(m)));
+    (text.toUpperCase().match(/[A-Z0-9]{8,20}/g)||[]).forEach(push);
+    const digits=text.replace(/[^0-9]/g,'');
+    if(digits.length>=8&&digits.length<=20)push(digits);
   });
   return out;
+}
+function trackingScanRawUsableValue(raw){
+  /* 判定で弾かれた読み取り値でも、管理が確認してそのまま使えるよう英数字だけに整える */
+  return String(raw==null?'':raw).toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,32);
+}
+function trackingScanCropRect(vw,vh,mode,digitalZoom){
+  /* 枠（中央の帯）を中心に切り抜く。digitalZoom>1でさらに狭く切り抜いて拡大扱いにする */
+  const z=Math.max(1,Math.min(3,Number(digitalZoom)||1));
+  if(mode==='full')return {x:0,y:0,w:vw,h:vh};
+  const w=Math.round(vw*0.92/z), h=Math.round(vh*0.52/z);
+  return {x:Math.round((vw-w)/2),y:Math.round((vh-h)/2),w,h};
+}
+function trackingScanDrawFrame(video,canvas,mode,digitalZoom){
+  const vw=video.videoWidth,vh=video.videoHeight;
+  if(!vw||!vh)return false;
+  const rect=trackingScanCropRect(vw,vh,mode==='full'?'full':'crop',digitalZoom);
+  const rotate=mode==='cropRotate';
+  /* 切り抜きは最大2倍まで拡大し、全体は長辺1280に抑えて処理を軽くする */
+  const scale=mode==='full'?Math.min(1,1280/Math.max(rect.w,rect.h)):Math.min(2,1600/rect.w);
+  const dw=Math.max(1,Math.round(rect.w*scale)), dh=Math.max(1,Math.round(rect.h*scale));
+  canvas.width=rotate?dh:dw; canvas.height=rotate?dw:dh;
+  const ctx=canvas.getContext('2d',{willReadFrequently:true});
+  if(!ctx)return false;
+  ctx.imageSmoothingEnabled=true;
+  if(rotate){
+    ctx.translate(canvas.width/2,canvas.height/2);
+    ctx.rotate(Math.PI/2);
+    ctx.drawImage(video,rect.x,rect.y,rect.w,rect.h,-dw/2,-dh/2,dw,dh);
+  }else{
+    ctx.drawImage(video,rect.x,rect.y,rect.w,rect.h,0,0,dw,dh);
+  }
+  if(mode==='cropInvert'){
+    /* 白地に黒文字でない伝票向けに反転版も試す（differenceで反転） */
+    ctx.globalCompositeOperation='difference';
+    ctx.fillStyle='#fff';
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.globalCompositeOperation='source-over';
+  }
+  return true;
+}
+function trackingScanBuildHints(ZXingBrowser){
+  if(!ZXingBrowser||!ZXingBrowser.DecodeHintType||!ZXingBrowser.BarcodeFormat)return null;
+  const hints=new Map();
+  const F=ZXingBrowser.BarcodeFormat, H=ZXingBrowser.DecodeHintType;
+  /* 送り状はCode128/NW-7(Codabar)が中心。QR・DataMatrix・PDF417の伝票もあるため広く受ける */
+  hints.set(H.POSSIBLE_FORMATS,
+    [F.CODE_128,F.CODE_39,F.CODE_93,F.EAN_13,F.EAN_8,F.ITF,F.UPC_A,F.UPC_E,F.CODABAR,F.QR_CODE,F.DATA_MATRIX,F.PDF_417]
+      .filter(v=>v!=null));
+  hints.set(H.TRY_HARDER,true);
+  if(H.ALSO_INVERTED!=null)hints.set(H.ALSO_INVERTED,true);
+  return hints;
 }
 let trackingScanState=null;
 let trackingScanZxingPromise=null;
@@ -2378,6 +2442,7 @@ function trackingScanStop(hide=true){
   const video=$('#trackScanVideo');
   if(video){try{video.pause();}catch(e){} video.srcObject=null;}
   const torch=$('#trackScanTorch'); if(torch)torch.classList.add('hidden');
+  const zoomRow=$('#trackScanZoomRow'); if(zoomRow)zoomRow.classList.add('hidden');
   if(hide){const wrap=$('#trackScanWrap'); if(wrap)wrap.classList.add('hidden');}
 }
 function trackingScanFinish(value){
@@ -2408,6 +2473,18 @@ function trackingScanShowCandidates(candidates){
     });
   }
 }
+function trackingScanShowRejected(raw){
+  /* 読み取れたのに追跡番号らしくない値も隠さず出し、管理が選べばそのまま使えるようにする。
+     カメラは止めず、本来のバーコードが読めれば自動で入る */
+  const value=trackingScanRawUsableValue(raw);
+  trackingScanSetStatus('「'+String(raw).slice(0,40)+'」を読み取りましたが、追跡番号らしくありません。別のバーコードの可能性があります。そのまま読み取りを続けます。');
+  const box=$('#trackScanCandidates');
+  if(box&&value){
+    box.innerHTML=`<button type="button" class="btn" data-track-rejected="${escAttr(value)}">この番号を使う：${esc(value)}</button>`;
+    const btn=box.querySelector('[data-track-rejected]');
+    if(btn)btn.onclick=()=>trackingScanFinish(value);
+  }
+}
 function trackingScanHandleValues(values){
   const st=trackingScanState;
   if(!st||!st.active)return;
@@ -2415,12 +2492,9 @@ function trackingScanHandleValues(values){
   if(candidates.length===1){trackingScanFinish(candidates[0]);return;}
   if(candidates.length>1){trackingScanShowCandidates(candidates);return;}
   const raw=(Array.isArray(values)?values:[values]).map(v=>String(v==null?'':v).trim()).filter(Boolean)[0];
-  if(raw){
-    const now=Date.now();
-    if(st.lastRejected!==raw||now-(st.lastRejectedAt||0)>2500){
-      st.lastRejected=raw; st.lastRejectedAt=now;
-      trackingScanSetStatus('「'+raw.slice(0,40)+'」を読み取りましたが、追跡番号らしくありません。伝票のバーコードを枠に入れてください。読み取れない場合はキャンセルして手入力してください。');
-    }
+  if(raw&&st.lastRejected!==raw){
+    st.lastRejected=raw; st.lastRejectedAt=Date.now();
+    trackingScanShowRejected(raw);
   }
 }
 function trackingScanCameraError(e){
@@ -2430,11 +2504,14 @@ function trackingScanCameraError(e){
   if(name==='NotReadableError'||name==='AbortError')return 'カメラを起動できませんでした。他のアプリでカメラを使っていないか確認するか、キャンセルして追跡番号を手入力してください。';
   return 'カメラを起動できませんでした。キャンセルして追跡番号を手入力してください。'+(e&&e.message?'（'+e.message+'）':'');
 }
-function trackingScanSetupTorch(st){
-  const btn=$('#trackScanTorch');
+function trackingScanVideoTrack(st){
   const video=$('#trackScanVideo');
   const stream=(video&&video.srcObject)||st.stream;
-  const track=stream&&stream.getVideoTracks?stream.getVideoTracks()[0]:null;
+  return stream&&stream.getVideoTracks?stream.getVideoTracks()[0]:null;
+}
+function trackingScanSetupTorch(st){
+  const btn=$('#trackScanTorch');
+  const track=trackingScanVideoTrack(st);
   if(!btn||!track||!track.getCapabilities)return;
   let caps={};
   try{caps=track.getCapabilities()||{};}catch(e){}
@@ -2449,6 +2526,76 @@ function trackingScanSetupTorch(st){
       btn.textContent=st.torchOn?'ライトを消す':'ライトを付ける';
     }catch(e){btn.classList.add('hidden');}
   };
+}
+function trackingScanSetupZoom(st){
+  /* ハードウェアズームが使えればそれを、無ければ切り抜き範囲を狭めるデジタルズームを使う */
+  const row=$('#trackScanZoomRow'), slider=$('#trackScanZoom');
+  if(!row||!slider)return;
+  const track=trackingScanVideoTrack(st);
+  let caps={};
+  try{caps=(track&&track.getCapabilities&&track.getCapabilities())||{};}catch(e){}
+  const hw=caps.zoom&&caps.zoom.max>caps.zoom.min?caps.zoom:null;
+  st.digitalZoom=1;
+  if(hw){
+    slider.min=hw.min; slider.max=Math.min(hw.max,hw.min*4); slider.step=hw.step||0.1; slider.value=hw.min;
+  }else{
+    slider.min=1; slider.max=3; slider.step=0.1; slider.value=1;
+  }
+  row.classList.remove('hidden');
+  slider.oninput=async()=>{
+    const v=Number(slider.value)||1;
+    if(hw&&track){
+      try{await track.applyConstraints({advanced:[{zoom:v}]});return;}catch(e){/* デジタルに切り替え */}
+    }
+    st.digitalZoom=v;
+  };
+}
+async function trackingScanStartCamera(st){
+  st.stream=await navigator.mediaDevices.getUserMedia({
+    video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30}},
+    audio:false});
+  if(!st.active||trackingScanState!==st){st.stream.getTracks().forEach(t=>t.stop());return false;}
+  const video=$('#trackScanVideo');
+  video.srcObject=st.stream;
+  await video.play();
+  /* 連続オートフォーカス/露出が使える端末では有効化する（iPhoneでは効かない場合もある） */
+  const track=trackingScanVideoTrack(st);
+  if(track&&track.applyConstraints){
+    let caps={};
+    try{caps=(track.getCapabilities&&track.getCapabilities())||{};}catch(e){}
+    const advanced=[];
+    if(Array.isArray(caps.focusMode)&&caps.focusMode.includes('continuous'))advanced.push({focusMode:'continuous'});
+    if(Array.isArray(caps.exposureMode)&&caps.exposureMode.includes('continuous'))advanced.push({exposureMode:'continuous'});
+    if(advanced.length){try{await track.applyConstraints({advanced});}catch(e){}}
+  }
+  trackingScanSetupTorch(st);
+  trackingScanSetupZoom(st);
+  trackingScanSetStatus('読み取り中…伝票のバーコードを枠の中に入れてください。読めない時は、近づけるかズームを上げてください。');
+  st.startedAt=Date.now(); st.hintShown=false;
+  return true;
+}
+function trackingScanStartLoop(st,decodeCanvas){
+  /* 全体→枠内切り抜き拡大→回転→反転を順に試す。小さいバーコードは切り抜き拡大が効く */
+  const modes=['crop','full','crop','cropRotate','crop','cropInvert'];
+  let tick=0, busy=false;
+  const canvas=document.createElement('canvas');
+  st.timer=setInterval(async()=>{
+    if(!st.active||trackingScanState!==st||busy)return;
+    if(!st.hintShown&&Date.now()-(st.startedAt||0)>9000){
+      st.hintShown=true;
+      trackingScanSetStatus('まだ読み取れていません。明るい場所で、バーコードが枠いっぱいになる距離にし、ズームも試してください。伝票を少し傾けると読めることもあります。');
+    }
+    const video=$('#trackScanVideo');
+    if(!video||video.readyState<2)return;
+    const mode=modes[tick++%modes.length];
+    if(!trackingScanDrawFrame(video,canvas,mode,st.digitalZoom))return;
+    busy=true;
+    try{
+      const values=await decodeCanvas(canvas);
+      if(values&&values.length)trackingScanHandleValues(values);
+    }catch(e){/* NotFound等のフレーム単位エラーは無視して続ける */}
+    busy=false;
+  },140);
 }
 function loadTrackingScanZxing(){
   if(window.ZXingBrowser&&window.ZXingBrowser.BrowserMultiFormatReader)return Promise.resolve(window.ZXingBrowser);
@@ -2470,67 +2617,46 @@ function loadTrackingScanZxing(){
   return trackingScanZxingPromise;
 }
 async function trackingScanStartNative(st){
-  const wanted=['code_128','code_39','ean_13','ean_8','itf','upc_a','upc_e','codabar'];
+  const wanted=['code_128','code_39','code_93','ean_13','ean_8','itf','upc_a','upc_e','codabar','qr_code','data_matrix','pdf417'];
   let formats=wanted;
   if(window.BarcodeDetector.getSupportedFormats){
     const supported=await window.BarcodeDetector.getSupportedFormats();
     formats=wanted.filter(f=>supported.includes(f));
     if(!formats.length)throw new Error('native-formats-unsupported');
   }
-  st.stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});
-  if(!st.active||trackingScanState!==st){st.stream.getTracks().forEach(t=>t.stop());return;}
-  const video=$('#trackScanVideo');
-  video.srcObject=st.stream;
-  await video.play();
-  trackingScanSetupTorch(st);
-  trackingScanSetStatus('伝票のバーコードを枠の中に入れてください。');
+  if(!await trackingScanStartCamera(st))return;
   const detector=new window.BarcodeDetector({formats});
-  st.timer=setInterval(async()=>{
-    if(!st.active||trackingScanState!==st)return;
-    try{
-      const codes=await detector.detect(video);
-      if(codes&&codes.length)trackingScanHandleValues(codes.map(c=>c.rawValue));
-    }catch(e){/* フレーム単位の失敗は無視して続行 */}
-  },250);
+  trackingScanStartLoop(st,async canvas=>{
+    const codes=await detector.detect(canvas);
+    return codes?codes.map(c=>c.rawValue):[];
+  });
 }
 async function trackingScanStartZxing(st){
   trackingScanSetStatus('読み取り機能を準備しています…');
   const ZXingBrowser=await loadTrackingScanZxing();
   if(!st.active||trackingScanState!==st)return;
-  let hints=null;
-  try{
-    if(ZXingBrowser.DecodeHintType&&ZXingBrowser.BarcodeFormat){
-      hints=new Map();
-      const F=ZXingBrowser.BarcodeFormat;
-      hints.set(ZXingBrowser.DecodeHintType.POSSIBLE_FORMATS,
-        [F.CODE_128,F.CODE_39,F.EAN_13,F.EAN_8,F.ITF,F.UPC_A,F.UPC_E,F.CODABAR].filter(v=>v!=null));
-      hints.set(ZXingBrowser.DecodeHintType.TRY_HARDER,true);
-    }
-  }catch(e){hints=null;}
-  const reader=new ZXingBrowser.BrowserMultiFormatReader(hints||undefined);
+  const reader=new ZXingBrowser.BrowserMultiFormatReader(trackingScanBuildHints(ZXingBrowser)||undefined);
   st.reader=reader;
-  const video=$('#trackScanVideo');
-  const callback=(result,error)=>{
-    if(!st.active||trackingScanState!==st)return;
-    if(result)trackingScanHandleValues([typeof result.getText==='function'?result.getText():result.text]);
-    /* NotFound等のフレーム単位エラーは無視して読み取りを続ける */
-  };
-  trackingScanSetStatus('伝票のバーコードを枠の中に入れてください。');
-  const constraints={video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false};
-  if(typeof reader.decodeFromConstraints==='function'){
+  if(typeof reader.decodeFromCanvas!=='function'){
+    /* 古い版向けフォールバック：従来の全体フレーム連続読み取り */
+    const video=$('#trackScanVideo');
+    const callback=(result)=>{
+      if(!st.active||trackingScanState!==st)return;
+      if(result)trackingScanHandleValues([typeof result.getText==='function'?result.getText():result.text]);
+    };
+    trackingScanSetStatus('読み取り中…伝票のバーコードを枠の中に入れてください。');
+    const constraints={video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false};
     st.controls=await reader.decodeFromConstraints(constraints,video,callback);
-  }else if(typeof reader.decodeFromVideoDevice==='function'){
-    st.controls=await reader.decodeFromVideoDevice(undefined,video,callback);
-  }else{
-    throw new Error('読み取り機能を開始できませんでした');
-  }
-  if(!st.active||trackingScanState!==st){
-    try{if(st.controls&&st.controls.stop)st.controls.stop();}catch(e){}
-    try{reader.reset();}catch(e){}
+    if(video.srcObject)st.stream=video.srcObject;
+    trackingScanSetupTorch(st);
     return;
   }
-  if(video.srcObject)st.stream=video.srcObject;
-  trackingScanSetupTorch(st);
+  if(!await trackingScanStartCamera(st))return;
+  trackingScanStartLoop(st,async canvas=>{
+    const result=await reader.decodeFromCanvas(canvas);
+    if(!result)return [];
+    return [typeof result.getText==='function'?result.getText():result.text];
+  });
 }
 window.scanTrackingNumber=async orderId=>{
   trackingScanStop(true);
@@ -2541,7 +2667,7 @@ window.scanTrackingNumber=async orderId=>{
     trackingScanSetStatus('この画面ではカメラを使えません（HTTPS接続とカメラ許可が必要です）。キャンセルして追跡番号を手入力してください。');
     return;
   }
-  const st={orderId,active:true,stream:null,timer:null,controls:null,reader:null,lastRejected:'',lastRejectedAt:0};
+  const st={orderId,active:true,stream:null,timer:null,controls:null,reader:null,lastRejected:'',lastRejectedAt:0,digitalZoom:1};
   trackingScanState=st;
   trackingScanSetStatus('カメラを起動しています…');
   try{
