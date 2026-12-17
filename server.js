@@ -336,6 +336,7 @@ function defaultDB() {
     rankTiers: defaultRankTiers(), // 会員ランク設定（管理画面で変更可。譲渡用リセットで初期値に戻る）
     products: [], orders: [], members: [], sessions: [], auctions: [], notices: [], pointLedger: [], printJobs: [],
     purchaseReceipts: [], // 仕入レシート保管（店舗管理のみ。公開API・お客様画面には出さない）
+    labelHistory: [], // ラベル印刷記録の変更履歴（「一つ戻る」用・直近20件。店舗管理のみ）
     linkOutbox: [], linkInboxIds: [], linkSentIds: [], linkActivity: [], linkStockMirror: [],
   };
 }
@@ -440,6 +441,9 @@ function loadDB() {
       if (p.labelPrintedAt !== null && typeof p.labelPrintedAt !== 'string') { p.labelPrintedAt = null; migrated = true; }
       if (p.labelPrintedPrice !== null && !(Number.isInteger(p.labelPrintedPrice) && p.labelPrintedPrice >= 0)) { p.labelPrintedPrice = null; migrated = true; }
     }
+    // ラベル印刷記録の履歴（「一つ戻る」用）は後から追加した項目。旧データ・不正値は空にする
+    if (!Array.isArray(db.labelHistory)) { db.labelHistory = []; migrated = true; }
+    db.labelHistory = db.labelHistory.filter((h) => h && ['print', 'reset'].includes(h.type) && Array.isArray(h.items)).slice(-20);
     // 配送方法が壊れていたらプリセットに戻す
     if (!Array.isArray(db.settings.deliveryMethods)) { db.settings.deliveryMethods = defaultDeliveryMethods(); migrated = true; }
     delete db.settings.shippingTable; // 旧方式（単一の送料表）は配送方法方式へ移行済み
@@ -695,6 +699,20 @@ function labelPriceOf(p) { return p.priceSet === false ? null : effectivePrice(p
 function markLabelPrinted(prod, priceOverride) {
   prod.labelPrintedAt = new Date().toISOString();
   prod.labelPrintedPrice = priceOverride !== undefined ? priceOverride : labelPriceOf(prod);
+}
+/* ラベル印刷記録の変更履歴（「一つ戻る」用）。変更前の状態を直近20件までサーバーに保持する。
+   type: 'print'（印刷済み記録）／'reset'（リセット）。items: [{id, at, price}]（変更前） */
+function labelSnapshotOf(prod) { return { id: prod.id, at: prod.labelPrintedAt || null, price: Number.isInteger(prod.labelPrintedPrice) ? prod.labelPrintedPrice : null }; }
+function pushLabelHistory(type, beforeItems) {
+  if (!beforeItems.length) return;
+  if (!Array.isArray(db.labelHistory)) db.labelHistory = [];
+  db.labelHistory.push({ type, at: new Date().toISOString(), items: beforeItems });
+  if (db.labelHistory.length > 20) db.labelHistory = db.labelHistory.slice(-20);
+}
+function labelUndoView() {
+  const h = Array.isArray(db.labelHistory) && db.labelHistory.length ? db.labelHistory[db.labelHistory.length - 1] : null;
+  if (!h) return { canUndo: false, label: '' };
+  return { canUndo: true, label: (h.type === 'reset' ? '直前のリセット' : '直前の印刷記録') + h.items.length + '件' };
 }
 /* お客様向けの商品表現。商品バーコードは店舗管理専用のため、公開APIには決して含めない */
 function publicProduct(p) {
@@ -2416,6 +2434,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.settings.cloudPrnt = defaultCloudPrntSettings();
   resetLinkSettings(); // サイト連携の秘密・キューも必ず消去する
   db.settings.printJobSeq = 0;
+  db.labelHistory = []; // ラベル印刷記録の履歴も次の所有者に残さない
   if (wipe) {
     db.products = []; db.orders = []; db.members = []; db.pointLedger = []; db.linkActivity = []; db.linkStockMirror = [];
     db.auctions = []; db.notices = [];
@@ -2440,6 +2459,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
   send(res, 200, {
     ok: true,
     products: db.products.map(adminProduct),
+    labelUndo: labelUndoView(),
     orders: [...db.orders].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(orderAdminView),
     members: db.members.map(adminMemberView),
     settings: {
@@ -3908,15 +3928,17 @@ route('POST', '/api/admin/cloudprnt/print-labels', async (req, res) => {
   if (!products.length) return send(res, 400, { ok: false, error: '印刷できる商品がありません（商品を選んでください）' });
   if (products.length > 200) return send(res, 400, { ok: false, error: '一度に印刷できるラベルは200件までです' });
   const jobs = [];
+  const labelBefore = [];
   for (const prod of products) {
     if (!prod.barcode) continue;
     const built = buildProductLabel(prod);
     const job = enqueuePrintJob('label', 'product-label', '商品ラベル：' + prod.name, built.buffer, built.textPreview);
-    if (job) { jobs.push(printJobView(job)); markLabelPrinted(prod); } // 送信（キュー投入）成功時点で印刷済みとして記録
+    if (job) { jobs.push(printJobView(job)); labelBefore.push(labelSnapshotOf(prod)); markLabelPrinted(prod); } // 送信（キュー投入）成功時点で印刷済みとして記録
   }
   if (!jobs.length) return send(res, 400, { ok: false, error: 'バーコードが発行された商品がありません' });
+  pushLabelHistory('print', labelBefore);
   saveDB();
-  send(res, 200, { ok: true, count: jobs.length, jobs, ...cloudPrntAdminView() });
+  send(res, 200, { ok: true, count: jobs.length, jobs, labelUndo: labelUndoView(), ...cloudPrntAdminView() });
 });
 
 /* ブラウザ印刷した商品ラベルを印刷済みとして記録する（店舗管理のみ・最大200件）。
@@ -3927,10 +3949,12 @@ route('POST', '/api/admin/labels/mark-printed', async (req, res) => {
   if (!Array.isArray(b.items) || !b.items.length) return send(res, 400, { ok: false, error: '印刷した商品を指定してください' });
   if (b.items.length > 200) return send(res, 400, { ok: false, error: '一度に記録できるラベルは200件までです' });
   const updated = [];
+  const labelBefore = [];
   for (const it of b.items) {
     const prod = db.products.find((x) => x.id === (it && it.id));
     if (!prod) return send(res, 404, { ok: false, error: '商品が見つかりません' });
     if (prod.prizeFor || !prod.barcode) continue;
+    if (!labelBefore.some((x) => x.id === prod.id)) labelBefore.push(labelSnapshotOf(prod));
     let price;
     if (it.price === null) price = null;
     else if (it.price !== undefined) {
@@ -3941,8 +3965,52 @@ route('POST', '/api/admin/labels/mark-printed', async (req, res) => {
     updated.push(adminProduct(prod));
   }
   if (!updated.length) return send(res, 400, { ok: false, error: 'ラベル印刷の対象商品がありません' });
+  pushLabelHistory('print', labelBefore);
   saveDB();
-  send(res, 200, { ok: true, count: updated.length, products: updated });
+  send(res, 200, { ok: true, count: updated.length, products: updated, labelUndo: labelUndoView() });
+});
+
+/* ラベル印刷記録をリセットして「未印刷」に戻す（店舗管理のみ）。
+   ids / productIds のどちらでも受け付ける。売り切れ商品も対象にできる。
+   実際に記録があった商品だけを数え、変更前を履歴に残す（「一つ戻る」で復元できる） */
+route('POST', '/api/admin/labels/reset', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  const raw = Array.isArray(b.ids) ? b.ids : (Array.isArray(b.productIds) ? b.productIds : []);
+  const ids = [...new Set(raw.map((x) => String(x)))];
+  if (!ids.length) return send(res, 400, { ok: false, error: 'リセットする商品を指定してください' });
+  if (ids.length > 1000) return send(res, 400, { ok: false, error: '一度にリセットできるのは1000件までです' });
+  const targets = [];
+  for (const id of ids) {
+    const prod = db.products.find((x) => x.id === id);
+    if (!prod) return send(res, 404, { ok: false, error: '商品が見つかりません' });
+    if (!prod.prizeFor) targets.push(prod);
+  }
+  const changed = targets.filter((prod) => prod.labelPrintedAt || prod.labelPrintedPrice != null);
+  const labelBefore = changed.map(labelSnapshotOf);
+  for (const prod of changed) { prod.labelPrintedAt = null; prod.labelPrintedPrice = null; }
+  pushLabelHistory('reset', labelBefore);
+  saveDB();
+  send(res, 200, { ok: true, count: changed.length, products: targets.map(adminProduct), labelUndo: labelUndoView() });
+});
+
+/* ラベル印刷記録の直前の変更（印刷記録／リセット）を1つ戻す（店舗管理のみ）。
+   戻した操作自体は履歴に積まない（やり直しはしない） */
+route('POST', '/api/admin/labels/undo', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  await readBody(req);
+  if (!Array.isArray(db.labelHistory) || !db.labelHistory.length) return send(res, 400, { ok: false, error: '戻せる操作がありません' });
+  const h = db.labelHistory.pop();
+  const updated = [];
+  for (const it of h.items) {
+    const prod = db.products.find((x) => x.id === it.id);
+    if (!prod) continue;
+    prod.labelPrintedAt = typeof it.at === 'string' ? it.at : null;
+    prod.labelPrintedPrice = Number.isInteger(it.price) ? it.price : null;
+    updated.push(adminProduct(prod));
+  }
+  saveDB();
+  send(res, 200, { ok: true, count: updated.length, undoneType: h.type, products: updated, labelUndo: labelUndoView() });
 });
 
 /* ---- 静的配信・アップロード ---- */
