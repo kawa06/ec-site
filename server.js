@@ -436,6 +436,9 @@ function loadDB() {
       if (p.priceSet === undefined) { p.priceSet = !p.linkKey; migrated = true; }
       if (typeof p.costPrice !== 'number') { p.costPrice = 0; migrated = true; }
       if (typeof p.suggestedPrice !== 'number') { p.suggestedPrice = 0; migrated = true; }
+      // ラベル印刷記録は後から追加した項目。旧商品は印刷履歴不明のため「未印刷」(null)で補完する
+      if (p.labelPrintedAt !== null && typeof p.labelPrintedAt !== 'string') { p.labelPrintedAt = null; migrated = true; }
+      if (p.labelPrintedPrice !== null && !(Number.isInteger(p.labelPrintedPrice) && p.labelPrintedPrice >= 0)) { p.labelPrintedPrice = null; migrated = true; }
     }
     // 配送方法が壊れていたらプリセットに戻す
     if (!Array.isArray(db.settings.deliveryMethods)) { db.settings.deliveryMethods = defaultDeliveryMethods(); migrated = true; }
@@ -685,9 +688,17 @@ function reqOrigin(req) {
 /* ---- 商品・在庫・送料 ---- */
 /* 販売価格：セール価格が設定されていればそちらを優先する */
 function effectivePrice(p) { return p.salePrice != null ? yen(p.salePrice) : yen(p.price); }
+/* ラベルに印字される価格（セール価格優先）。販売価格未設定の下書きは null（価格未設定） */
+function labelPriceOf(p) { return p.priceSet === false ? null : effectivePrice(p); }
+/* ラベル印刷済みとして記録する（印刷日時＋その時点のラベル価格スナップショット）。
+   priceOverride は編集画面で未保存の価格で印刷した場合の印字価格。保存は呼び出し側で行う */
+function markLabelPrinted(prod, priceOverride) {
+  prod.labelPrintedAt = new Date().toISOString();
+  prod.labelPrintedPrice = priceOverride !== undefined ? priceOverride : labelPriceOf(prod);
+}
 /* お客様向けの商品表現。商品バーコードは店舗管理専用のため、公開APIには決して含めない */
 function publicProduct(p) {
-  const { barcode, linkKey, linkSource, linkDraft, priceSet, costPrice, suggestedPrice, linkBarcode, linkWarning, ...rest } = p;
+  const { barcode, linkKey, linkSource, linkDraft, priceSet, costPrice, suggestedPrice, linkBarcode, linkWarning, labelPrintedAt, labelPrintedPrice, ...rest } = p;
   return {
     ...rest,
     taxMode: productTaxModeOf(p.taxMode),
@@ -701,7 +712,9 @@ function adminProduct(p) {
   return { ...publicProduct(p), barcode: p.barcode || '',
     linkKey: p.linkKey || '', linkSource: p.linkSource || '', linkDraft: !!p.linkDraft,
     priceSet: p.priceSet !== false, costPrice: yen(p.costPrice), suggestedPrice: yen(p.suggestedPrice),
-    linkBarcode: p.linkBarcode || '', linkWarning: p.linkWarning || '' };
+    linkBarcode: p.linkBarcode || '', linkWarning: p.linkWarning || '',
+    labelPrintedAt: p.labelPrintedAt || null,
+    labelPrintedPrice: Number.isInteger(p.labelPrintedPrice) ? p.labelPrintedPrice : null };
 }
 /* 配送方法まわり：有効な方法だけをお客様が選べる。送料は注文時に確定し、注文データへ保存する。
    発送元そのものは計算に使わず、保存されている各方法の送料（表）が実質を決める */
@@ -3899,10 +3912,37 @@ route('POST', '/api/admin/cloudprnt/print-labels', async (req, res) => {
     if (!prod.barcode) continue;
     const built = buildProductLabel(prod);
     const job = enqueuePrintJob('label', 'product-label', '商品ラベル：' + prod.name, built.buffer, built.textPreview);
-    if (job) jobs.push(printJobView(job));
+    if (job) { jobs.push(printJobView(job)); markLabelPrinted(prod); } // 送信（キュー投入）成功時点で印刷済みとして記録
   }
   if (!jobs.length) return send(res, 400, { ok: false, error: 'バーコードが発行された商品がありません' });
+  saveDB();
   send(res, 200, { ok: true, count: jobs.length, jobs, ...cloudPrntAdminView() });
+});
+
+/* ブラウザ印刷した商品ラベルを印刷済みとして記録する（店舗管理のみ・最大200件）。
+   items: [{id, price}] price は印字した価格（null=価格未設定の下書き）。省略時は現在のラベル価格 */
+route('POST', '/api/admin/labels/mark-printed', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  if (!Array.isArray(b.items) || !b.items.length) return send(res, 400, { ok: false, error: '印刷した商品を指定してください' });
+  if (b.items.length > 200) return send(res, 400, { ok: false, error: '一度に記録できるラベルは200件までです' });
+  const updated = [];
+  for (const it of b.items) {
+    const prod = db.products.find((x) => x.id === (it && it.id));
+    if (!prod) return send(res, 404, { ok: false, error: '商品が見つかりません' });
+    if (prod.prizeFor || !prod.barcode) continue;
+    let price;
+    if (it.price === null) price = null;
+    else if (it.price !== undefined) {
+      if (!Number.isInteger(it.price) || it.price < 0) return send(res, 400, { ok: false, error: '印字価格が不正です' });
+      price = it.price;
+    }
+    markLabelPrinted(prod, price);
+    updated.push(adminProduct(prod));
+  }
+  if (!updated.length) return send(res, 400, { ok: false, error: 'ラベル印刷の対象商品がありません' });
+  saveDB();
+  send(res, 200, { ok: true, count: updated.length, products: updated });
 });
 
 /* ---- 静的配信・アップロード ---- */
