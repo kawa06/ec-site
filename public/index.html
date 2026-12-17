@@ -100,6 +100,12 @@ img.detail{width:100%;aspect-ratio:63/88;object-fit:cover;border-radius:10px;bor
 .cropFrame img{position:absolute;max-width:none;user-select:none;-webkit-user-drag:none;pointer-events:none}
 #cropBgBtns button.on{outline:3px solid var(--acc)}
 img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px solid var(--line);vertical-align:middle}
+/* 仕入レシート保管（店舗管理のみ） */
+.receiptThumb{width:72px;height:72px;object-fit:cover;border-radius:8px;border:1px solid var(--line);vertical-align:middle;cursor:pointer;background:#f5f5f5}
+.receiptPicker{max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:6px 0}
+.receiptPicker label{display:flex;gap:8px;align-items:center;margin:4px 0;font-weight:400}
+.receiptPicker input{width:auto;margin:0}
+.receiptPrintImg{max-width:100%;max-height:240mm;object-fit:contain}
 .seg{display:flex;gap:8px}.seg button{flex:1;padding:12px;border-radius:10px;border:1px solid var(--line);background:#fff;font-size:16px;cursor:pointer}
 .seg button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
 .hidden{display:none}
@@ -339,6 +345,7 @@ tr.memberExact td{background:var(--acc-soft)}
   </div>
   <nav id="adminNav">
     <button data-t="aSecProducts">商品管理</button>
+    <button data-t="aSecReceipts">仕入レシート</button>
     <button data-t="aSecRegister">店頭レジ</button>
     <button data-t="aSecAuctions">オークション</button>
     <button data-t="aSecNotices">お知らせ</button>
@@ -711,10 +718,42 @@ tr.memberExact td{background:var(--acc-soft)}
             <label>商品バーコード（発行済み・変更できません）</label>
             <div id="eBarcode" class="editBarcode"></div>
             <div class="row"><button type="button" class="btn" id="ePrintLabel">この商品のバーコードラベルを印刷（上のラベルサイズで）</button><button type="button" class="btn hidden" id="eQueueLabel">この商品のラベルをプリンターへ送信（保存済みの内容）</button></div>
+            <label>仕入レシート（購入証明・店舗管理のみ）</label>
+            <div id="eReceipts"><p class="mut">読み込み中…</p></div>
+            <div class="row" style="margin:6px 0">
+              <select id="eReceiptSelect" style="flex:1;margin:0"></select>
+              <button type="button" class="btn" id="eReceiptAdd">既存レシートを紐付け</button>
+              <button type="button" class="btn" id="eReceiptNew">新規レシートを作成</button>
+            </div>
             <label>画像URLから読み込む（任意・入力すると現在の画像と差し替えます）</label><input id="eImageUrl" placeholder="https://example.com/product.jpg">
             <div class="row"><button class="btn primary" id="eSave">変更を保存</button><button class="btn" id="eCancel">キャンセル</button></div>
           </div>
         </div>
+      </div>
+      <div id="aSecReceipts">
+        <h3>仕入レシート保管</h3>
+        <p class="mut">「この商品を買って、ここで販売している」証明として、仕入時のレシート番号・画像を商品に紐付けて保管できます。レシート番号だけでも、画像だけでも、両方でも保存できます。店舗管理だけに表示され、お客様画面・公開APIには出ません。買取連携の下書き商品にも紐付けられます。</p>
+        <div class="card">
+          <h4 id="rFormTitle" style="margin-top:0">レシートを登録</h4>
+          <label>レシート番号（画像がある場合は空欄可）</label><input id="rNumber" placeholder="例：R-20261217-001">
+          <div class="row"><div style="flex:1"><label>購入店名</label><input id="rStore" placeholder="例：○○カードショップ"></div><div style="flex:1"><label>購入日</label><input id="rDate" type="date"></div><div style="flex:1"><label>購入金額（円）</label><input id="rAmount" type="number" min="0" step="1"></div></div>
+          <label>メモ（任意）</label><textarea id="rMemo" rows="2" placeholder="例：BOX2点とシングル3枚の仕入"></textarea>
+          <label>レシート画像（JPEG/PNG/WebP・任意。全体が写る写真でOK、切り取りはしません）</label>
+          <div id="rCurrentImage"></div>
+          <input id="rImage" type="file" accept="image/jpeg,image/png,image/webp">
+          <label id="rRemoveImageWrap" class="hidden"><input type="checkbox" id="rRemoveImage" style="width:auto"> 現在の画像を削除する</label>
+          <label>紐付ける商品（複数選択可・下書き商品も選べます）</label>
+          <input id="rProductSearch" placeholder="商品名で絞り込み">
+          <div class="receiptPicker" id="rProductPicker"></div>
+          <div class="row"><button class="btn primary" id="rSave">レシートを保存</button><button class="btn hidden" id="rCancelEdit">編集をキャンセル</button></div>
+        </div>
+        <h3>保管済みレシート</h3>
+        <div class="row" style="align-items:center;margin-bottom:8px">
+          <input id="rSearch" placeholder="レシート番号・店名・商品名で検索" style="flex:1;margin:0">
+          <select id="rSort" style="width:auto;margin:0"><option value="dateDesc">購入日が新しい順</option><option value="dateAsc">購入日が古い順</option><option value="createdDesc">登録が新しい順</option></select>
+          <button type="button" class="btn" id="rExportCsv">CSV出力（帳簿用）</button>
+        </div>
+        <div id="rList"></div>
       </div>
       <div id="aSecAuctions">
         <h3>オークションを出品</h3>
@@ -2113,6 +2152,7 @@ async function loadAdmin(keepSec,focusScan){
   loadTerminalStatus();
   loadCloudPrnt();
   loadLink();
+  loadPurchaseReceipts();
   loadAdminAuctions();
   loadAdminNotices();
   showAdminSec(keepSec||'aSecProducts');
@@ -2132,6 +2172,7 @@ function showAdminSec(id){
   /* 店頭レジを開いたら読み取り欄にフォーカスする（続けてスキャンできるように） */
   if(id==='aSecRegister')focusRegisterInput();
   if(id==='aSecSettings'&&adminToken){loadCloudPrnt();loadLink();}
+  if(id==='aSecReceipts'&&adminToken)loadPurchaseReceipts();
 }
 document.querySelectorAll('#adminNav button[data-t]').forEach(b=>b.onclick=()=>{showAdminSec(b.dataset.t);closeAdminDrawer();window.scrollTo(0,0);});
 $('#adminBack').onclick=()=>{closeAdminDrawer();show('list');};
@@ -2225,6 +2266,7 @@ window.editProduct=id=>{
     }catch(e){msg(e.message);}
   };
   $('#eCancel').onclick=()=>$('#aProductEdit').classList.add('hidden');
+  loadProductReceipts(id);
   window.scrollTo(0,document.body.scrollHeight);
 };
 window.delProduct=async id=>{
@@ -2256,6 +2298,220 @@ $('#aAddProduct').onclick=async()=>{
     }
     $('#aName').value='';$('#aCat').value='';$('#aPrice').value='';$('#aSalePrice').value='';$('#aStock').value=1;$('#aCondition').value='';$('#aDesc').value='';$('#aNewBadge').checked=false;$('#aNoSmall').checked=false;$('#aSmallQtyTh').value=0;$('#aTaxMode').value='';$('#aMaxQty').value=0;$('#aMaxQtyMember').value=0;$('#aMinRank').value='';updateProductTaxNotes();$('#aImage').value='';$('#aImageUrl').value='';
     msg('商品を登録しました（商品バーコード：'+(r.product&&r.product.barcode?r.product.barcode:'―')+'）',1); loadAdmin(); loadPublic();
+  }catch(e){msg(e.message);}
+};
+
+/* ---- 仕入レシート保管（店舗管理のみ） ----
+   レシート番号か画像のどちらか（両方可）を、販売中の商品（下書き・連携商品含む）に
+   紐付けて保管する。画像は管理認証付きAPIから取得するため、<img> には直接URLを
+   入れず、認証ヘッダー付きで取得した Blob URL を表示する */
+let purchaseReceipts=[];
+let editingReceiptId=null;
+const receiptBlobUrls=new Map();
+async function receiptImageBlobUrl(id){
+  if(receiptBlobUrls.has(id))return receiptBlobUrls.get(id);
+  const r=await fetch('/api/admin/purchase-receipts/'+encodeURIComponent(id)+'/image',{headers:aHead()});
+  if(!r.ok)throw new Error('レシート画像を取得できませんでした');
+  const url=URL.createObjectURL(await r.blob());
+  receiptBlobUrls.set(id,url);
+  return url;
+}
+function hydrateReceiptThumbs(root){
+  (root||document).querySelectorAll('img[data-receipt-img]').forEach(async img=>{
+    try{img.src=await receiptImageBlobUrl(img.dataset.receiptImg);}catch(e){img.alt='画像を取得できませんでした';}
+  });
+}
+function receiptProductLabel(p){
+  const tags=[];
+  if(p.linkDraft||p.priceSet===false)tags.push('下書き');
+  else if(!p.active)tags.push('停止中');
+  if(p.prizeFor)tags.push('落札分');
+  return p.name+'（在庫'+p.stock+'点'+(tags.length?'・'+tags.join('・'):'')+'）';
+}
+function renderReceiptPicker(selectedIds){
+  const box=$('#rProductPicker'); if(!box)return;
+  const selected=new Set(selectedIds||[...box.querySelectorAll('input:checked')].map(cb=>cb.value));
+  const q=($('#rProductSearch').value||'').trim().toLowerCase();
+  const products=(adminData?adminData.products:[]).filter(p=>!q||p.name.toLowerCase().includes(q)||selected.has(p.id));
+  box.innerHTML=products.length?products.map(p=>`<label><input type="checkbox" value="${p.id}" ${selected.has(p.id)?'checked':''}> ${esc(receiptProductLabel(p))}</label>`).join('')
+    :'<p class="mut" style="margin:4px 0">選べる商品がありません。</p>';
+}
+function resetReceiptForm(presetProductIds){
+  editingReceiptId=null;
+  $('#rFormTitle').textContent='レシートを登録';
+  $('#rNumber').value=''; $('#rStore').value=''; $('#rDate').value=''; $('#rAmount').value=''; $('#rMemo').value='';
+  $('#rImage').value=''; $('#rCurrentImage').innerHTML='';
+  $('#rRemoveImage').checked=false; $('#rRemoveImageWrap').classList.add('hidden');
+  $('#rCancelEdit').classList.add('hidden');
+  renderReceiptPicker(presetProductIds||[]);
+}
+async function loadPurchaseReceipts(){
+  const box=$('#rList'); if(!box||!adminToken)return;
+  try{
+    const q=encodeURIComponent($('#rSearch').value.trim());
+    const sort=encodeURIComponent($('#rSort').value);
+    const r=await api('/api/admin/purchase-receipts?q='+q+'&sort='+sort,{headers:aHead()});
+    purchaseReceipts=r.receipts||[];
+    renderReceiptList();
+    if(!editingReceiptId)renderReceiptPicker();
+  }catch(e){box.innerHTML='<p class="err">仕入レシートを取得できませんでした：'+esc(e.message)+'</p>';}
+}
+function renderReceiptList(){
+  const box=$('#rList'); if(!box)return;
+  if(!purchaseReceipts.length){box.innerHTML='<p class="mut">保管済みのレシートはまだありません。上のフォームから登録してください。</p>';return;}
+  box.innerHTML=purchaseReceipts.map(r=>`<div class="card" style="margin-bottom:8px">
+    <div class="row" style="align-items:flex-start">
+      ${r.hasImage?`<img class="receiptThumb" data-receipt-img="${r.id}" alt="レシート画像" onclick="viewReceiptImage('${r.id}')">`:'<span class="mut" style="width:72px;text-align:center">画像なし</span>'}
+      <div style="flex:1;min-width:200px">
+        <b>${esc(r.number||'（番号なし・画像のみ）')}</b>${r.store?' ／ '+esc(r.store):''}${r.date?' ／ '+esc(r.date):''}${r.amount?' ／ '+yen(r.amount):''}
+        ${r.memo?'<br>'+esc(r.memo):''}
+        <br><span class="mut">紐付け商品：${r.products.length?r.products.map(p=>esc(receiptProductLabel(p))).join('、'):'なし'}</span>
+      </div>
+      <div class="row">
+        ${r.hasImage?`<button class="btn" onclick="viewReceiptImage('${r.id}')">画像を大きく見る</button>
+        <button class="btn" onclick="printReceiptImage('${r.id}')">A4印刷</button>`:''}
+        <button class="btn" onclick="editPurchaseReceipt('${r.id}')">編集</button>
+        <button class="btn" onclick="delPurchaseReceipt('${r.id}')">削除</button>
+      </div>
+    </div>
+  </div>`).join('');
+  hydrateReceiptThumbs(box);
+}
+window.viewReceiptImage=async id=>{
+  try{const url=await receiptImageBlobUrl(id);window.open(url,'_blank');}
+  catch(e){msg(e.message);}
+};
+window.printReceiptImage=async id=>{
+  let r=purchaseReceipts.find(x=>x.id===id);
+  if(!r){try{const all=await api('/api/admin/purchase-receipts',{headers:aHead()});r=(all.receipts||[]).find(x=>x.id===id);}catch(e){}}
+  try{
+    const url=await receiptImageBlobUrl(id);
+    const area=$('#receiptPrint');
+    area.innerHTML=`<div class="receipt"><h1>仕入レシート</h1>
+      <p>レシート番号：${esc(r&&r.number?r.number:'―')} ／ 購入店名：${esc(r&&r.store?r.store:'―')} ／ 購入日：${esc(r&&r.date?r.date:'―')} ／ 購入金額：${r&&r.amount?yen(r.amount):'―'}</p>
+      ${r&&r.products&&r.products.length?'<p>紐付け商品：'+r.products.map(p=>esc(p.name)).join('、')+'</p>':''}
+      ${r&&r.memo?'<p>メモ：'+esc(r.memo)+'</p>':''}
+      <img class="receiptPrintImg" src="${url}" alt="レシート画像"></div>`;
+    const img=area.querySelector('img');
+    await new Promise(resolve=>{if(img.complete)resolve();else{img.onload=resolve;img.onerror=resolve;}});
+    setPrintMode('');
+    window.print();
+  }catch(e){msg(e.message);}
+};
+window.editPurchaseReceipt=id=>{
+  const r=purchaseReceipts.find(x=>x.id===id); if(!r)return;
+  editingReceiptId=id;
+  $('#rFormTitle').textContent='レシートを編集';
+  $('#rNumber').value=r.number||''; $('#rStore').value=r.store||''; $('#rDate').value=r.date||'';
+  $('#rAmount').value=r.amount||''; $('#rMemo').value=r.memo||'';
+  $('#rImage').value=''; $('#rRemoveImage').checked=false;
+  $('#rCurrentImage').innerHTML=r.hasImage?`<img class="receiptThumb" data-receipt-img="${r.id}" alt="現在のレシート画像" onclick="viewReceiptImage('${r.id}')"> <span class="mut">現在の画像（新しい画像を選ぶと差し替えます）</span>`:'<span class="mut">現在の画像はありません</span>';
+  $('#rRemoveImageWrap').classList.toggle('hidden',!r.hasImage);
+  $('#rCancelEdit').classList.remove('hidden');
+  renderReceiptPicker(r.productIds||[]);
+  hydrateReceiptThumbs($('#rCurrentImage'));
+  showAdminSec('aSecReceipts');
+  window.scrollTo(0,0);
+};
+window.delPurchaseReceipt=async id=>{
+  const r=purchaseReceipts.find(x=>x.id===id);
+  if(!confirm('レシート「'+(r&&(r.number||r.store)||'')+'」を削除しますか？\n画像も削除され、商品との紐付けも外れます。元に戻せません。'))return;
+  try{
+    await api('/api/admin/purchase-receipts/'+encodeURIComponent(id),{method:'DELETE',headers:aHead()});
+    if(receiptBlobUrls.has(id)){URL.revokeObjectURL(receiptBlobUrls.get(id));receiptBlobUrls.delete(id);}
+    if(editingReceiptId===id)resetReceiptForm();
+    msg('レシートを削除しました',1);
+    loadPurchaseReceipts();
+  }catch(e){msg(e.message);}
+};
+/* レシート写真は全体が読める大きさ（長辺2200pxまで）でJPEG化して送る。切り取りはしない */
+async function receiptImageData(file){
+  const bitmap=await createImageBitmap(file);
+  const scale=Math.min(1,2200/Math.max(bitmap.width,bitmap.height));
+  const canvas=document.createElement('canvas');
+  canvas.width=Math.max(1,Math.round(bitmap.width*scale));
+  canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+  canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);
+  return canvas.toDataURL('image/jpeg',0.88);
+}
+$('#rSave').onclick=async()=>{
+  const body={
+    number:$('#rNumber').value.trim(), store:$('#rStore').value.trim(), date:$('#rDate').value,
+    amount:$('#rAmount').value===''?'':Number($('#rAmount').value), memo:$('#rMemo').value.trim(),
+    productIds:[...$('#rProductPicker').querySelectorAll('input:checked')].map(cb=>cb.value),
+  };
+  const file=$('#rImage').files[0];
+  try{
+    if(file)body.imageData=await receiptImageData(file);
+    if(editingReceiptId){
+      if($('#rRemoveImage').checked&&!file)body.removeImage=true;
+      await api('/api/admin/purchase-receipts/'+encodeURIComponent(editingReceiptId),{method:'PUT',headers:aHead(),body:JSON.stringify(body)});
+      msg('レシートを更新しました',1);
+    }else{
+      await api('/api/admin/purchase-receipts',{method:'POST',headers:aHead(),body:JSON.stringify(body)});
+      msg('レシートを保管しました',1);
+    }
+    resetReceiptForm();
+    loadPurchaseReceipts();
+  }catch(e){msg(e.message);}
+};
+$('#rCancelEdit').onclick=()=>resetReceiptForm();
+$('#rSearch').addEventListener('input',()=>loadPurchaseReceipts());
+$('#rSort').addEventListener('change',()=>loadPurchaseReceipts());
+$('#rProductSearch').addEventListener('input',()=>renderReceiptPicker());
+$('#rExportCsv').onclick=async()=>{
+  try{
+    const r=await fetch('/api/admin/purchase-receipts/export.csv',{headers:aHead()});
+    if(!r.ok)throw new Error('CSVを出力できませんでした');
+    const url=URL.createObjectURL(await r.blob());
+    const a=document.createElement('a'); a.href=url; a.download='purchase-receipts.csv'; a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),5000);
+  }catch(e){msg(e.message);}
+};
+/* 商品編集画面の仕入レシート欄 */
+async function loadProductReceipts(productId){
+  const box=$('#eReceipts'); if(!box)return;
+  box.innerHTML='<p class="mut">読み込み中…</p>';
+  try{
+    const [linked,all]=await Promise.all([
+      api('/api/admin/products/'+encodeURIComponent(productId)+'/purchase-receipts',{headers:aHead()}),
+      api('/api/admin/purchase-receipts?sort=dateDesc',{headers:aHead()}),
+    ]);
+    const receipts=linked.receipts||[];
+    box.innerHTML=receipts.length?receipts.map(r=>`<div class="row" style="margin:6px 0;align-items:center">
+      ${r.hasImage?`<img class="receiptThumb" data-receipt-img="${r.id}" alt="レシート画像" onclick="viewReceiptImage('${r.id}')">`:''}
+      <span style="flex:1"><b>${esc(r.number||'（番号なし・画像のみ）')}</b>${r.store?' ／ '+esc(r.store):''}${r.date?' ／ '+esc(r.date):''}${r.amount?' ／ '+yen(r.amount):''}</span>
+      ${r.hasImage?`<button type="button" class="btn" onclick="printReceiptImage('${r.id}')">A4印刷</button>`:''}
+      <button type="button" class="btn" onclick="unlinkProductReceipt('${productId}','${r.id}')">紐付けを外す</button>
+    </div>`).join(''):'<p class="mut">この商品に紐付いた仕入レシートはまだありません。</p>';
+    hydrateReceiptThumbs(box);
+    const linkedIds=new Set(receipts.map(r=>r.id));
+    const candidates=(all.receipts||[]).filter(r=>!linkedIds.has(r.id));
+    $('#eReceiptSelect').innerHTML=candidates.length
+      ?candidates.map(r=>`<option value="${r.id}">${esc(r.number||'番号なし')}${r.store?' ／ '+esc(r.store):''}${r.date?' ／ '+esc(r.date):''}</option>`).join('')
+      :'<option value="">紐付けできるレシートがありません</option>';
+    $('#eReceiptAdd').onclick=async()=>{
+      const receiptId=$('#eReceiptSelect').value;
+      if(!receiptId){msg('紐付けるレシートを選んでください');return;}
+      try{
+        await api('/api/admin/products/'+encodeURIComponent(productId)+'/purchase-receipts',{method:'POST',headers:aHead(),body:JSON.stringify({receiptId})});
+        msg('レシートを紐付けました',1);
+        loadProductReceipts(productId); loadPurchaseReceipts();
+      }catch(e){msg(e.message);}
+    };
+    $('#eReceiptNew').onclick=()=>{
+      resetReceiptForm([productId]);
+      showAdminSec('aSecReceipts');
+      window.scrollTo(0,0);
+      msg('この商品にチェックを入れた状態でレシート登録フォームを開きました',1);
+    };
+  }catch(e){box.innerHTML='<p class="err">仕入レシートを取得できませんでした：'+esc(e.message)+'</p>';}
+}
+window.unlinkProductReceipt=async(productId,receiptId)=>{
+  try{
+    await api('/api/admin/products/'+encodeURIComponent(productId)+'/purchase-receipts/'+encodeURIComponent(receiptId),{method:'DELETE',headers:aHead()});
+    msg('レシートの紐付けを外しました',1);
+    loadProductReceipts(productId); loadPurchaseReceipts();
   }catch(e){msg(e.message);}
 };
 
