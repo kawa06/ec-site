@@ -673,8 +673,12 @@ function loadDB() {
         .filter((mm) => mm && typeof mm === 'object' && typeof mm.body === 'string')
         .map((mm) => ({ from: mm.from === 'admin' ? 'admin' : 'customer', body: mm.body, at: typeof mm.at === 'string' ? mm.at : createdAt }));
       const number = (typeof t.number === 'string' && /^TO-\d{6,}$/.test(t.number)) ? t.number : null;
-      if (number) {
-        const seq = parseInt(number.slice(3), 10);
+      // 統合で消えたスレッドの受付番号（照会の別名として残す）。連番もここまで進める
+      const mergedNumbers = [...new Set((Array.isArray(t.mergedNumbers) ? t.mergedNumbers : [])
+        .filter((n) => typeof n === 'string' && /^TO-\d{6,}$/.test(n) && n !== number))];
+      for (const n of [number, ...mergedNumbers]) {
+        if (!n) continue;
+        const seq = parseInt(n.slice(3), 10);
         if (Number.isInteger(seq) && seq > db.settings.inquirySeq) db.settings.inquirySeq = seq;
       }
       return {
@@ -692,6 +696,7 @@ function loadDB() {
         adminUnread: typeof t.adminUnread === 'boolean' ? t.adminUnread : t.status === '未対応',
         customerUnread: typeof t.customerUnread === 'boolean' ? t.customerUnread : false,
         withdrawn: t.withdrawn === true,
+        mergedNumbers,
         createdAt,
         updatedAt: typeof t.updatedAt === 'string' ? t.updatedAt : createdAt,
       };
@@ -940,6 +945,11 @@ function loadDB() {
       db.settings.stockRuleV2Migrated = true;
       migrated = true;
     }
+    /* 注文番号ごとのメッセージ統合：同じ注文に紐づくスレッド（お問い合わせ・店舗発信・
+       追加請求／強制キャンセルの自動メッセージ）が複数あれば1つにまとめ、会員宛ての
+       一般メッセージ（注文紐付けなし・店舗発信）も会員ごとに1つにまとめる。
+       起動のたびに実行しても結果が変わらない（冪等）形にしてある */
+    if (mergeDuplicateThreads() > 0) migrated = true;
     /* 強制キャンセル済み注文のメッセージ移行：
        強制キャンセル（売り切れ・支払い期限切れ・返金キャンセル）では、注文に
        紐づくメッセージスレッドのステータスを「対応中」ではなく「完了」にする。
@@ -1857,6 +1867,19 @@ function sendOrderShopMessage(order, subject, body) {
   const phone = member ? member.phone : String((order.customer && order.customer.phone) || '');
   const email = member ? member.email : String((order.customer && order.customer.email) || '');
   if (!member && !phone) return null;
+  // 注文番号ごとにスレッドは1つ：既にその注文のスレッドがあれば新規作成せず追記する
+  // （追加請求・強制キャンセルの自動メッセージも同じスレッドに入る。メールは
+  // 呼び出し側の専用イベントで1通だけ送るため、ここではメールを送らない）
+  const existing = findOrderThread(order.id);
+  if (existing) {
+    appendAdminMessage(existing, body);
+    if (!existing.memberId && member) existing.memberId = member.id;
+    if (!existing.name && name) existing.name = name;
+    if (!existing.phone && phone) existing.phone = phone;
+    if (!existing.email && email) existing.email = email;
+    if (!existing.orderNumber) existing.orderNumber = order.number;
+    return existing;
+  }
   const now = new Date().toISOString();
   const t = {
     id: uid(), number: null, kind: 'shop',
@@ -1866,7 +1889,7 @@ function sendOrderShopMessage(order, subject, body) {
     subject: subject || `注文 ${order.number} について`,
     status: '対応中',
     messages: [{ from: 'admin', body, at: now }],
-    adminUnread: false, customerUnread: true, withdrawn: false,
+    adminUnread: false, customerUnread: true, withdrawn: false, mergedNumbers: [],
     createdAt: now, updatedAt: now,
   };
   ensureInquiries().push(t);
@@ -1940,6 +1963,96 @@ function phoneMatches(a, b) {
   const da = phoneDigits(a); const dbDigits = phoneDigits(b);
   return !!da && da === dbDigits;
 }
+/* ---- 注文番号ごとのメッセージ統合 ----
+   ルール：注文に紐づくやり取り（お問い合わせ・注文詳細／会員詳細からの店舗
+   メッセージ・追加請求／強制キャンセルの自動メッセージ）は注文番号ごとに1つの
+   スレッドにまとめる。注文紐付けのない会員宛て一般メッセージ（店舗発信）も
+   会員ごとに1つ。注文紐付けのないお客様発のお問い合わせは1件ごとに分ける */
+function findOrderThread(orderId) {
+  if (!orderId) return null;
+  return ensureInquiries().find((t) => t.orderId === orderId) || null;
+}
+function findMemberGeneralThread(memberId) {
+  if (!memberId) return null;
+  return ensureInquiries().find((t) => t.memberId === memberId && !t.orderId && t.kind === 'shop') || null;
+}
+/* 店舗メッセージを既存スレッドへ追記する（保存・メール送信は呼び出し側） */
+function appendAdminMessage(t, body) {
+  const now = new Date().toISOString();
+  t.messages.push({ from: 'admin', body, at: now });
+  t.updatedAt = now;
+  t.customerUnread = true;
+  t.adminUnread = false;
+  t.status = '対応中';
+  return t;
+}
+/* 同じ注文（または同じ会員の一般メッセージ）に紐づく重複スレッドを1つに統合する。
+   メッセージは時系列に並べ替え、未読はどちらか未読なら残し、ステータスは未読の
+   お客様メッセージがあれば未対応、無ければ最新スレッドのものを採る。
+   統合で消える受付番号は mergedNumbers に残し、照会でも開けるようにする。
+   追加請求の messageThreadId は統合先へ付け替える。退会で匿名化された分は
+   連絡先を復活させない */
+function mergeDuplicateThreads() {
+  if (!Array.isArray(db.inquiries)) return 0;
+  const groups = new Map();
+  for (const t of db.inquiries) {
+    const key = t.orderId ? 'order:' + t.orderId
+      : (t.memberId && t.kind === 'shop' ? 'member-general:' + t.memberId : null);
+    if (!key) continue;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(t);
+  }
+  let merged = 0;
+  const removed = new Map(); // 消えるスレッドID -> 統合先スレッドID
+  for (const [key, list] of groups) {
+    if (list.length < 2) continue;
+    const byCreated = [...list].sort((a, b) =>
+      String(a.createdAt).localeCompare(String(b.createdAt)) || String(a.id).localeCompare(String(b.id)));
+    const base = byCreated[0];
+    const byUpdated = [...list].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+    const latest = byUpdated[0];
+    const all = [];
+    for (const t of byCreated) for (const mm of (t.messages || [])) all.push(mm);
+    base.messages = all.map((mm, i) => ({ mm, i }))
+      .sort((a, b) => String(a.mm.at).localeCompare(String(b.mm.at)) || a.i - b.i)
+      .map((x) => x.mm);
+    const numbers = [];
+    for (const t of byCreated) {
+      if (t.number && !numbers.includes(t.number)) numbers.push(t.number);
+      for (const n of (t.mergedNumbers || [])) if (!numbers.includes(n)) numbers.push(n);
+    }
+    base.number = numbers.length ? numbers[0] : (base.number || null);
+    base.mergedNumbers = numbers.slice(1);
+    if (list.some((t) => t.kind === 'inquiry')) base.kind = 'inquiry';
+    if (!base.memberId) base.memberId = (list.find((t) => t.memberId) || {}).memberId || null;
+    if (!base.orderNumber) base.orderNumber = (list.find((t) => t.orderNumber) || {}).orderNumber || '';
+    base.withdrawn = list.some((t) => t.withdrawn);
+    if (base.withdrawn) {
+      base.name = WITHDRAWN_NAME; base.email = ''; base.phone = ''; base.customerUnread = false;
+    } else {
+      for (const f of ['name', 'email', 'phone']) {
+        const v = byUpdated.map((t) => t[f]).find((x) => x);
+        if (v) base[f] = v;
+      }
+    }
+    base.subject = key.startsWith('order:') && base.orderNumber
+      ? `注文 ${base.orderNumber} について`
+      : (byCreated.map((t) => t.subject).find((x) => x) || base.subject || '');
+    base.adminUnread = list.some((t) => t.adminUnread);
+    if (!base.withdrawn) base.customerUnread = list.some((t) => t.customerUnread);
+    base.status = base.adminUnread ? '未対応' : latest.status;
+    base.updatedAt = latest.updatedAt;
+    for (const t of list) if (t !== base) { removed.set(t.id, base.id); merged += 1; }
+  }
+  if (!removed.size) return 0;
+  db.inquiries = db.inquiries.filter((t) => !removed.has(t.id));
+  if (Array.isArray(db.additionalCharges)) {
+    for (const c of db.additionalCharges) {
+      if (c.messageThreadId && removed.has(c.messageThreadId)) c.messageThreadId = removed.get(c.messageThreadId);
+    }
+  }
+  return merged;
+}
 /* お客様向け表現：会員ID・連絡先など本人確認に使った情報は返さない */
 function inquiryCustomerView(t) {
   return {
@@ -1960,6 +2073,7 @@ function inquiryAdminView(t) {
     memberNumber: member ? (member.memberNumber || '') : '',
     memberWithdrawn: !!(t.withdrawn || (member && member.withdrawn)),
     orderId: t.orderId || null,
+    mergedNumbers: Array.isArray(t.mergedNumbers) ? t.mergedNumbers : [],
     name: t.name || '', email: t.email || '', phone: t.phone || '',
     adminUnread: !!t.adminUnread, hasNewMessage: !!t.adminUnread,
   };
@@ -1978,7 +2092,7 @@ const inquiryCustomerUnreadCount = (memberId) =>
 function findInquiryByNumberPhone(number, phone) {
   const num = String(number || '').trim();
   if (!num || !String(phone || '').trim()) return null;
-  return ensureInquiries().find((t) => t.number === num && phoneMatches(t.phone, phone)) || null;
+  return ensureInquiries().find((t) => (t.number === num || (t.mergedNumbers || []).includes(num)) && phoneMatches(t.phone, phone)) || null;
 }
 /* 入力検証：長さ上限とメール形式。エラー文字列か null を返す */
 function validateInquiryFields(f) {
@@ -3469,15 +3583,48 @@ route('POST', '/api/inquiries', async (req, res) => {
   const vErr = validateInquiryFields({ name, phone, email, subject, body });
   if (vErr) return send(res, 400, { ok: false, error: vErr });
   ensureInquiries();
+  /* 注文番号（または注文ID）が指定されたお問い合わせは、その注文のスレッドにまとめる。
+     本人確認は会員本人（ログイン）か、注文の電話番号との一致。他人の注文には紐付けない */
+  let order = null;
+  const orderRef = String(b.orderNumber || b.orderId || '').trim();
+  if (orderRef) {
+    order = db.orders.find((o) => o.number === orderRef || o.id === orderRef) || null;
+    const mine = order && !order.memberWithdrawn && ((m && order.memberId === m.id)
+      || phoneMatches(order.customer && order.customer.phone, phone));
+    if (!order || !mine) {
+      return send(res, 404, { ok: false, error: '指定された注文が見つかりません。注文番号と電話番号をご確認ください' });
+    }
+    const existing = findOrderThread(order.id);
+    if (existing) {
+      if (existing.withdrawn) {
+        return send(res, 404, { ok: false, error: '指定された注文が見つかりません。注文番号と電話番号をご確認ください' });
+      }
+      if (!existing.memberId && m) existing.memberId = m.id;
+      if (!existing.name) existing.name = name;
+      if (!existing.phone) existing.phone = phone;
+      if (!existing.email && email) existing.email = email;
+      if (!existing.orderNumber) existing.orderNumber = order.number;
+      existing.kind = 'inquiry';
+      if (!existing.number) {
+        // 店舗発信だけのスレッド（受付番号なし）に合流した場合は受付番号を発行する
+        db.settings.inquirySeq += 1;
+        existing.number = 'TO-' + String(db.settings.inquirySeq).padStart(6, '0');
+      }
+      customerPostedInquiry(existing, body);
+      return send(res, 200, { ok: true, number: existing.number, inquiry: inquiryCustomerView(existing) });
+    }
+  }
   db.settings.inquirySeq += 1;
   const now = new Date().toISOString();
   const t = {
     id: uid(), number: 'TO-' + String(db.settings.inquirySeq).padStart(6, '0'),
-    kind: 'inquiry', memberId: m ? m.id : null, orderId: null, orderNumber: '',
-    name, email, phone, subject,
+    kind: 'inquiry', memberId: m ? m.id : null,
+    orderId: order ? order.id : null, orderNumber: order ? order.number : '',
+    name, email, phone,
+    subject: subject || (order ? `注文 ${order.number} について` : ''),
     status: '未対応',
     messages: [{ from: 'customer', body, at: now }],
-    adminUnread: true, customerUnread: false, withdrawn: false,
+    adminUnread: true, customerUnread: false, withdrawn: false, mergedNumbers: [],
     createdAt: now, updatedAt: now,
   };
   db.inquiries.push(t); saveDB();
@@ -3649,6 +3796,21 @@ route('POST', '/api/admin/messages', async (req, res) => {
   if (!member && !phone) {
     return send(res, 400, { ok: false, error: 'この注文には電話番号が無いため、お客様がメッセージを確認できません（店頭販売のゲスト注文など）' });
   }
+  // 注文番号ごとにスレッドは1つ：注文指定ならその注文の既存スレッドへ、
+  // 会員宛ての一般メッセージならその会員の一般スレッドへ追記する（メールは1通だけ）
+  const existing = order ? findOrderThread(order.id)
+    : (member ? findMemberGeneralThread(member.id) : null);
+  if (existing) {
+    appendAdminMessage(existing, body);
+    if (!existing.memberId && member) existing.memberId = member.id;
+    if (!existing.name && name) existing.name = name;
+    if (!existing.phone && phone) existing.phone = phone;
+    if (!existing.email && email) existing.email = email;
+    if (order && !existing.orderNumber) existing.orderNumber = order.number;
+    saveDB();
+    emailShopMessage(existing, body); // メール通知（店舗からのメッセージ）
+    return send(res, 200, { ok: true, inquiry: inquiryAdminView(existing), unreadCount: inquiryAdminUnreadCount() });
+  }
   const now = new Date().toISOString();
   const t = {
     id: uid(), number: null, kind: 'shop',
@@ -3659,7 +3821,7 @@ route('POST', '/api/admin/messages', async (req, res) => {
     subject: subject || (order ? `注文 ${order.number} について` : '店舗からのメッセージ'),
     status: '対応中',
     messages: [{ from: 'admin', body, at: now }],
-    adminUnread: false, customerUnread: true, withdrawn: false,
+    adminUnread: false, customerUnread: true, withdrawn: false, mergedNumbers: [],
     createdAt: now, updatedAt: now,
   };
    ensureInquiries().push(t); saveDB();
