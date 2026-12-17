@@ -704,6 +704,11 @@ tr.memberExact td{background:var(--acc-soft)}
           <button type="button" class="btn" id="aPrintFilterLabels">表示中のラベルを印刷</button>
           <button type="button" class="btn hidden" id="aQueueFilterLabels">表示中のラベルをプリンターへ送信</button>
         </div>
+        <div class="row" style="align-items:center;margin-bottom:8px">
+          <button type="button" class="btn danger" id="aResetLabels">リセット</button>
+          <button type="button" class="btn danger" id="aUndoLabel" disabled>一つ戻る</button>
+          <span class="mut">赤いボタンはラベル印刷記録の操作です。「リセット」は選択中（未選択なら表示中）の印刷記録を未印刷に戻します。「一つ戻る」は直前の印刷記録・リセットを1つ戻します。</span>
+        </div>
         <p class="mut">バーコードはベクター（SVG）で印刷されるため、拡大してもぼやけません。QLを選ぶと62mm幅・1枚ずつ改ページするレイアウトになります（プリンター側でも同じラベルサイズを選んでください）。ブラウザ印刷では、印刷画面から戻った後に「ラベルを印刷しましたか？」と確認し、OKを押したときだけ印刷済みとして記録されます（印刷画面を開いただけ・キャンセルした場合は記録されません）。プリンターへ送信した場合は送信成功時点で記録されます。印刷時の価格も残ります。売り切れ（在庫0）の商品は未印刷・価格変更の件数と一括印刷の対象外です（「すべて」には売り切れ表示で出ます）。あとで価格（セール価格含む）を変えると「価格変更あり」に入ります。この記録が始まる前からある商品は、印刷したかどうか分からないため「未印刷」として表示されます。同じ商品のラベルは在庫数にかかわらず1枚だけ印刷され、件数は商品数で表示されます。一度に印刷できるのは200件までです。</p>
         <div id="aProducts"></div>
         <div id="aProductEdit" class="hidden">
@@ -2231,7 +2236,33 @@ function renderLabelFilter(){
   box.innerHTML='<span style="margin:0">ラベル印刷の絞り込み：</span>'+tabs.map(([k,t])=>`<button type="button" class="btn${labelFilter===k?' primary':''}" data-label-filter="${k}">${t}</button>`).join('');
   box.querySelectorAll('[data-label-filter]').forEach(b=>b.onclick=()=>{labelFilter=b.dataset.labelFilter;renderAdminProducts();});
   const q=$('#aQueueFilterLabels'); if(q)q.classList.toggle('hidden',!cloudPrntEnabled('label'));
+  renderLabelDangerButtons();
 }
+/* 赤い「リセット」「一つ戻る」ボタンの表示更新（通常の印刷ボタンとは分けて置く） */
+function renderLabelDangerButtons(){
+  const undo=adminData&&adminData.labelUndo;
+  const ub=$('#aUndoLabel');
+  if(ub){ub.disabled=!(undo&&undo.canUndo);ub.textContent=undo&&undo.canUndo?`一つ戻る（${undo.label}）`:'一つ戻る';}
+  const rb=$('#aResetLabels');
+  if(rb){
+    const sel=adminData?adminData.products.filter(p=>!p.prizeFor&&labelSelectedIds.has(p.id)&&p.labelPrintedAt).length:0;
+    const shown=labelFilterList().filter(p=>p.labelPrintedAt).length;
+    rb.textContent=sel?`リセット（選択中${sel}件）`:`リセット（表示中${shown}件）`;
+    rb.disabled=!(sel||shown);
+  }
+}
+function applyLabelUpdates(r){
+  if(adminData&&r.products)for(const u of r.products){const t=adminData.products.find(x=>x.id===u.id);if(t){t.labelPrintedAt=u.labelPrintedAt;t.labelPrintedPrice=u.labelPrintedPrice;}}
+  if(adminData&&r.labelUndo)adminData.labelUndo=r.labelUndo;
+  renderAdminProducts();
+}
+/* 1件だけ印刷記録をリセット（確認なし。間違えたら「一つ戻る」で戻せる） */
+window.resetLabelRecord=async id=>{
+  try{
+    const r=await api('/api/admin/labels/reset',{method:'POST',headers:aHead(),body:JSON.stringify({ids:[id]})});
+    applyLabelUpdates(r); msg('ラベル印刷記録をリセットしました（未印刷に戻しました）',1);
+  }catch(e){msg('リセットに失敗しました：'+e.message);}
+};
 function renderAdminProducts(){
   const box=$('#aProducts');
   renderLabelFilter();
@@ -2246,7 +2277,7 @@ function renderAdminProducts(){
       <br>商品バーコード：<span class="productBarcode">${esc(p.barcode||'―')}</span></div>
       <div class="row">
         ${p.prizeFor?'':`<label style="margin:0;font-weight:400"><input type="checkbox" class="labelSel" data-id="${p.id}" style="width:auto" ${labelSelectedIds.has(p.id)?'checked':''}> ラベル</label>
-        <button class="btn" onclick="printProductLabel('${p.id}')">ラベル印刷</button>${cloudPrntEnabled('label')?`<button class="btn" onclick="queueProductLabel('${p.id}')">ラベルをプリンターへ送信</button>`:''}`}
+        <button class="btn" onclick="printProductLabel('${p.id}')">ラベル印刷</button>${cloudPrntEnabled('label')?`<button class="btn" onclick="queueProductLabel('${p.id}')">ラベルをプリンターへ送信</button>`:''}${p.labelPrintedAt?`<button class="btn danger" onclick="resetLabelRecord('${p.id}')">リセット</button>`:''}`}
         <button class="btn" onclick="editProduct('${p.id}')">編集</button>
         <button class="btn" onclick="delProduct('${p.id}')">削除</button>
       </div>
@@ -2257,7 +2288,7 @@ function renderAdminProducts(){
       <button class="btn" onclick="delProductImage('${p.id}')">画像を削除</button>
     </div>
   </div>`).join('');
-  box.querySelectorAll('.labelSel').forEach(cb=>cb.onchange=()=>{if(cb.checked)labelSelectedIds.add(cb.dataset.id);else labelSelectedIds.delete(cb.dataset.id);});
+  box.querySelectorAll('.labelSel').forEach(cb=>cb.onchange=()=>{if(cb.checked)labelSelectedIds.add(cb.dataset.id);else labelSelectedIds.delete(cb.dataset.id);renderLabelDangerButtons();});
 }
 /* 印刷の種類を body のクラスで切り替える（領収書／ラベル／店頭レシート。印刷後に戻す） */
 function setPrintMode(mode){
@@ -2277,7 +2308,7 @@ function askLabelPrinted(){
     msg('印刷済みには記録しませんでした'); return;
   }
   api('/api/admin/labels/mark-printed',{method:'POST',headers:aHead(),body:JSON.stringify({items})})
-    .then(r=>{if(adminData&&r.products)for(const u of r.products){const t=adminData.products.find(x=>x.id===u.id);if(t){t.labelPrintedAt=u.labelPrintedAt;t.labelPrintedPrice=u.labelPrintedPrice;}}renderAdminProducts();msg('印刷済みとして記録しました',1);})
+    .then(r=>{applyLabelUpdates(r);msg('印刷済みとして記録しました',1);})
     .catch(e=>msg('印刷済みの記録に失敗しました：'+e.message));
 }
 window.addEventListener('afterprint',()=>{setPrintMode('');askLabelPrinted();});
@@ -2322,6 +2353,23 @@ $('#aPrintFilterLabels').onclick=()=>{
   const list=labelFilterList();
   if(!list.length){msg('表示中の商品がありません');return;}
   printLabels(list);
+};
+/* 一括リセット：選択中があれば選択中、なければ表示中の印刷記録を未印刷に戻す（件数を確認してから） */
+$('#aResetLabels').onclick=async()=>{
+  const sel=adminData?adminData.products.filter(p=>!p.prizeFor&&labelSelectedIds.has(p.id)&&p.labelPrintedAt):[];
+  const targets=sel.length?sel:labelFilterList().filter(p=>p.labelPrintedAt);
+  if(!targets.length){msg('リセットできる印刷記録がありません');return;}
+  if(!confirm(`ラベル印刷記録をリセットしますか？（${targets.length}件）\n対象は「未印刷」に戻ります。直後なら「一つ戻る」で戻せます。`))return;
+  try{
+    const r=await api('/api/admin/labels/reset',{method:'POST',headers:aHead(),body:JSON.stringify({ids:targets.map(p=>p.id)})});
+    applyLabelUpdates(r); msg(`ラベル印刷記録をリセットしました（${r.count}件）`,1);
+  }catch(e){msg('リセットに失敗しました：'+e.message);}
+};
+$('#aUndoLabel').onclick=async()=>{
+  try{
+    const r=await api('/api/admin/labels/undo',{method:'POST',headers:aHead(),body:JSON.stringify({})});
+    applyLabelUpdates(r); msg(`一つ戻しました（${r.count}件）`,1);
+  }catch(e){msg('一つ戻るに失敗しました：'+e.message);}
 };
 window.editProduct=id=>{
   const p=adminData.products.find(x=>x.id===id); if(!p)return;
