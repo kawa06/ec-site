@@ -841,6 +841,11 @@ tr.memberExact td{background:var(--acc-soft)}
           <p class="mut">商品バーコード（P…）は登録時に自動で発行されます。発行後は変更できません。</p>
         </div>
         <h3>登録済み商品</h3>
+        <div class="row" style="align-items:center;margin-bottom:8px;flex-wrap:wrap" id="aProductTabs"></div>
+        <div class="row" style="align-items:center;margin-bottom:8px;flex-wrap:wrap">
+          <input id="aProductSearch" placeholder="商品名・カテゴリ・バーコードで検索（このタブ内）" style="flex:1;min-width:220px;margin:0">
+          <span class="mut">売り切れ・非公開の商品はタブに分かれています。在庫を戻すと「販売中」に戻ります。ラベル・値下げの選択はタブを切り替えても保持されます。</span>
+        </div>
         <div class="card" id="aMarkdownPanel" style="margin-bottom:8px">
           <b>一括値下げ</b> <span class="mut" id="mdSelCount">対象を選択してください</span>
           <p class="mut" style="margin:4px 0">商品カードの「値下げ」チェックで対象を選び、種類と値を入れてプレビューで確認してから適用します。通常価格はそのままで、セール価格に入ります（%引き・円引きは現在の販売価格から引きます）。値下げするとラベルの「価格変更あり」にも入ります。</p>
@@ -3669,6 +3674,40 @@ $('#adminLogout2').onclick=doAdminLogout;
 /* 商品管理 */
 /* バーコードラベル印刷の選択状態（再描画しても保持する） */
 const labelSelectedIds=new Set();
+/* 商品管理タブ：販売中（公開・在庫あり）／売り切れ／非公開・下書き／すべて。
+   初期表示は「販売中」で、売り切れはメイン一覧に出さない（邪魔になるため） */
+let productTab='selling';
+let productSearch='';
+const PRODUCT_TABS=[['selling','販売中'],['soldout','売り切れ'],['hidden','非公開・下書き'],['all','すべて']];
+function productTabOf(p){
+  if(p.prizeFor)return 'hidden'; /* オークション落札者専用（非公開） */
+  if(p.priceSet===false||p.linkDraft)return 'hidden'; /* 価格未設定の下書き */
+  if(!p.active)return 'hidden'; /* 停止中 */
+  if(Number(p.stock||0)<=0)return 'soldout';
+  return 'selling';
+}
+function productTabCounts(){
+  const c={selling:0,soldout:0,hidden:0,all:0};
+  for(const p of (adminData?adminData.products:[])){c[productTabOf(p)]++;c.all++;}
+  return c;
+}
+/* 現在のタブ＋検索で絞った商品（ラベル絞り込み・表示中選択の母集団） */
+function productTabList(){
+  const q=productSearch.trim().toLowerCase();
+  return (adminData?adminData.products:[]).filter(p=>
+    (productTab==='all'||productTabOf(p)===productTab)
+    &&(!q||[p.name,p.category,p.barcode,p.condition].join(' ').toLowerCase().includes(q)));
+}
+/* 画面に表示中の商品（タブ＋検索＋ラベル絞り込み反映） */
+function adminProductsShown(){
+  return labelFilter==='all'?productTabList():labelFilterList();
+}
+function renderProductTabs(){
+  const box=document.getElementById('aProductTabs'); if(!box)return;
+  const c=productTabCounts();
+  box.innerHTML=PRODUCT_TABS.map(([k,t])=>`<button type="button" class="btn${productTab===k?' primary':''}" data-product-tab="${k}">${t}（${c[k]}）</button>`).join('');
+  box.querySelectorAll('[data-product-tab]').forEach(b=>b.onclick=()=>{productTab=b.dataset.productTab;renderAdminProducts();});
+}
 /* 一括値下げの選択状態と、商品一覧でのインライン価格編集の対象 */
 const markdownSelectedIds=new Set();
 let inlinePriceEditId=null;
@@ -3749,7 +3788,7 @@ function labelBadgeHtml(p){
   return ' ／ '+b;
 }
 function labelFilterList(){
-  const list=(adminData?adminData.products:[]).filter(p=>!p.prizeFor);
+  const list=productTabList().filter(p=>!p.prizeFor);
   const countable=list.filter(labelCountable);
   if(labelFilter==='unprinted')return countable.filter(p=>labelStatusOf(p)==='unprinted');
   if(labelFilter==='changed')return countable.filter(p=>labelStatusOf(p)==='changed');
@@ -3758,7 +3797,7 @@ function labelFilterList(){
 }
 function renderLabelFilter(){
   const box=$('#aLabelFilter'); if(!box)return;
-  const list=(adminData?adminData.products:[]).filter(p=>!p.prizeFor);
+  const list=productTabList().filter(p=>!p.prizeFor);
   const countable=list.filter(labelCountable);
   const un=countable.filter(p=>labelStatusOf(p)==='unprinted').length;
   const ch=countable.filter(p=>labelStatusOf(p)==='changed').length;
@@ -3824,11 +3863,16 @@ function readAllowedMethodSelection(prefix){
 }
 function renderAdminProducts(){
   const box=$('#aProducts');
+  renderProductTabs();
   renderLabelFilter();
   renderMarkdownPanel();
   if(!adminData.products.length){box.innerHTML='<p class="mut">商品はまだ登録されていません。</p>';return;}
-  const shown=labelFilter==='all'?adminData.products:labelFilterList();
-  if(!shown.length){box.innerHTML='<p class="mut">この絞り込みに当てはまる商品はありません。</p>';return;}
+  const shown=adminProductsShown();
+  if(!shown.length){
+    const tabName=(PRODUCT_TABS.find(([k])=>k===productTab)||[])[1]||'';
+    box.innerHTML=`<p class="mut">${productSearch.trim()?'検索に当てはまる商品はありません。':labelFilter!=='all'?'このラベル絞り込みに当てはまる商品はありません。':`「${tabName}」の商品はありません。`}</p>`;
+    return;
+  }
   box.innerHTML=shown.map(p=>`<div class="card" style="margin-bottom:8px">
     <div class="row" style="justify-content:space-between">
       <div>${p.image?`<img class="thumb-s" src="${p.image}" alt="">`:''} <b>${esc(p.name)}</b> <span class="mut">${esc(p.category||'')}</span>
@@ -3996,10 +4040,11 @@ $('#aUndoLabel').onclick=async()=>{
 };
 /* 一括値下げ：表示中（ラベル絞り込み反映）をすべて選択／解除、プレビュー、適用、セール解除、取り消し */
 $('#mdSelectShown').onclick=()=>{
-  const shown=labelFilter==='all'?(adminData?adminData.products:[]):labelFilterList();
-  shown.filter(p=>!p.prizeFor).forEach(p=>markdownSelectedIds.add(p.id));
+  adminProductsShown().filter(p=>!p.prizeFor).forEach(p=>markdownSelectedIds.add(p.id));
   renderAdminProducts();
 };
+const aProductSearchEl=document.getElementById('aProductSearch');
+if(aProductSearchEl)aProductSearchEl.oninput=()=>{productSearch=aProductSearchEl.value;renderAdminProducts();};
 $('#mdClearSel').onclick=()=>{markdownSelectedIds.clear();const pv=$('#mdPreview');if(pv)pv.innerHTML='';renderAdminProducts();};
 async function markdownPreview(mode){
   if(!markdownSelectedIds.size){msg('値下げする商品にチェックを付けてください');return null;}
@@ -4059,6 +4104,9 @@ window.editProduct=id=>{
       const url=$('#eImageUrl').value.trim(); if(url)body.imageUrl=url;
       await api('/api/admin/products/'+id,{method:'PUT',headers:aHead(),body:JSON.stringify(body)});
       $('#aProductEdit').classList.add('hidden');
+      /* 在庫を戻す・公開する等で分類が変わったら、その商品のタブへ移って見えるようにする */
+      const movedTab=productTabOf({...p,stock:body.stock,active:body.active,price:body.price,priceSet:(p.priceSet!==false||body.price>=1),linkDraft:!!p.linkDraft&&!(body.active&&(p.priceSet!==false||body.price>=1))});
+      if(productTab!=='all'&&movedTab!==productTab)productTab=movedTab;
       msg('商品を更新しました',1); reloadAdminKeepingPlace(); loadPublic();
     }catch(e){msg(e.message);}
   };
@@ -4096,6 +4144,7 @@ $('#aAddProduct').onclick=async()=>{
       if(data)await uploadProductImageData(r.product.id,data);
     }
     $('#aName').value='';$('#aCat').value='';$('#aPrice').value='';$('#aSalePrice').value='';$('#aStock').value=1;$('#aCondition').value='';$('#aDesc').value='';$('#aNewBadge').checked=false;$('#aNoSmall').checked=false;$('#aParcelSize').value='small';$('#aSmallQtyTh').value=0;$('#aPackingMode').value='';$('#aPackingFee').value=0;$('#aTaxMode').value='';$('#aMaxQty').value=0;$('#aMaxQtyMember').value=0;$('#aMinRank').value='';renderAllowedMethodChecks('a',null);updateProductTaxNotes();$('#aImage').value='';$('#aImageUrl').value='';
+    if(r.product&&productTab!=='all'&&productTabOf(r.product)!==productTab)productTab=productTabOf(r.product);
     msg('商品を登録しました（商品バーコード：'+(r.product&&r.product.barcode?r.product.barcode:'―')+'）',1); reloadAdminKeepingPlace(); loadPublic();
   }catch(e){msg(e.message);}
 };
