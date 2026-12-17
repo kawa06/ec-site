@@ -839,6 +839,8 @@ tr.memberExact td{background:var(--acc-soft)}
           <label>消費税</label><select id="aTaxMode"><option value="">全体設定に従う</option><option value="incl">税込み</option><option value="excl">税別</option></select>
           <div class="row"><div style="flex:1"><label>個数制限（1回の注文・0=制限なし）</label><input id="aMaxQty" type="number" min="0" max="9999" step="1" value="0"></div><div style="flex:1"><label>累計個数制限（1人合計・0=制限なし）</label><input id="aMaxQtyMember" type="number" min="0" max="9999" step="1" value="0"></div></div>
           <label>ランク制限</label><select id="aMinRank"></select>
+          <label><input type="checkbox" id="aPointsOnly" style="width:auto"> ポイント限定商品（お金では買えず、ポイントと交換。会員ログイン必須）</label>
+          <div class="row" style="align-items:center"><label style="margin:0">必要ポイント数</label><input id="aRequiredPoints" type="number" min="0" step="1" value="0" style="width:140px;margin:0"><span class="mut">ポイント（ポイント限定商品のときだけ使います。送料・梱包料金は通常どおり請求されます）</span></div>
           <div class="row"><div style="flex:1"><label>梱包料金</label><select id="aPackingMode"><option value="">配送方法の設定に従う</option><option value="add">追加する（この商品1点ごと）</option><option value="only">この金額だけ（この商品分は配送方法分に含めない）</option><option value="none">梱包料金なし（この商品分）</option></select></div><div style="flex:1"><label>梱包料金の金額（円・1点ごと）</label><input id="aPackingFee" type="number" min="0" max="999999" step="1" value="0"></div></div>
           <p class="mut">梱包料金は配送方法ごとに1注文1回かかります（初期値は小型配送50円・大型配送160円・店頭受取0円。店舗情報・送料設定で変更できます）。商品ごとに「追加する／この金額だけ」を選ぶと、上の金額がこの商品1点ごとに加わります。「この金額だけ／なし」の商品だけの注文では配送方法分の梱包料金はかからず、「従う／追加する」の商品が混ざる注文では配送方法分が1回かかります。送料無料の条件を満たしても梱包料金は請求されます。店頭レジでは梱包料金はかかりません。</p>
                     <p class="mut">累計個数制限・ランク制限のある商品は、ログインした会員だけが購入できます（ゲスト注文不可）。店頭レジでは制限を適用しません。</p>
@@ -932,6 +934,8 @@ tr.memberExact td{background:var(--acc-soft)}
             <label>消費税</label><select id="eTaxMode"><option value="">全体設定に従う</option><option value="incl">税込み</option><option value="excl">税別</option></select>
             <div class="row"><div style="flex:1"><label>個数制限（1回の注文・0=制限なし）</label><input id="eMaxQty" type="number" min="0" max="9999" step="1" value="0"></div><div style="flex:1"><label>累計個数制限（1人合計・0=制限なし）</label><input id="eMaxQtyMember" type="number" min="0" max="9999" step="1" value="0"></div></div>
             <label>ランク制限</label><select id="eMinRank"></select>
+            <label><input type="checkbox" id="ePointsOnly" style="width:auto"> ポイント限定商品（お金では買えず、ポイントと交換。会員ログイン必須）</label>
+            <div class="row" style="align-items:center"><label style="margin:0">必要ポイント数</label><input id="eRequiredPoints" type="number" min="0" step="1" value="0" style="width:140px;margin:0"><span class="mut">ポイント（ポイント限定商品のときだけ使います。送料・梱包料金は通常どおり請求されます）</span></div>
             <div class="row"><div style="flex:1"><label>梱包料金</label><select id="ePackingMode"><option value="">配送方法の設定に従う</option><option value="add">追加する（この商品1点ごと）</option><option value="only">この金額だけ（この商品分は配送方法分に含めない）</option><option value="none">梱包料金なし（この商品分）</option></select></div><div style="flex:1"><label>梱包料金の金額（円・1点ごと）</label><input id="ePackingFee" type="number" min="0" max="999999" step="1" value="0"></div></div>
           <p class="mut">梱包料金は配送方法ごとに1注文1回かかります（初期値は小型配送50円・大型配送160円・店頭受取0円。店舗情報・送料設定で変更できます）。商品ごとに「追加する／この金額だけ」を選ぶと、上の金額がこの商品1点ごとに加わります。「この金額だけ／なし」の商品だけの注文では配送方法分の梱包料金はかからず、「従う／追加する」の商品が混ざる注文では配送方法分が1回かかります。送料無料の条件を満たしても梱包料金は請求されます。店頭レジでは梱包料金はかかりません。</p>
                       <p class="mut">累計個数制限・ランク制限のある商品は、ログインした会員だけが購入できます（ゲスト注文不可）。店頭レジでは制限を適用しません。</p>
@@ -1123,7 +1127,7 @@ tr.memberExact td{background:var(--acc-soft)}
           <label style="font-weight:400"><input type="checkbox" id="sOnlinePointsEarn" style="width:auto"> オンライン注文でポイント付与（初期値は有効。会員の注文のみ、支払い確定時に付与）</label>
           <label style="font-weight:400"><input type="checkbox" id="sOnlinePointsRedeem" style="width:auto"> オンライン注文でポイント利用（初期値は有効。1ポイント=1円）</label>
           <div class="row" style="align-items:center"><span>最低利用</span><input id="sPointRedeemMin" type="number" min="1" step="1" style="width:110px;margin:0"><span>ポイントから／上限は商品小計の</span><input id="sPointRedeemMaxPercent" type="number" min="1" max="100" step="1" style="width:80px;margin:0"><span>%まで（初期値：最低1ポイント・上限100%）</span></div>
-          <p class="mut">オンライン注文の付与対象は、ポイント利用後の商品代金（税込換算）です。送料・梱包料金は付与対象にも利用対象にも含みません。利用分は注文確定時に差し引かれ、キャンセル・強制キャンセルで返還されます。支払い済み注文をキャンセルすると付与分は取り消されます（残高がマイナスになる場合も履歴に残ります）。追加請求も支払い確定時に請求額を対象に付与します。設定の変更は今後の注文にだけ効き、過去の付与・残高は変わりません。有効期限はありません（退会時に失効します）。</p>
+          <p class="mut">ランクごとに付与レートを変えたい場合は、下の会員ランク設定で各ランクに「◯円ごとに◯ポイント」を入れてください（空欄のランクは上の全体レートに従います）。適用は支払い確定時点のランクで決まります。オンライン注文の付与対象は、ポイント利用後の商品代金（税込換算）です。送料・梱包料金は付与対象にも利用対象にも含みません。利用分は注文確定時に差し引かれ、キャンセル・強制キャンセルで返還されます。支払い済み注文をキャンセルすると付与分は取り消されます（残高がマイナスになる場合も履歴に残ります）。追加請求も支払い確定時に請求額を対象に付与します。設定の変更は今後の注文にだけ効き、過去の付与・残高は変わりません。有効期限はありません（退会時に失効します）。</p>
           <label>会員ランク設定</label>
           <div id="rankTierRows"></div>
           <div class="row" style="margin:0 0 8px"><button type="button" class="btn" id="rankTierAdd">ランクを追加</button></div>
@@ -1483,6 +1487,19 @@ const rankTiers=()=>(pub&&Array.isArray(pub.rankTiers)&&pub.rankTiers.length)?pu
 const rankTierById=id=>rankTiers().find(t=>t.id===id)||null;
 /* ランク表示名「◯◯会員」。名前が既に「会員」で終わる場合（既存の「一般会員」等）はそのまま */
 const rankDisplayName=tier=>!tier||!tier.name?'':(tier.name.endsWith('会員')?tier.name:tier.name+'会員');
+/* ポイント限定商品（お金では買えず必要ポイント数で交換） */
+const isPointsOnly=p=>!!(p&&p.pointsOnly);
+const requiredPointsOf=p=>isPointsOnly(p)?Math.max(0,Number(p.requiredPoints||0)):0;
+const pointsText=n=>Number(n||0).toLocaleString('ja-JP')+'ポイント';
+/* 自分の実効付与レート（現在ランクの上書きがあればそれ、無ければ全体レート） */
+function myEarnRate(){
+  const st=(pub&&pub.points)?pub.points:{earnAmount:300,earnPoints:1};
+  const tier=myMember&&myMember.rank?myMember.rank.tier:null;
+  if(tier&&Number(tier.pointEarnAmount)>0&&Number(tier.pointEarnPoints)>0){
+    return {earnAmount:Number(tier.pointEarnAmount),earnPoints:Number(tier.pointEarnPoints),rankOverride:true};
+  }
+  return {earnAmount:Math.max(1,Number(st.earnAmount||300)),earnPoints:Math.max(1,Number(st.earnPoints||1)),rankOverride:false};
+}
 /* ランクアイコン画像（設定時のみ。未設定・不正値は空文字で従来表示） */
 const rankIconHtml=(tier,cls)=>{const u=tier&&typeof tier.icon==='string'&&tier.icon.startsWith('/uploads/')?tier.icon:'';return u?`<img class="rankIcon${cls?' '+cls:''}" src="${escAttr(u)}" alt="">`:'';};
 function minRankLevelClient(minRank){
@@ -1505,6 +1522,7 @@ function limitBadgesHtml(p){
   if(Number(p.maxQtyPerOrder||0)>0)h+=`<span class="badge limit">お一人様${Number(p.maxQtyPerOrder)}点まで</span>`;
   if(Number(p.maxQtyPerMember||0)>0)h+=`<span class="badge limit">お一人様合計${Number(p.maxQtyPerMember)}点まで</span>`;
   if(p.minRank)h+=`<span class="badge limit">${rankIconHtml(rankTierById(p.minRank),'rankIconSm')}${esc(minRankLabel(p))}</span>`;
+  if(isPointsOnly(p))h+=`<span class="badge sale">${pointsText(requiredPointsOf(p))}限定</span>`;
   if(Number(p.smallDeliveryQtyThreshold||0)>0)h+=`<span class="badge limit">${Number(p.smallDeliveryQtyThreshold)}点以上は小型配送不可</span>`;
   h+=deliveryRestrictionBadgeHtml(p);
   return h;
@@ -1513,6 +1531,11 @@ function limitBadgesHtml(p){
    累計個数の残りはサーバー側で判定するため、ここではログイン要否だけを見る */
 function purchaseBlockReason(p){
   if(!p||p.soldOut)return '';
+  if(isPointsOnly(p)){
+    if(!myMember)return 'ポイント限定商品（ログインが必要です）';
+    const bal=myPointsBalance!=null?myPointsBalance:Number(myMember.pointBalance||0);
+    if(requiredPointsOf(p)>bal)return 'ポイントが不足しています（必要 '+pointsText(requiredPointsOf(p))+'・残高 '+pointsText(bal)+'）';
+  }
   const lvl=minRankLevelClient(p.minRank);
   if(lvl>=0){
     if(!myMember)return minRankLabel(p)+'（ログインが必要です）';
@@ -1528,6 +1551,7 @@ function productLimitNote(p){
   if(Number(p.maxQtyPerOrder||0)>0)lines.push('お一人様 '+Number(p.maxQtyPerOrder)+' 点まで（1回のご注文あたり）');
   if(Number(p.maxQtyPerMember||0)>0)lines.push('お一人様合計 '+Number(p.maxQtyPerMember)+' 点まで（過去のご注文分を含みます。ログインが必要です）');
   if(p.minRank)lines.push(minRankLabel(p)+'の商品です');
+  if(isPointsOnly(p))lines.push(pointsText(requiredPointsOf(p))+'で交換できるポイント限定商品です（会員ログイン必須。送料・梱包料金は通常どおりかかります）');
   if(Number(p.smallDeliveryQtyThreshold||0)>0)lines.push(Number(p.smallDeliveryQtyThreshold)+' 点以上のご注文では小型配送（ネコポス等）は選べません');
   if(parcelSizeOfProduct(p)!=='small')lines.push('荷物サイズ'+parcelSizeOfProduct(p)+'のため、小型配送（ネコポス等）は選べません');
   else if(p.noSmallDelivery)lines.push('小型配送（ネコポス等）は選べません');
@@ -1666,8 +1690,9 @@ function registerLineFromProduct(p,siteTaxMode){
   const taxMode=(p.taxMode==='incl'||p.taxMode==='excl')?p.taxMode:(siteTaxMode==='excl'?'excl':'incl');
   return {
     productId:p.id, barcode:p.barcode||'', name:p.name,
-    unitPrice:p.salePrice!=null?Number(p.salePrice):Number(p.price||0),
-    qty:1, stock:Number(p.stock||0), taxMode,
+    unitPrice:p.pointsOnly?0:(p.salePrice!=null?Number(p.salePrice):Number(p.price||0)),
+    pointsOnly:!!p.pointsOnly, requiredPoints:p.pointsOnly?Math.max(0,Number(p.requiredPoints||0)):0,
+    qty:1, stock:Number(p.stock||0), taxMode:p.pointsOnly?'incl':taxMode,
   };
 }
 /* 同じ商品を続けて読み取ったら数量を増やす（明細は増やさない） */
@@ -1685,7 +1710,8 @@ function registerTotals(lines){
   const hasExcl=lines.some(l=>l.taxMode==='excl');
   const hasIncl=lines.some(l=>l.taxMode!=='excl');
   const taxMode=!hasExcl?'incl':(!hasIncl?'excl':'mixed');
-  return {subtotal,taxableBase,taxAmount,total:subtotal+taxAmount,taxMode};
+  const pointsOnlyPoints=lines.reduce((s,l)=>s+(l.pointsOnly?Number(l.requiredPoints||0)*Number(l.qty||0):0),0);
+  return {subtotal,taxableBase,taxAmount,total:subtotal+taxAmount,taxMode,pointsOnlyPoints};
 }
 /* REGISTER_LOGIC_END */
 /* LABEL_HTML_START */
@@ -1695,7 +1721,8 @@ function labelHtml(p,siteTaxMode){
   if(!p||!p.barcode)return '';
   const price=p.salePrice!=null?Number(p.salePrice):Number(p.price||0);
   const excl=(p.taxMode==='excl')||((p.taxMode!=='incl')&&siteTaxMode==='excl');
-  return `<div class="barcodeLabel"><div class="blName">${esc(p.name)}</div><div class="blPrice">${yen(price)}${excl?'<span class="blTax">（税別）</span>':''}</div>${code128Svg(p.barcode)}<div class="blNumber">${esc(p.barcode)}</div></div>`;
+  const priceText=p.pointsOnly?pointsText(p.requiredPoints)+'限定':yen(price)+(excl?'<span class="blTax">（税別）</span>':'');
+  return `<div class="barcodeLabel"><div class="blName">${esc(p.name)}</div><div class="blPrice">${priceText}</div>${code128Svg(p.barcode)}<div class="blNumber">${esc(p.barcode)}</div></div>`;
 }
 /* LABEL_HTML_END */
 /* REGISTER_RECEIPT_START */
@@ -1703,14 +1730,16 @@ function labelHtml(p,siteTaxMode){
    会員番号と付与ポイント／残高（会員紐付け時）。points は {granted,balance} または null */
 function registerReceiptHtml(order,shop,points,copyLabel){
   const o=order||{}; const s=shop||{};
-  const itemRows=(o.items||[]).map(it=>`<tr><td>${esc(it.name)}${it.taxMode==='excl'?'（税別）':''}<br>${yen(it.unitPrice)} × ${it.qty}</td><td class="rrNum">${yen(Number(it.unitPrice||0)*Number(it.qty||0))}</td></tr>`).join('');
+  const itemRows=(o.items||[]).map(it=>it.pointsOnly
+    ? `<tr><td>${esc(it.name)}（ポイント限定）<br>${pointsText(it.requiredPoints)} × ${it.qty}</td><td class="rrNum">${pointsText(Number(it.requiredPoints||0)*Number(it.qty||0))}</td></tr>`
+    : `<tr><td>${esc(it.name)}${it.taxMode==='excl'?'（税別）':''}<br>${yen(it.unitPrice)} × ${it.qty}</td><td class="rrNum">${yen(Number(it.unitPrice||0)*Number(it.qty||0))}</td></tr>`).join('');
   const taxExclOrder=o.taxMode==='excl'||o.taxMode==='mixed';
   const exclItemBase=(o.items||[]).reduce((sum,it)=>sum+(it.taxMode==='excl'?Number(it.unitPrice||0)*Number(it.qty||0):0),0);
   const taxLines=taxExclOrder
     ? `<tr><td>税別対象</td><td class="rrNum">${yen(o.taxableBase||0)}</td></tr>${o.taxMode==='mixed'?`<tr><td>税込対象</td><td class="rrNum">${yen(Number(o.subtotal||0)-exclItemBase)}</td></tr>`:''}<tr><td>消費税（10%）</td><td class="rrNum">${yen(o.taxAmount||0)}</td></tr>`
     : `<tr><td>内消費税（10%）</td><td class="rrNum">${yen(Math.floor(Number(o.total||0)*10/110))}</td></tr>`;
   const granted=points?Number(points.granted||0):Number(o.pointsGranted||0);
-  const memberLines=o.memberNumber?`<div class="rrSep"></div><div>会員番号：${esc(o.memberNumber)}</div>${granted>0?`<div>付与ポイント：${granted.toLocaleString('ja-JP')}ポイント</div>`:''}${points&&points.balance!=null?`<div>ポイント残高：${Number(points.balance).toLocaleString('ja-JP')}ポイント</div>`:''}`:'';
+  const memberLines=o.memberNumber?`<div class="rrSep"></div><div>会員番号：${esc(o.memberNumber)}</div>${Number(o.pointsOnlyPoints||0)>0?`<div>ポイント限定商品の交換：${pointsText(o.pointsOnlyPoints)}</div>`:''}${granted>0?`<div>付与ポイント：${granted.toLocaleString('ja-JP')}ポイント</div>`:''}${points&&points.balance!=null?`<div>ポイント残高：${Number(points.balance).toLocaleString('ja-JP')}ポイント</div>`:''}`:'';
   return `<div class="regReceipt">
     <div class="rrShop">${s.icon?`<img src="${esc(s.icon)}" alt="">`:''}${esc(s.name||'カードショップ')}</div>
     ${s.address?`<div class="rrMeta">${esc(s.address)}</div>`:''}
@@ -1751,7 +1780,7 @@ function myRankHtml(member){
     : '最高ランクです';
   return `<div class="pointCard"><h3 style="margin-top:0">会員ランク</h3>
     <div class="pointBalance">ランク：${rankIconHtml(r.tier,'rankIconLg')}${esc(rankDisplayName(r.tier))}</div>
-    <p class="mut">購入実績：${Number(r.count||0)} 回・累計 ${yen(r.amount||0)}（支払い済み注文・店頭販売含む）<br>${nextText}</p></div>`;
+    <p class="mut">購入実績：${Number(r.count||0)} 回・累計 ${yen(r.amount||0)}（支払い済み注文・店頭販売含む）<br>${nextText}${(()=>{const rate=myEarnRate();return '<br>ポイント付与レート：'+Number(rate.earnAmount).toLocaleString('ja-JP')+'円ごとに'+Number(rate.earnPoints).toLocaleString('ja-JP')+'ポイント'+(rate.rankOverride?'（'+esc(rankDisplayName(r.tier))+'のレート）':'');})()}</p></div>`;
 }
 function myPointsHtml(points){
   if(!points)return '';
@@ -1760,7 +1789,7 @@ function myPointsHtml(points){
   if(!st.enabled&&!points.balance&&!history.length)return '';
   return `<div class="pointCard"><h3 style="margin-top:0">ポイント</h3>
     <div class="pointBalance">${Number(points.balance||0).toLocaleString('ja-JP')} <small>ポイント</small></div>
-    <p class="mut">${st.enabled?`お買い物 ${Number(st.earnAmount).toLocaleString('ja-JP')}円ごとに ${Number(st.earnPoints).toLocaleString('ja-JP')}ポイント付与されます。店頭では会員証バーコードをご提示ください。${st.onlineEarnEnabled!==false?'オンライン注文でも貯まります（お支払い確定時に付与。対象はポイント利用後の商品代金で、送料・梱包料金は除きます）。':''}${st.onlineRedeemEnabled!==false?`オンライン注文では1ポイント=1円で使えます（${Number(st.redeemMin||1).toLocaleString('ja-JP')}ポイントから、商品小計の${Number(st.redeemMaxPercent||100)}%まで）。`:''}`:'ポイントの付与・使用は現在休止中です。'}</p>
+    <p class="mut">${st.enabled?`お買い物 ${Number(st.earnAmount).toLocaleString('ja-JP')}円ごとに ${Number(st.earnPoints).toLocaleString('ja-JP')}ポイント付与されます${st.rankOverride?'（現在のランクのレート）':''}。店頭では会員証バーコードをご提示ください。${st.onlineEarnEnabled!==false?'オンライン注文でも貯まります（お支払い確定時に付与。対象はポイント利用後の商品代金で、送料・梱包料金は除きます）。':''}${st.onlineRedeemEnabled!==false?`オンライン注文では1ポイント=1円で使えます（${Number(st.redeemMin||1).toLocaleString('ja-JP')}ポイントから、商品小計の${Number(st.redeemMaxPercent||100)}%まで）。`:''}`:'ポイントの付与・使用は現在休止中です。'}</p>
     ${pointHistoryHtml(history)}</div>`;
 }
 
@@ -1876,12 +1905,13 @@ function escAttr(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/"
 function badgesHtml(p){
   let h='';
   if(p.newBadge)h+='<span class="badge newb">新着</span>';
-  if(p.salePrice!=null)h+='<span class="badge sale">セール</span>';
+  if(p.salePrice!=null&&!isPointsOnly(p))h+='<span class="badge sale">セール</span>';
   if(p.soldOut)h+='<span class="badge stop">売り切れ</span>';
   h+=limitBadgesHtml(p);
   return h;
 }
 function priceHtml(p){
+  if(isPointsOnly(p))return `<span class="saleprice">${pointsText(requiredPointsOf(p))}</span>`;
   if(p.salePrice!=null)return `<span class="oldprice">${yen(p.price)}</span><span class="saleprice">${yen(p.salePrice)}</span>${taxTagFor(p)}`;
   return yen(p.price)+taxTagFor(p);
 }
@@ -1916,7 +1946,7 @@ function renderProducts(){
   list.forEach(p=>{
     const block=purchaseBlockReason(p);
     const d=document.createElement('div'); d.className='card'+(p.soldOut?' soldout':'');
-    d.innerHTML=`<div class="thumbWrap">${p.image?`<img class="thumb" loading="lazy" src="${p.image}" alt="">`:`<div class="thumbNone">${esc((p.name||'').slice(0,1))}</div>`}<div class="badgeRow">${badgesHtml(p)}</div><span class="pricePill">${yen(p.effectivePrice!=null?p.effectivePrice:p.price)}${itemTaxExcl(p)?" 税別":""}</span></div>
+    d.innerHTML=`<div class="thumbWrap">${p.image?`<img class="thumb" loading="lazy" src="${p.image}" alt="">`:`<div class="thumbNone">${esc((p.name||'').slice(0,1))}</div>`}<div class="badgeRow">${badgesHtml(p)}</div><span class="pricePill">${isPointsOnly(p)?pointsText(requiredPointsOf(p)):yen(p.effectivePrice!=null?p.effectivePrice:p.price)+(itemTaxExcl(p)?" 税別":"")}</span></div>
       <div class="cname">${esc(p.name)} <span class="mut">${esc(p.category||'')}</span></div>
       <div class="price">${priceHtml(p)}</div>
       <div class="sub">${stockHtml(p)}${p.condition?` <span class="mut">状態：${esc(p.condition)}</span>`:''}</div>
@@ -1949,7 +1979,8 @@ function pointSettingsClient(){
 function onlineEarnForecast(base){
   const st=pointSettingsClient();
   if(!memberToken||!st.enabled||st.onlineEarnEnabled===false)return null;
-  return Math.floor(Math.max(0,Number(base||0))/Math.max(1,Number(st.earnAmount||300)))*Math.max(1,Number(st.earnPoints||1));
+  const rate=myEarnRate();
+  return Math.floor(Math.max(0,Number(base||0))/rate.earnAmount)*rate.earnPoints;
 }
 function readPointsUsed(id){
   const el=document.getElementById(id);
@@ -1966,7 +1997,7 @@ function pointsAreaHtml(inputId){
   return `<label>ポイント利用（1ポイント=1円・${Number(st.redeemMin||1).toLocaleString('ja-JP')}ポイントから・商品小計の${Number(st.redeemMaxPercent||100)}%まで。送料・梱包料金には使えません）</label>
     <div class="row" style="align-items:center"><input id="${inputId}" type="number" min="0" step="1" value="0" style="width:140px;margin:0"><span>ポイント使う</span>
     <button type="button" class="btn" data-points-all="${inputId}">使える分を全て使う</button></div>
-    <p class="mut" style="margin:4px 0 0">ポイント残高：${bal!=null?Number(bal).toLocaleString('ja-JP')+'ポイント':'確認中…'}。利用分は注文確定時に差し引かれ、キャンセル時は返還されます。</p>`;
+    <p class="mut" style="margin:4px 0 0">ポイント残高：${bal!=null?Number(bal).toLocaleString('ja-JP')+'ポイント':'確認中…'}。利用は通常商品の商品小計に対してだけ使えます（ポイント限定商品の交換分は別に差し引かれます）。利用分は注文確定時に差し引かれ、キャンセル時は返還されます。</p>`;
 }
 function bindPointsArea(areaId,inputId,subtotalFn,onChange){
   const area=document.getElementById(areaId); if(!area)return;
@@ -1981,7 +2012,8 @@ function bindPointsArea(areaId,inputId,subtotalFn,onChange){
       const st=pointSettingsClient();
       const bal=myPointsBalance!=null?myPointsBalance:(myMember?Number(myMember.pointBalance||0):0);
       const maxByPercent=Math.floor(subtotalFn()*Number(st.redeemMaxPercent||100)/100);
-      inp.value=Math.max(0,Math.min(bal,maxByPercent));
+      const reserved=inputId==='cPointsUsed'?cartPointsOnlyTotal():0;
+      inp.value=Math.max(0,Math.min(bal-reserved,maxByPercent));
       onChange();
     };
   }
@@ -1992,6 +2024,7 @@ function orderPointsLines(o){
   const granted=Number(o.pointsGranted||0)>0&&!o.pointsGrantRevokedAt?Number(o.pointsGranted):0;
   let h='';
   if(used>0)h+=`ポイント利用（${used.toLocaleString('ja-JP')}ポイント）：−${yen(used)}<br>`;
+  if(Number(o.pointsOnlyPoints||0)>0)h+=`ポイント限定商品の交換：${pointsText(o.pointsOnlyPoints)}<br>`;
   if(granted>0)h+=`<span class="mut">付与ポイント：${granted.toLocaleString('ja-JP')}ポイント</span><br>`;
   else if(o.channel!=='store'&&o.onlinePointsEligible&&o.paid&&o.status!=='キャンセル'&&Number(o.pointsEarnBase||0)>0)h+='';
   return h;
@@ -2009,7 +2042,7 @@ function showDetail(id){
     <h2 style="margin-top:4px">${esc(p.name)}</h2>
     <p class="mut">${esc(p.category||'')}</p>
     <div class="price" style="font-size:26px">${priceHtml(p)}</div>
-    ${(()=>{const base=itemTaxExcl(p)?Number(p.effectivePrice||0)+Math.floor(Number(p.effectivePrice||0)/10):Number(p.effectivePrice||0);const f=onlineEarnForecast(base);return f!=null?`<p class="mut" style="margin:2px 0">獲得予定ポイント：${f.toLocaleString('ja-JP')}ポイント（1点・オンライン注文のお支払い確定時に付与）</p>`:'';})()}
+    ${isPointsOnly(p)?`<p class="mut" style="margin:2px 0">ポイント限定商品です。お金では購入できず、${pointsText(requiredPointsOf(p))}で交換できます（会員ログイン必須。送料・梱包料金は通常どおりかかります）${myMember?'。現在の残高：'+pointsText(myPointsBalance!=null?myPointsBalance:Number(myMember.pointBalance||0)):''}</p>`:(()=>{const base=itemTaxExcl(p)?Number(p.effectivePrice||0)+Math.floor(Number(p.effectivePrice||0)/10):Number(p.effectivePrice||0);const f=onlineEarnForecast(base);return f!=null?`<p class="mut" style="margin:2px 0">獲得予定ポイント：${f.toLocaleString('ja-JP')}ポイント（1点・オンライン注文のお支払い確定時に付与）</p>`:'';})()}
     <p>${stockHtml(p)}${p.stock>0?` <span class="mut">在庫 ${p.stock} 点</span>`:''}</p>
     ${productLimitNote(p)}
     ${p.condition?`<p><b>状態</b>：${esc(p.condition)}</p>`:''}
@@ -2287,6 +2320,8 @@ $('#prizeSubmit').onclick=async()=>{
 function saveCart(){try{localStorage.setItem('ecCart',JSON.stringify(cart));}catch(e){}}
 function updateCartCount(){const n=Object.values(cart).reduce((a,b)=>a+b,0);$('#cartCount').textContent=n?`(${n})`:'';const bn=$('#bnCartCount');if(bn){bn.textContent=n;bn.classList.toggle('hidden',!n);}}
 function cartEntries(){return Object.entries(cart).map(([id,qty])=>({product:pub?pub.products.find(p=>p.id===id):null,qty})).filter(e=>e.product);}
+function cartPointsOnlyTotal(){return cartEntries().reduce((sum,e)=>sum+(isPointsOnly(e.product)?requiredPointsOf(e.product)*e.qty:0),0);}
+function cartMoneySubtotal(){return cartEntries().reduce((sum,e)=>sum+(isPointsOnly(e.product)?0:Number(e.product.effectivePrice||0)*e.qty),0);}
 /* 在庫が減って買えなくなった分はカートから補正する */
 function pruneCart(){
   if(!pub)return;
@@ -2394,7 +2429,8 @@ function updateOrderSummary(){
   const box=$('#orderSummary'); if(!box||!pub)return;
   const entries=cartEntries();
   if(!entries.length){box.innerHTML='';return;}
-  const subtotal=entries.reduce((s,e)=>s+e.product.effectivePrice*e.qty,0);
+  const subtotal=cartMoneySubtotal();
+  const pointsOnlyTotal=cartPointsOnlyTotal();
   const method=selectedMethod();
   const pref=$('#cPrefecture').value;
   const cartSize=cartSizeUpClient(entries);
@@ -2406,8 +2442,8 @@ function updateOrderSummary(){
   /* 課税対象＝税別商品の明細合計＋（全体設定が税別なら送料＋梱包料金）。
      梱包料金は送料無料の条件を満たしても請求する。全体設定が税込なら送料未確定でも税額は確定する */
   const packing=clientPackingFee(method,entries);
-  const exclBase=entries.reduce((s,e)=>s+(itemTaxExcl(e.product)?e.product.effectivePrice*e.qty:0),0);
-  const anyExcl=entries.some(e=>itemTaxExcl(e.product)), anyIncl=entries.some(e=>!itemTaxExcl(e.product));
+  const exclBase=entries.reduce((s,e)=>s+(!isPointsOnly(e.product)&&itemTaxExcl(e.product)?e.product.effectivePrice*e.qty:0),0);
+  const anyExcl=entries.some(e=>!isPointsOnly(e.product)&&itemTaxExcl(e.product)), anyIncl=entries.some(e=>!isPointsOnly(e.product)&&!itemTaxExcl(e.product));
   /* ポイント利用：値引きを税別／税込明細へ金額比で按分し、税別分だけ課税対象を減らす（サーバーと同じ計算） */
   const used=readPointsUsed('cPointsUsed');
   const pointsOnExcl=subtotal>0?Math.round(used*exclBase/subtotal):0;
@@ -2417,7 +2453,9 @@ function updateOrderSummary(){
   const tax=taxAmountForBase(discountedExcl+(taxExcl()?(ship!==null?ship:0)+packing:0));
   const earnBase=discountedIncl+discountedExcl+Math.floor(discountedExcl/10);
   const forecast=onlineEarnForecast(earnBase);
-  box.innerHTML=`<div class="card" style="background:#faf8f3">商品小計：${yen(subtotal)}${anyExcl?(anyIncl?'（一部税別）':'（税別）'):''}<br>${used>0?`ポイント利用（${used.toLocaleString('ja-JP')}ポイント）：−${yen(used)}<br>`:''}荷物サイズ：${cartSize.effectiveSize}サイズ${cartSize.sizedUp?`<span class="mut">（${cartSize.smallOnly?`小型商品${cartSize.smallQty}個の合算（${cartSize.units} 単位）のため`:`合算 ${cartSize.units} 単位${cartSize.smallUnits>0?`・小型${cartSize.smallQty}個分を含む`:''}のため、最大の${cartSize.baseSize}サイズから`}サイズアップ）</span>`:`<span class="mut">（カート内で一番大きい商品のサイズ${cartSize.baseSize==='small'?'・小型は60サイズ基準':''}）</span>`}<br>送料${method?'（'+esc(deliveryMethodDisplayName(method,cartSize))+'）':''}：${shipText}${taxExcl()&&ship!==null&&ship>0?'（税別）':''}<br>梱包料金：${yen(packing)}${taxExcl()&&packing>0?'（税別）':''}<br>${taxKnown&&tax>0?`消費税（10%）：${yen(tax)}<br>`:''}<b>総合計：${ship===null?'―':yen(subtotal-used+ship+packing+tax)}</b>${forecast!=null?`<br><span class="mut">獲得予定ポイント：${forecast.toLocaleString('ja-JP')}ポイント（お支払い確定時に付与。対象はポイント利用後の商品代金で、送料・梱包料金は除きます）</span>`:''}</div>`;
+  const bal=myPointsBalance!=null?myPointsBalance:(myMember?Number(myMember.pointBalance||0):null);
+  const pointsShort=pointsOnlyTotal>0&&(!memberToken||(bal!=null&&pointsOnlyTotal+used>bal));
+  box.innerHTML=`<div class="card" style="background:#faf8f3">商品小計：${yen(subtotal)}${anyExcl?(anyIncl?'（一部税別）':'（税別）'):''}<br>${pointsOnlyTotal>0?`ポイント限定商品の交換：${pointsText(pointsOnlyTotal)}${bal!=null?'（残高 '+pointsText(bal)+'）':''}<br>`:''}${pointsShort?`<span class="err">${!memberToken?'ポイント限定商品はログインが必要です':'ポイントが不足しています（必要 '+pointsText(pointsOnlyTotal+used)+'）'}</span><br>`:''}${used>0?`ポイント利用（${used.toLocaleString('ja-JP')}ポイント）：−${yen(used)}<br>`:''}荷物サイズ：${cartSize.effectiveSize}サイズ${cartSize.sizedUp?`<span class="mut">（${cartSize.smallOnly?`小型商品${cartSize.smallQty}個の合算（${cartSize.units} 単位）のため`:`合算 ${cartSize.units} 単位${cartSize.smallUnits>0?`・小型${cartSize.smallQty}個分を含む`:''}のため、最大の${cartSize.baseSize}サイズから`}サイズアップ）</span>`:`<span class="mut">（カート内で一番大きい商品のサイズ${cartSize.baseSize==='small'?'・小型は60サイズ基準':''}）</span>`}<br>送料${method?'（'+esc(deliveryMethodDisplayName(method,cartSize))+'）':''}：${shipText}${taxExcl()&&ship!==null&&ship>0?'（税別）':''}<br>梱包料金：${yen(packing)}${taxExcl()&&packing>0?'（税別）':''}<br>${taxKnown&&tax>0?`消費税（10%）：${yen(tax)}<br>`:''}<b>総合計：${ship===null?'―':yen(subtotal-used+ship+packing+tax)}</b>${forecast!=null?`<br><span class="mut">獲得予定ポイント：${forecast.toLocaleString('ja-JP')}ポイント（お支払い確定時に付与。対象はポイント利用後の商品代金で、送料・梱包料金は除きます）</span>`:''}</div>`;
 }
 function renderCart(){
   const area=$('#cartArea');
@@ -2426,17 +2464,21 @@ function renderCart(){
   $('#cartFormWrap').classList.remove('hidden');
   let subtotal=0;
   const rows=entries.map(e=>{
-    const line=e.product.effectivePrice*e.qty; subtotal+=line;
-    const excl=itemTaxExcl(e.product);
-    return `<tr><td>${e.product.image?`<img class="thumb-s" src="${e.product.image}" alt="">`:''} ${esc(e.product.name)}<br>${limitBadgesHtml(e.product)}</td><td>${yen(e.product.effectivePrice)}${excl?'（税別）':''}</td>
+    const po=isPointsOnly(e.product);
+    const line=po?0:e.product.effectivePrice*e.qty; subtotal+=line;
+    const excl=!po&&itemTaxExcl(e.product);
+    return `<tr><td>${e.product.image?`<img class="thumb-s" src="${e.product.image}" alt="">`:''} ${esc(e.product.name)}<br>${limitBadgesHtml(e.product)}</td><td>${po?pointsText(requiredPointsOf(e.product)):yen(e.product.effectivePrice)+(excl?'（税別）':'')}</td>
     <td><input type="number" min="1" max="${Math.max(1,Math.min(e.product.stock,Number(e.product.maxQtyPerOrder||0)>0?Number(e.product.maxQtyPerOrder):e.product.stock))}" value="${e.qty}" style="width:76px" data-qty="${e.product.id}"></td>
-    <td>${yen(line)}${excl?'（税別）':''}</td><td><button class="btn" data-del="${e.product.id}">削除</button></td></tr>`;
+    <td>${po?pointsText(requiredPointsOf(e.product)*e.qty):yen(line)+(excl?'（税別）':'')}</td><td><button class="btn" data-del="${e.product.id}">削除</button></td></tr>`;
   }).join('');
-  const anyExcl=entries.some(e=>itemTaxExcl(e.product)), anyIncl=entries.some(e=>!itemTaxExcl(e.product));
+  const anyExcl=entries.some(e=>!isPointsOnly(e.product)&&itemTaxExcl(e.product)), anyIncl=entries.some(e=>!isPointsOnly(e.product)&&!itemTaxExcl(e.product));
   const blocks=entries.map(e=>purchaseBlockReason(e.product)).filter(Boolean);
+  const poTotal=cartPointsOnlyTotal();
+  const balNow=myPointsBalance!=null?myPointsBalance:(myMember?Number(myMember.pointBalance||0):null);
+  if(poTotal>0&&myMember&&balNow!=null&&poTotal>balNow&&!blocks.some(b=>b.includes('ポイントが不足')))blocks.push('ポイントが不足しています（必要 '+pointsText(poTotal)+'・残高 '+pointsText(balNow)+'）');
   const submitBtn=$('#submitOrder'); if(submitBtn)submitBtn.disabled=blocks.length>0;
   area.innerHTML=`${blocks.length?`<div class="err">${blocks.map(esc).join('<br>')}</div>`:''}<table><tr><th>商品</th><th>価格</th><th>数量</th><th>小計</th><th></th></tr>${rows}</table>
-    <p style="text-align:right">商品小計：${yen(subtotal)}${anyExcl?(anyIncl?'（一部税別）':'（税別）'):''}<br><span class="mut">送料・梱包料金は配送方法と都道府県で変わります。下の注文フォームで選ぶと、送料・梱包料金${(anyExcl||taxExcl())?'と消費税':''}と総合計が表示されます。</span></p>`;
+    <p style="text-align:right">商品小計：${yen(subtotal)}${anyExcl?(anyIncl?'（一部税別）':'（税別）'):''}${poTotal>0?`<br>ポイント限定商品の交換：${pointsText(poTotal)}`:''}<br><span class="mut">送料・梱包料金は配送方法と都道府県で変わります。下の注文フォームで選ぶと、送料・梱包料金${(anyExcl||taxExcl())?'と消費税':''}と総合計が表示されます。</span></p>`;
   area.querySelectorAll('[data-qty]').forEach(inp=>inp.onchange=()=>{
     const p=pub.products.find(x=>x.id===inp.dataset.qty);
     let v=Math.max(1,parseInt(inp.value)||1);
@@ -2446,7 +2488,7 @@ function renderCart(){
   });
   area.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{delete cart[b.dataset.del];saveCart();updateCartCount();renderCart();});
   renderMethodOptions();
-  bindPointsArea('pointsArea','cPointsUsed',()=>cartEntries().reduce((s,e)=>s+e.product.effectivePrice*e.qty,0),updateOrderSummary);
+  bindPointsArea('pointsArea','cPointsUsed',()=>cartMoneySubtotal(),updateOrderSummary);
   updateOrderSummary();
   prefillCustomer();
 }
@@ -2486,11 +2528,11 @@ attachZipFill('cPostal','cPrefecture','cAddress');
 attachZipFill('rPostal','rPrefecture','rAddress');
 let myMember=null;
 async function prefillCustomer(){
-  if(!memberToken){bindPointsArea('pointsArea','cPointsUsed',()=>cartEntries().reduce((s,e)=>s+e.product.effectivePrice*e.qty,0),updateOrderSummary);return;}
+  if(!memberToken){bindPointsArea('pointsArea','cPointsUsed',()=>cartMoneySubtotal(),updateOrderSummary);return;}
   try{
     const r=await api('/api/member/me',{headers:mHead()});myMember=r.member;
     myPointsBalance=r.points?Number(r.points.balance||0):Number(r.member.pointBalance||0);
-    bindPointsArea('pointsArea','cPointsUsed',()=>cartEntries().reduce((s,e)=>s+e.product.effectivePrice*e.qty,0),updateOrderSummary);
+    bindPointsArea('pointsArea','cPointsUsed',()=>cartMoneySubtotal(),updateOrderSummary);
     updateOrderSummary();
     if(myMember){
       if(!$('#cName').value)$('#cName').value=myMember.name||'';
@@ -3102,7 +3144,9 @@ window.startAdditionalChargeCheckout=async(number,phone,chargeId)=>{
 
 /* ---- 注文詳細の表示（お客様向け） ---- */
 function orderHtml(o,allowPay){
-  const items=(o.items||[]).map(it=>`<tr><td>${it.image?`<img class="thumb-s" src="${it.image}" alt="">`:''} ${esc(it.name)}</td><td>${yen(it.unitPrice)}${orderItemTaxExcl(o,it)?'（税別）':''}</td><td>${it.qty}</td><td>${yen(it.unitPrice*it.qty)}${orderItemTaxExcl(o,it)?'（税別）':''}</td></tr>`).join('');
+  const items=(o.items||[]).map(it=>it.pointsOnly
+    ? `<tr><td>${it.image?`<img class="thumb-s" src="${it.image}" alt="">`:''} ${esc(it.name)} <span class="badge sale">${pointsText(it.requiredPoints)}限定</span></td><td>${pointsText(it.requiredPoints)}</td><td>${it.qty}</td><td>${pointsText(Number(it.requiredPoints||0)*Number(it.qty||0))}</td></tr>`
+    : `<tr><td>${it.image?`<img class="thumb-s" src="${it.image}" alt="">`:''} ${esc(it.name)}</td><td>${yen(it.unitPrice)}${orderItemTaxExcl(o,it)?'（税別）':''}</td><td>${it.qty}</td><td>${yen(it.unitPrice*it.qty)}${orderItemTaxExcl(o,it)?'（税別）':''}</td></tr>`).join('');
   const payLine=o.status==='キャンセル'?'キャンセルされました'+(o.cancelReason?`（${esc(o.cancelReason)}）`:'')+(o.refundRequired?'／返金手続き中です':o.stripeRefundId||o.refundedAt?'／返金手続き済みです':'')
     :o.paid?`お支払い済み${Number(o.additionalChargesUnpaidTotal||0)>0?'（追加請求のお支払いが残っています）':''}${o.paidAt?`（${fmtDate(o.paidAt)}）`:''}`
     :(pub.stripeEnabled&&o.payMethod==='stripe')?'お支払いが完了していません'
@@ -3802,7 +3846,7 @@ function markdownPreviewHtml(r){
 /* ラベル印刷状態：未印刷／価格変更あり（印刷時の価格と現在のラベル価格が違う）／印刷済み。
    価格未設定の下書きは価格変更の対象外（価格が決まってから判定する） */
 let labelFilter='all';
-function labelPriceOf(p){return p.priceSet===false?null:(p.salePrice!=null?Number(p.salePrice):Number(p.price||0));}
+function labelPriceOf(p){if(p.pointsOnly)return Number(p.requiredPoints||0)>0?Number(p.requiredPoints):null;return p.priceSet===false?null:(p.salePrice!=null?Number(p.salePrice):Number(p.price||0));}
 function labelStatusOf(p){
   if(!p.labelPrintedAt)return 'unprinted';
   const cur=labelPriceOf(p);
@@ -3912,7 +3956,7 @@ function renderAdminProducts(){
   box.innerHTML=shown.map(p=>`<div class="card" style="margin-bottom:8px">
     <div class="row" style="justify-content:space-between">
       <div>${p.image?`<img class="thumb-s" src="${p.image}" alt="">`:''} <b>${esc(p.name)}</b> <span class="mut">${esc(p.category||'')}</span>
-      <br>${p.salePrice!=null?`<span class="oldprice">${yen(p.price)}</span><span class="saleprice">${yen(p.salePrice)}</span>${discountPercentOf(p)?` <span class="badge sale">${discountPercentOf(p)}%引き</span>`:''}`:yen(p.price)}${itemTaxExcl(p)?'（税別）':''}${p.prizeFor?'':` <button type="button" class="btn" onclick="toggleQuickPrice('${p.id}')">価格を変更</button>`}
+      <br>${isPointsOnly(p)?`<span class="badge sale">${pointsText(requiredPointsOf(p))}限定</span> ポイント限定商品`:p.salePrice!=null?`<span class="oldprice">${yen(p.price)}</span><span class="saleprice">${yen(p.salePrice)}</span>${discountPercentOf(p)?` <span class="badge sale">${discountPercentOf(p)}%引き</span>`:''}`:yen(p.price)}${!isPointsOnly(p)&&itemTaxExcl(p)?'（税別）':''}${p.prizeFor||isPointsOnly(p)?'':` <button type="button" class="btn" onclick="toggleQuickPrice('${p.id}')">価格を変更</button>`}
       ／ 在庫 ${p.stock} 点${p.soldOut?'（売り切れ）':''} ／ ${p.active?'公開中':'停止'} ／ 消費税：${p.taxMode==='excl'?'税別':(p.taxMode==='incl'?'税込み':'全体設定に従う')}${Number(p.maxQtyPerOrder||0)>0?` ／ お一人様${Number(p.maxQtyPerOrder)}点まで`:''}${Number(p.maxQtyPerMember||0)>0?` ／ 累計${Number(p.maxQtyPerMember)}点まで`:''}${p.minRank?` ／ ${rankIconHtml(rankTierById(p.minRank),'rankIconSm')}${esc(minRankLabel(p))}`:''}${p.newBadge?' ／ 新着':''}${parcelSizeOfProduct(p)!=='small'?` ／ 荷物サイズ${parcelSizeOfProduct(p)}（小型配送不可）`:' ／ 荷物サイズ小型'}${Number(p.smallDeliveryQtyThreshold||0)>0?` ／ ${Number(p.smallDeliveryQtyThreshold)}点以上は小型配送不可`:''}${(()=>{const n=allowedMethodNames(p,adminData.deliveryMethods);return n?` ／ 発送方法：${n.length?esc(n.join('・'))+'のみ':'制限あり'}`:'';})()}${p.packingFeeMode==='add'?` ／ 梱包料金追加 ${yen(p.packingFee)}/点`:p.packingFeeMode==='only'?` ／ 梱包料金 ${yen(p.packingFee)}/点のみ`:p.packingFeeMode==='none'?' ／ 梱包料金なし':''}${p.prizeFor?' ／ オークション落札分（落札者専用・非公開）':''}${labelBadgeHtml(p)}
       <br>商品バーコード：<span class="productBarcode">${esc(p.barcode||'―')}</span>${p.lastPriceChange?`<br><span class="mut">最終価格変更：${esc(p.lastPriceChange.note||'')} ${p.lastPriceChange.from!=null?yen(p.lastPriceChange.from)+' → ':''}${p.lastPriceChange.to!=null?yen(p.lastPriceChange.to):''}（${esc(fmtDate(p.lastPriceChange.at))}）</span>`:''}</div>
       <div class="row">
@@ -4122,6 +4166,7 @@ window.editProduct=id=>{
   $('#eTaxMode').value=(p.taxMode==='incl'||p.taxMode==='excl')?p.taxMode:''; updateProductTaxNotes();
   $('#eMaxQty').value=Number(p.maxQtyPerOrder||0); $('#eMaxQtyMember').value=Number(p.maxQtyPerMember||0);
   renderMinRankOptions(); $('#eMinRank').value=(rankTiers()[0]&&p.minRank===rankTiers()[0].id)?'member':(p.minRank||'');
+  $('#ePointsOnly').checked=!!p.pointsOnly; $('#eRequiredPoints').value=Number(p.requiredPoints||0);
   $('#eNewBadge').checked=!!p.newBadge; $('#eNoSmall').checked=!!p.noSmallDelivery; $('#eSmallQtyTh').value=Number(p.smallDeliveryQtyThreshold||0);
   $('#eParcelSize').value=parcelSizeOfProduct(p);
   renderAllowedMethodChecks('e',allowedMethodIdsOfProduct(p));
@@ -4131,12 +4176,12 @@ window.editProduct=id=>{
   /* ラベルは編集中の商品名・価格で印刷する（バーコード番号は発行済みのものを使う） */
   const eqBtn=$('#eQueueLabel');
   if(eqBtn){eqBtn.classList.toggle('hidden',!cloudPrntEnabled('label'));eqBtn.onclick=()=>queueProductLabel(id);}
-  $('#ePrintLabel').onclick=()=>printLabels([{id:p.id,priceSet:p.priceSet,name:$('#eName').value.trim()||p.name,price:Number($('#ePrice').value||0),salePrice:$('#eSalePrice').value==='' ? null : Number($('#eSalePrice').value),taxMode:$('#eTaxMode').value,barcode:p.barcode}]);
+  $('#ePrintLabel').onclick=()=>printLabels([{id:p.id,priceSet:p.priceSet,name:$('#eName').value.trim()||p.name,price:Number($('#ePrice').value||0),salePrice:$('#eSalePrice').value==='' ? null : Number($('#eSalePrice').value),taxMode:$('#eTaxMode').value,barcode:p.barcode,pointsOnly:$('#ePointsOnly').checked,requiredPoints:Number($('#eRequiredPoints').value||0)}]);
   $('#eSave').onclick=async()=>{
     const eAllowed=readAllowedMethodSelection('e');
     if(Array.isArray(eAllowed)&&!eAllowed.length){msg('発送できる配送方法を1つ以上選んでください（全て可の場合は「全ての配送方法で発送可」にチェックしてください）');return;}
     try{
-      const body={allowedDeliveryMethodIds:eAllowed,name:$('#eName').value.trim(),category:$('#eCat').value.trim(),price:Number($('#ePrice').value||0),salePrice:$('#eSalePrice').value===''?'':Number($('#eSalePrice').value),stock:Number($('#eStock').value||0),condition:$('#eCondition').value,description:$('#eDesc').value,newBadge:$('#eNewBadge').checked,noSmallDelivery:$('#eNoSmall').checked,parcelSize:$('#eParcelSize').value,smallDeliveryQtyThreshold:Number($('#eSmallQtyTh').value||0),packingFeeMode:$('#ePackingMode').value,packingFee:Number($('#ePackingFee').value||0),taxMode:$('#eTaxMode').value,maxQtyPerOrder:Number($('#eMaxQty').value||0),maxQtyPerMember:Number($('#eMaxQtyMember').value||0),minRank:$('#eMinRank').value,active:$('#eActive').value==='1'};
+      const body={allowedDeliveryMethodIds:eAllowed,name:$('#eName').value.trim(),category:$('#eCat').value.trim(),price:Number($('#ePrice').value||0),salePrice:$('#eSalePrice').value===''?'':Number($('#eSalePrice').value),stock:Number($('#eStock').value||0),condition:$('#eCondition').value,description:$('#eDesc').value,newBadge:$('#eNewBadge').checked,noSmallDelivery:$('#eNoSmall').checked,parcelSize:$('#eParcelSize').value,smallDeliveryQtyThreshold:Number($('#eSmallQtyTh').value||0),packingFeeMode:$('#ePackingMode').value,packingFee:Number($('#ePackingFee').value||0),taxMode:$('#eTaxMode').value,maxQtyPerOrder:Number($('#eMaxQty').value||0),maxQtyPerMember:Number($('#eMaxQtyMember').value||0),minRank:$('#eMinRank').value,pointsOnly:$('#ePointsOnly').checked,requiredPoints:Number($('#eRequiredPoints').value||0),active:$('#eActive').value==='1'};
       const url=$('#eImageUrl').value.trim(); if(url)body.imageUrl=url;
       await api('/api/admin/products/'+id,{method:'PUT',headers:aHead(),body:JSON.stringify(body)});
       $('#aProductEdit').classList.add('hidden');
@@ -4170,7 +4215,7 @@ $('#aAddProduct').onclick=async()=>{
   if(!name){msg('商品名を入力してください');return;}
   const aAllowed=readAllowedMethodSelection('a');
   if(Array.isArray(aAllowed)&&!aAllowed.length){msg('発送できる配送方法を1つ以上選んでください（全て可の場合は「全ての配送方法で発送可」にチェックしてください）');return;}
-  const body={allowedDeliveryMethodIds:aAllowed,name,category:$('#aCat').value.trim(),price:Number($('#aPrice').value||0),salePrice:$('#aSalePrice').value===''?'':Number($('#aSalePrice').value),stock:Number($('#aStock').value||0),condition:$('#aCondition').value,description:$('#aDesc').value,newBadge:$('#aNewBadge').checked,noSmallDelivery:$('#aNoSmall').checked,parcelSize:$('#aParcelSize').value,smallDeliveryQtyThreshold:Number($('#aSmallQtyTh').value||0),packingFeeMode:$('#aPackingMode').value,packingFee:Number($('#aPackingFee').value||0),taxMode:$('#aTaxMode').value,maxQtyPerOrder:Number($('#aMaxQty').value||0),maxQtyPerMember:Number($('#aMaxQtyMember').value||0),minRank:$('#aMinRank').value};
+  const body={allowedDeliveryMethodIds:aAllowed,name,category:$('#aCat').value.trim(),price:Number($('#aPrice').value||0),salePrice:$('#aSalePrice').value===''?'':Number($('#aSalePrice').value),stock:Number($('#aStock').value||0),condition:$('#aCondition').value,description:$('#aDesc').value,newBadge:$('#aNewBadge').checked,noSmallDelivery:$('#aNoSmall').checked,parcelSize:$('#aParcelSize').value,smallDeliveryQtyThreshold:Number($('#aSmallQtyTh').value||0),packingFeeMode:$('#aPackingMode').value,packingFee:Number($('#aPackingFee').value||0),taxMode:$('#aTaxMode').value,maxQtyPerOrder:Number($('#aMaxQty').value||0),maxQtyPerMember:Number($('#aMaxQtyMember').value||0),minRank:$('#aMinRank').value,pointsOnly:$('#aPointsOnly').checked,requiredPoints:Number($('#aRequiredPoints').value||0)};
   const url=$('#aImageUrl').value.trim(); if(url)body.imageUrl=url;
   try{
     const r=await api('/api/admin/products',{method:'POST',headers:aHead(),body:JSON.stringify(body)});
@@ -4179,7 +4224,7 @@ $('#aAddProduct').onclick=async()=>{
       const data=await openCropEditor(file);
       if(data)await uploadProductImageData(r.product.id,data);
     }
-    $('#aName').value='';$('#aCat').value='';$('#aPrice').value='';$('#aSalePrice').value='';$('#aStock').value=1;$('#aCondition').value='';$('#aDesc').value='';$('#aNewBadge').checked=false;$('#aNoSmall').checked=false;$('#aParcelSize').value='small';$('#aSmallQtyTh').value=0;$('#aPackingMode').value='';$('#aPackingFee').value=0;$('#aTaxMode').value='';$('#aMaxQty').value=0;$('#aMaxQtyMember').value=0;$('#aMinRank').value='';renderAllowedMethodChecks('a',null);updateProductTaxNotes();$('#aImage').value='';$('#aImageUrl').value='';
+    $('#aName').value='';$('#aCat').value='';$('#aPrice').value='';$('#aSalePrice').value='';$('#aStock').value=1;$('#aCondition').value='';$('#aDesc').value='';$('#aNewBadge').checked=false;$('#aNoSmall').checked=false;$('#aParcelSize').value='small';$('#aSmallQtyTh').value=0;$('#aPackingMode').value='';$('#aPackingFee').value=0;$('#aTaxMode').value='';$('#aMaxQty').value=0;$('#aMaxQtyMember').value=0;$('#aMinRank').value='';$('#aPointsOnly').checked=false;$('#aRequiredPoints').value=0;renderAllowedMethodChecks('a',null);updateProductTaxNotes();$('#aImage').value='';$('#aImageUrl').value='';
     if(r.product&&productTab!=='all'&&productTabOf(r.product)!==productTab)productTab=productTabOf(r.product);
     msg('商品を登録しました（商品バーコード：'+(r.product&&r.product.barcode?r.product.barcode:'―')+'）',1); reloadAdminKeepingPlace(); loadPublic();
   }catch(e){msg(e.message);}
@@ -4307,6 +4352,7 @@ function renderSalesAnalytics(r){
       <div class="kpiCard"><div class="kpiLabel">返金${net.disputes?'・紛争':''}</div><div class="kpiValue">−${yen((net.refunds||0)+(net.disputes||0))}</div><div class="kpiSub">返金 ${yen(net.refunds||0)}${net.disputes?'／紛争 '+yen(net.disputes):''}</div></div>
       <div class="kpiCard"><div class="kpiLabel">純売上${estimated?'（概算）':''}</div><div class="kpiValue">${yen(net.total)}</div><div class="kpiSub">総売上−手数料−返金</div></div>
       <div class="kpiCard"><div class="kpiLabel">ポイント利用（売上から差引済み）</div><div class="kpiValue">−${yen(k.pointsDiscount||0)}</div><div class="kpiSub">${Number(k.pointsDiscountCount||0)}件の注文で利用</div></div>
+      <div class="kpiCard"><div class="kpiLabel">ポイント限定商品の交換（売上外）</div><div class="kpiValue">${pointsText(k.pointsOnlyPoints||0)}</div><div class="kpiSub">${Number(k.pointsOnlyCount||0)}件の注文・${Number(k.pointsOnlyQty||0)}点</div></div>
       <div class="kpiCard"><div class="kpiLabel">平均単価</div><div class="kpiValue">${yen(k.average)}</div><div class="kpiSub">1件あたり</div></div>
       <div class="kpiCard"><div class="kpiLabel">オンライン売上</div><div class="kpiValue">${yen(k.onlineTotal)}</div><div class="kpiSub">${k.onlineCount}件</div></div>
       <div class="kpiCard"><div class="kpiLabel">店頭売上</div><div class="kpiValue">${yen(k.storeTotal)}</div><div class="kpiSub">${k.storeCount}件</div></div>
@@ -4817,7 +4863,7 @@ function renderRegister(){
     totalsBox.innerHTML='';
   }else{
     linesBox.innerHTML='<table class="regLines"><tr><th>商品</th><th class="regNum">単価</th><th class="regNum">数量</th><th class="regNum">金額</th><th></th></tr>'+
-      registerLines.map((l,i)=>`<tr${l.qty>l.stock?' class="regOver"':''}><td><b>${esc(l.name)}</b><br><span class="productBarcode">${esc(l.barcode)}</span>${l.taxMode==='excl'?'（税別）':''}<br><span class="mut">在庫 ${l.stock} 点${l.qty>l.stock?'（在庫不足）':''}</span></td><td class="regNum">${yen(l.unitPrice)}</td><td class="regNum"><input class="regQty" type="number" min="1" max="999" step="1" value="${l.qty}" data-reg-qty="${i}"></td><td class="regNum">${yen(l.unitPrice*l.qty)}</td><td><button type="button" class="btn" data-reg-del="${i}">削除</button></td></tr>`).join('')+'</table>';
+      registerLines.map((l,i)=>`<tr${l.qty>l.stock?' class="regOver"':''}><td><b>${esc(l.name)}</b><br><span class="productBarcode">${esc(l.barcode)}</span>${l.pointsOnly?'（ポイント限定）':(l.taxMode==='excl'?'（税別）':'')}<br><span class="mut">在庫 ${l.stock} 点${l.qty>l.stock?'（在庫不足）':''}</span></td><td class="regNum">${l.pointsOnly?pointsText(l.requiredPoints):yen(l.unitPrice)}</td><td class="regNum"><input class="regQty" type="number" min="1" max="999" step="1" value="${l.qty}" data-reg-qty="${i}"></td><td class="regNum">${l.pointsOnly?pointsText(Number(l.requiredPoints||0)*l.qty):yen(l.unitPrice*l.qty)}</td><td><button type="button" class="btn" data-reg-del="${i}">削除</button></td></tr>`).join('')+'</table>';
     linesBox.querySelectorAll('[data-reg-qty]').forEach(inp=>{
       inp.addEventListener('change',()=>{
         const i=Number(inp.dataset.regQty);
@@ -4838,11 +4884,16 @@ function renderRegister(){
     if(registerMember&&adminData&&adminData.settings){
       const st=adminData.settings;
       if(st.pointsEnabled!==false){
-        const earned=Math.floor(t.total/Math.max(1,st.pointEarnAmount||300))*Math.max(1,st.pointEarnPoints||1);
-        pointsLine=`<div>付与予定ポイント：${earned.toLocaleString('ja-JP')}ポイント</div>`;
+        const tier=registerMember.rank?registerMember.rank.tier:null;
+        const rate=(tier&&Number(tier.pointEarnAmount)>0&&Number(tier.pointEarnPoints)>0)
+          ? {earnAmount:Number(tier.pointEarnAmount),earnPoints:Number(tier.pointEarnPoints)}
+          : {earnAmount:Math.max(1,st.pointEarnAmount||300),earnPoints:Math.max(1,st.pointEarnPoints||1)};
+        const earned=Math.floor(t.total/rate.earnAmount)*rate.earnPoints;
+        pointsLine=`<div>付与予定ポイント：${earned.toLocaleString('ja-JP')}ポイント（${rate.earnAmount.toLocaleString('ja-JP')}円ごとに${rate.earnPoints.toLocaleString('ja-JP')}ポイント）</div>`;
       }else pointsLine='<div>ポイント付与は現在停止中です</div>';
     }
-    totalsBox.innerHTML=`<div>小計：${yen(t.subtotal)}</div>${taxLine}${pointsLine}<div class="regGrandTotal">合計 ${yen(t.total)}</div>`;
+    const poShort=t.pointsOnlyPoints>0&&(!registerMember||Number(registerMember.pointBalance||0)<t.pointsOnlyPoints);
+    totalsBox.innerHTML=`<div>小計：${yen(t.subtotal)}</div>${t.pointsOnlyPoints>0?`<div>ポイント限定商品の交換：${pointsText(t.pointsOnlyPoints)}${registerMember?'（残高 '+pointsText(registerMember.pointBalance||0)+'）':'（会員証の読み取りが必要です）'}</div>`:''}${poShort?'<div class="err">ポイントが不足しています</div>':''}${taxLine}${pointsLine}<div class="regGrandTotal">合計 ${yen(t.total)}</div>`;
   }
   const lastBox=$('#regLastSale');
   if(lastBox){
@@ -5010,7 +5061,9 @@ window.voidRegisterSale=async id=>{
 
 /* 注文管理 */
 function adminOrderCardHtml(o,interactive){
-  const items=(o.items||[]).map(it=>`<tr><td>${it.image?`<img class="thumb-s" src="${it.image}" alt="">`:''} ${esc(it.name)}</td><td>${yen(it.unitPrice)}${orderItemTaxExcl(o,it)?'（税別）':''}</td><td>${it.qty}</td><td>${yen(it.unitPrice*it.qty)}${orderItemTaxExcl(o,it)?'（税別）':''}</td></tr>`).join('');
+  const items=(o.items||[]).map(it=>it.pointsOnly
+    ? `<tr><td>${it.image?`<img class="thumb-s" src="${it.image}" alt="">`:''} ${esc(it.name)} <span class="badge sale">${pointsText(it.requiredPoints)}限定</span></td><td>${pointsText(it.requiredPoints)}</td><td>${it.qty}</td><td>${pointsText(Number(it.requiredPoints||0)*Number(it.qty||0))}</td></tr>`
+    : `<tr><td>${it.image?`<img class="thumb-s" src="${it.image}" alt="">`:''} ${esc(it.name)}</td><td>${yen(it.unitPrice)}${orderItemTaxExcl(o,it)?'（税別）':''}</td><td>${it.qty}</td><td>${yen(it.unitPrice*it.qty)}${orderItemTaxExcl(o,it)?'（税別）':''}</td></tr>`).join('');
   const isStore=o.channel==='store';
   const addUnpaid=Number(o.additionalChargesUnpaidTotal||0);
   const addUnpaidBadge=(!isStore&&addUnpaid>0&&o.status!=='キャンセル')
@@ -5204,7 +5257,9 @@ window.printReceipt=id=>{
   const tax=taxExclOrder?Number(o.taxAmount||0)+Math.floor(paidChargeTotal*10/110):Math.floor(grandTotal*10/110);
   const taxBase=(o.taxableBase!==undefined&&o.taxableBase!==null)?Number(o.taxableBase):Number(o.subtotal||0)+Number(o.shippingFee||0)+Number(o.packingFee||0);
   const payLabel=o.channel==='store'?(o.paymentMethod||'現金'):(o.payMethod==='points'?'ポイント払い':(o.payMethod==='stripe'?'クレジットカード払い':'銀行振込等'));
-  const itemRows=(o.items||[]).map(it=>`<tr><td>${esc(it.name)}${orderItemTaxExcl(o,it)?'（税別）':''}</td><td class="r-num">${it.qty}</td><td class="r-num">${yen(it.unitPrice)}</td><td class="r-num">${yen(it.unitPrice*it.qty)}</td></tr>`).join('');
+  const itemRows=(o.items||[]).map(it=>it.pointsOnly
+    ? `<tr><td>${esc(it.name)}（ポイント限定）</td><td class="r-num">${it.qty}</td><td class="r-num">${pointsText(it.requiredPoints)}</td><td class="r-num">${pointsText(Number(it.requiredPoints||0)*Number(it.qty||0))}</td></tr>`
+    : `<tr><td>${esc(it.name)}${orderItemTaxExcl(o,it)?'（税別）':''}</td><td class="r-num">${it.qty}</td><td class="r-num">${yen(it.unitPrice)}</td><td class="r-num">${yen(it.unitPrice*it.qty)}</td></tr>`).join('');
   // 1回の印刷でお客様用＋店用控えの2ページ（設定で店用控えを切ると1ページ）
   const receiptCopyHtml=copyLabel=>`<div class="receiptCopy"><div class="receipt">
     ${copyLabel?`<div class="r-copyLabel">（${esc(copyLabel)}）</div>`:''}
@@ -5218,6 +5273,7 @@ window.printReceipt=id=>{
       ${itemRows}
       ${o.channel==='store'?'':`<tr><td colspan="3">送料（${esc(o.deliveryMethodName||'配送')}）${orderShippingTaxSuffix(o)}</td><td class="r-num">${yen(o.shippingFee)}</td></tr>`}
       ${Number(o.packingFee||0)>0?`<tr><td colspan="3">梱包料金${orderPackingTaxSuffix(o)}</td><td class="r-num">${yen(o.packingFee)}</td></tr>`:''}
+      ${Number(o.pointsOnlyPoints||0)>0?`<tr><td colspan="3">ポイント限定商品の交換</td><td class="r-num">${pointsText(o.pointsOnlyPoints)}</td></tr>`:''}
       ${Number(o.pointsUsed||0)>0?`<tr><td colspan="3">ポイント利用（${Number(o.pointsUsed).toLocaleString('ja-JP')}ポイント）</td><td class="r-num">−${yen(o.pointsUsed)}</td></tr>`:''}
       ${paidCharges.map(c=>`<tr><td colspan="3">追加請求（${esc(c.reason||'追加分')}）</td><td class="r-num">${yen(c.amount)}</td></tr>`).join('')}
       ${taxExclOrder?`<tr><td colspan="3">消費税（10%）</td><td class="r-num">${yen(tax)}</td></tr>`:''}
@@ -5367,7 +5423,7 @@ function renderAdminMemberDetail(r){
   const box=$('#aMemberDetail'); if(!box)return;
   const forms=m.withdrawn?'<p class="mut">退会済みの会員のため、ポイント操作はできません（残高は失効済みです）。</p>':`
     <h4 style="margin:12px 0 4px">ポイント付与（店頭購入）</h4>
-    ${st.enabled?`<p class="mut" style="margin:0 0 6px">購入金額 ${Number(st.earnAmount).toLocaleString('ja-JP')}円ごとに ${Number(st.earnPoints).toLocaleString('ja-JP')}ポイント（端数切り捨て）</p>
+    ${st.enabled?`<p class="mut" style="margin:0 0 6px">購入金額 ${Number(st.earnAmount).toLocaleString('ja-JP')}円ごとに ${Number(st.earnPoints).toLocaleString('ja-JP')}ポイント（端数切り捨て${st.rankOverride?'・現在のランクのレート':''}）</p>
     <div class="row" style="align-items:center"><label style="margin:0">購入金額（円）</label><input id="pmAmount" type="number" min="1" step="1" style="width:140px;margin:0"><span id="pmPreview" class="mut"></span></div>
     <label>メモ（任意）</label><input id="pmGrantMemo" placeholder="例：店頭購入">
     <button type="button" class="btn primary" id="pmGrant">ポイントを付与</button>`
@@ -5493,14 +5549,17 @@ function collectRankTierEdits(){
   adminData.rankTiers=adminData.rankTiers.map(t=>{
     const n=$('#rtName-'+t.id),c=$('#rtCount-'+t.id),a=$('#rtAmount-'+t.id);
     if(!n)return t;
-    return {...t,name:n.value,minCount:c?Number(c.value||0):t.minCount,minAmount:a?Number(a.value||0):t.minAmount};
+    const pea=$('#rtPea-'+t.id),pep=$('#rtPep-'+t.id);
+    return {...t,name:n.value,minCount:c?Number(c.value||0):t.minCount,minAmount:a?Number(a.value||0):t.minAmount,
+      pointEarnAmount:pea?(pea.value===''?null:Number(pea.value)):t.pointEarnAmount,
+      pointEarnPoints:pep?(pep.value===''?null:Number(pep.value)):t.pointEarnPoints};
   });
   return adminData.rankTiers;
 }
 function renderRankTierRows(){
   const box=$('#rankTierRows'); if(!box||!adminData)return;
   const tiers=adminData.rankTiers||rankTiers();
-  box.innerHTML=tiers.map((t,i)=>`<div class="card" style="margin-bottom:8px"><div class="row" style="align-items:center"><span style="min-width:84px">${i===0?'初期ランク':'ランク'+(i+1)}</span><input id="rtName-${t.id}" value="${escAttr(t.name)}" style="flex:1;margin:0" aria-label="ランク名"><label style="margin:0">購入</label><input id="rtCount-${t.id}" type="number" min="0" step="1" value="${Number(t.minCount||0)}" style="width:80px;margin:0" ${i===0?'disabled':''}><span>回以上・累計</span><input id="rtAmount-${t.id}" type="number" min="0" step="1" value="${Number(t.minAmount||0)}" style="width:120px;margin:0" ${i===0?'disabled':''}><span>円以上</span>${i>0?`<button type="button" class="btn" onclick="delRankTier('${t.id}')" ${tiers.length<=RANK_TIER_MIN_CLIENT?'disabled title="ランクは最低2段階必要です"':''}>このランクを削除</button>`:''}</div><div class="row" style="align-items:center;margin-top:6px">${t.isNew?'<span class="mut">追加したランクです。「ランク設定を保存」の後にアイコンを設定できます。</span>':`<span>${t.icon?`<img class="rankIconPreview" src="${escAttr(t.icon)}" alt="">`:'<span class="mut">アイコン未設定</span>'}</span><input id="rtIconFile-${t.id}" type="file" accept="image/jpeg,image/png" style="flex:1;margin:0" aria-label="ランクアイコン画像"><button type="button" class="btn" onclick="setRankIcon('${t.id}')">アイコンを設定（切り取り）</button>${t.icon?`<button type="button" class="btn" onclick="delRankIcon('${t.id}')">アイコンを削除</button>`:''}`}</div></div>`).join('');
+  box.innerHTML=tiers.map((t,i)=>`<div class="card" style="margin-bottom:8px"><div class="row" style="align-items:center"><span style="min-width:84px">${i===0?'初期ランク':'ランク'+(i+1)}</span><input id="rtName-${t.id}" value="${escAttr(t.name)}" style="flex:1;margin:0" aria-label="ランク名"><label style="margin:0">購入</label><input id="rtCount-${t.id}" type="number" min="0" step="1" value="${Number(t.minCount||0)}" style="width:80px;margin:0" ${i===0?'disabled':''}><span>回以上・累計</span><input id="rtAmount-${t.id}" type="number" min="0" step="1" value="${Number(t.minAmount||0)}" style="width:120px;margin:0" ${i===0?'disabled':''}><span>円以上</span>${i>0?`<button type="button" class="btn" onclick="delRankTier('${t.id}')" ${tiers.length<=RANK_TIER_MIN_CLIENT?'disabled title="ランクは最低2段階必要です"':''}>このランクを削除</button>`:''}</div><div class="row" style="align-items:center;margin-top:6px;flex-wrap:wrap"><span>ポイント付与レート</span><input id="rtPea-${t.id}" type="number" min="1" step="1" value="${t.pointEarnAmount==null?'':Number(t.pointEarnAmount)}" placeholder="空欄=全体" style="width:110px;margin:0" aria-label="ランク別ポイント対象額"><span>円ごとに</span><input id="rtPep-${t.id}" type="number" min="1" step="1" value="${t.pointEarnPoints==null?'':Number(t.pointEarnPoints)}" placeholder="空欄=全体" style="width:110px;margin:0" aria-label="ランク別ポイント付与数"><span class="mut">ポイント（両方空欄で全体レートに従います）</span></div><div class="row" style="align-items:center;margin-top:6px">${t.isNew?'<span class="mut">追加したランクです。「ランク設定を保存」の後にアイコンを設定できます。</span>':`<span>${t.icon?`<img class="rankIconPreview" src="${escAttr(t.icon)}" alt="">`:'<span class="mut">アイコン未設定</span>'}</span><input id="rtIconFile-${t.id}" type="file" accept="image/jpeg,image/png" style="flex:1;margin:0" aria-label="ランクアイコン画像"><button type="button" class="btn" onclick="setRankIcon('${t.id}')">アイコンを設定（切り取り）</button>${t.icon?`<button type="button" class="btn" onclick="delRankIcon('${t.id}')">アイコンを削除</button>`:''}`}</div></div>`).join('');
   const addBtn=$('#rankTierAdd');
   if(addBtn){addBtn.disabled=tiers.length>=RANK_TIER_MAX_CLIENT;addBtn.title=addBtn.disabled?'ランクは最大10段階までです':'';}
 }
@@ -5514,7 +5573,7 @@ $('#rankTierAdd').onclick=()=>{
   tiers.push({id,name:'新しいランク',
     minCount:Math.min(100000,Math.max(Number(top.minCount||0)*2,Number(top.minCount||0)+1)),
     minAmount:Math.min(100000000,Math.max(Number(top.minAmount||0)*2,Number(top.minAmount||0)+10000)),
-    icon:'',isNew:true});
+    icon:'',pointEarnAmount:null,pointEarnPoints:null,isNew:true});
   renderRankTierRows();
   msg('ランクを追加しました。名前と条件を直して「ランク設定を保存」を押してください',1);
 };
@@ -5538,6 +5597,8 @@ $('#rankTiersSave').onclick=async()=>{
     name:String(t.name||'').trim(),
     minCount:Number(t.minCount||0),
     minAmount:Number(t.minAmount||0),
+    pointEarnAmount:t.pointEarnAmount==null?null:Number(t.pointEarnAmount),
+    pointEarnPoints:t.pointEarnPoints==null?null:Number(t.pointEarnPoints),
   }));
   try{
     await api('/api/admin/rank-tiers',{method:'PUT',headers:aHead(),body:JSON.stringify({tiers})});
@@ -5553,7 +5614,7 @@ function refreshRankTierRowsPreservingEdits(localTiers,serverTiers){
   /* ローカルで削除済み（未保存）のランクはサーバー応答で復活させない */
   const merged=(serverTiers||[]).filter(t=>!local.length||local.some(x=>x.id===t.id)).map(t=>{
     const l=local.find(x=>x.id===t.id);
-    return l?{...t,name:l.name,minCount:l.minCount,minAmount:l.minAmount}:t;
+    return l?{...t,name:l.name,minCount:l.minCount,minAmount:l.minAmount,pointEarnAmount:l.pointEarnAmount,pointEarnPoints:l.pointEarnPoints}:t;
   });
   for(const l of local)if(l.isNew&&!merged.some(t=>t.id===l.id))merged.push(l);
   if(adminData)adminData.rankTiers=merged;
