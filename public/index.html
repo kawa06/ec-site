@@ -100,7 +100,7 @@ img.detail{width:100%;aspect-ratio:63/88;object-fit:cover;border-radius:10px;bor
 .cropFrame img{position:absolute;max-width:none;user-select:none;-webkit-user-drag:none;pointer-events:none}
 #cropBgBtns button.on{outline:3px solid var(--acc)}
 img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px solid var(--line);vertical-align:middle}
-/* 仕入レシート保管（店舗管理のみ） */
+/* レシート保管（仕入／備品・店舗管理のみ） */
 .receiptThumb{width:72px;height:72px;object-fit:cover;border-radius:8px;border:1px solid var(--line);vertical-align:middle;cursor:pointer;background:#f5f5f5}
 .receiptPicker{max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:6px 0}
 .receiptPicker label{display:flex;gap:8px;align-items:center;margin:4px 0;font-weight:400}
@@ -357,7 +357,7 @@ tr.memberExact td{background:var(--acc-soft)}
   </div>
   <nav id="adminNav">
     <button data-t="aSecProducts">商品管理</button>
-    <button data-t="aSecReceipts">仕入レシート</button>
+    <button data-t="aSecReceipts">レシート保管</button>
     <button data-t="aSecRegister">店頭レジ</button>
     <button data-t="aSecAuctions">オークション</button>
     <button data-t="aSecNotices">お知らせ</button>
@@ -763,10 +763,12 @@ tr.memberExact td{background:var(--acc-soft)}
         </div>
       </div>
       <div id="aSecReceipts">
-        <h3>仕入レシート保管</h3>
-        <p class="mut">「この商品を買って、ここで販売している」証明として、仕入時のレシート番号・画像を商品に紐付けて保管できます。レシート番号だけでも、画像だけでも、両方でも保存できます。店舗管理だけに表示され、お客様画面・公開APIには出ません。買取連携の下書き商品にも紐付けられます。</p>
+        <h3>レシート保管</h3>
+        <p class="mut">仕入レシートは「この商品を買って、ここで販売している」証明として商品に紐付けて保管できます。備品レシート（スリーブ・プリンター等の購入分）は商品に紐付けず、品目・用途を書いて保管できます。どちらもレシート番号だけでも、画像だけでも、両方でも保存できます。店舗管理だけに表示され、お客様画面・公開APIには出ません。仕入レシートは買取連携の下書き商品にも紐付けられます。</p>
         <div class="card">
           <h4 id="rFormTitle" style="margin-top:0">レシートを登録</h4>
+          <label>区分</label><select id="rCategory"><option value="purchase">仕入</option><option value="supplies">備品</option></select>
+          <div id="rItemWrap" class="hidden"><label>品目・用途</label><input id="rItem" placeholder="例：スリーブ、プリンター、梱包材"></div>
           <label>レシート番号（画像がある場合は空欄可）</label><input id="rNumber" placeholder="例：R-20261217-001">
           <div class="row"><div style="flex:1"><label>購入店名</label><input id="rStore" placeholder="例：○○カードショップ"></div><div style="flex:1"><label>購入日</label><input id="rDate" type="date"></div><div style="flex:1"><label>購入金額（円）</label><input id="rAmount" type="number" min="0" step="1"></div></div>
           <label>メモ（任意）</label><textarea id="rMemo" rows="2" placeholder="例：BOX2点とシングル3枚の仕入"></textarea>
@@ -774,14 +776,22 @@ tr.memberExact td{background:var(--acc-soft)}
           <div id="rCurrentImage"></div>
           <input id="rImage" type="file" accept="image/jpeg,image/png,image/webp">
           <label id="rRemoveImageWrap" class="hidden"><input type="checkbox" id="rRemoveImage" style="width:auto"> 現在の画像を削除する</label>
+          <div id="rProductWrap">
           <label>紐付ける商品（複数選択可・下書き商品も選べます）</label>
           <input id="rProductSearch" placeholder="商品名で絞り込み">
           <div class="receiptPicker" id="rProductPicker"></div>
+          </div>
           <div class="row"><button class="btn primary" id="rSave">レシートを保存</button><button class="btn hidden" id="rCancelEdit">編集をキャンセル</button></div>
         </div>
         <h3>保管済みレシート</h3>
+        <div class="chipRow" id="rTabs">
+          <button type="button" class="chip on" data-rcat="all">すべて</button>
+          <button type="button" class="chip" data-rcat="purchase">仕入</button>
+          <button type="button" class="chip" data-rcat="supplies">備品</button>
+        </div>
+        <p class="mut" id="rTotals"></p>
         <div class="row" style="align-items:center;margin-bottom:8px">
-          <input id="rSearch" placeholder="レシート番号・店名・商品名で検索" style="flex:1;margin:0">
+          <input id="rSearch" placeholder="レシート番号・店名・商品名・品目で検索" style="flex:1;margin:0">
           <select id="rSort" style="width:auto;margin:0"><option value="dateDesc">購入日が新しい順</option><option value="dateAsc">購入日が古い順</option><option value="createdDesc">登録が新しい順</option></select>
           <button type="button" class="btn" id="rExportCsv">CSV出力（帳簿用）</button>
         </div>
@@ -2513,12 +2523,34 @@ $('#aAddProduct').onclick=async()=>{
   }catch(e){msg(e.message);}
 };
 
-/* ---- 仕入レシート保管（店舗管理のみ） ----
-   レシート番号か画像のどちらか（両方可）を、販売中の商品（下書き・連携商品含む）に
-   紐付けて保管する。画像は管理認証付きAPIから取得するため、<img> には直接URLを
-   入れず、認証ヘッダー付きで取得した Blob URL を表示する */
+/* ---- レシート保管（仕入／備品・店舗管理のみ） ----
+   仕入レシートは販売中の商品（下書き・連携商品含む）に紐付けて保管し、
+   備品レシートは品目・用途付きで商品に紐付けずに保管する。
+   レシート番号か画像のどちらか（両方可）が必須。画像は管理認証付きAPIから
+   取得するため、<img> には直接URLを入れず、認証ヘッダー付きで取得した
+   Blob URL を表示する */
 let purchaseReceipts=[];
+let receiptSummary=null;
+let receiptTab='all';
 let editingReceiptId=null;
+function receiptCategoryLabel(r){return r&&r.category==='supplies'?'備品':'仕入';}
+function updateReceiptCategoryUi(){
+  const supplies=$('#rCategory').value==='supplies';
+  $('#rItemWrap').classList.toggle('hidden',!supplies);
+  $('#rProductWrap').classList.toggle('hidden',supplies);
+}
+function renderReceiptTabs(){
+  const counts=receiptSummary||{all:{count:0},purchase:{count:0},supplies:{count:0}};
+  const labels={all:'すべて',purchase:'仕入',supplies:'備品'};
+  document.querySelectorAll('#rTabs .chip').forEach(b=>{
+    const cat=b.dataset.rcat;
+    b.classList.toggle('on',cat===receiptTab);
+    b.textContent=labels[cat]+'（'+((counts[cat]&&counts[cat].count)||0)+'件）';
+  });
+  const t=(receiptSummary&&receiptSummary[receiptTab])||{total:0,monthTotal:0};
+  const month=receiptSummary&&receiptSummary.month?receiptSummary.month.replace('-','年')+'月':'今月';
+  $('#rTotals').textContent=labels[receiptTab]+'の合計金額：全期間 '+yen(t.total||0)+' ／ '+month+' '+yen(t.monthTotal||0);
+}
 const receiptBlobUrls=new Map();
 async function receiptImageBlobUrl(id){
   if(receiptBlobUrls.has(id))return receiptBlobUrls.get(id);
@@ -2551,6 +2583,9 @@ function renderReceiptPicker(selectedIds){
 function resetReceiptForm(presetProductIds){
   editingReceiptId=null;
   $('#rFormTitle').textContent='レシートを登録';
+  $('#rCategory').value=(presetProductIds&&presetProductIds.length)?'purchase':(receiptTab==='supplies'?'supplies':'purchase');
+  $('#rItem').value='';
+  updateReceiptCategoryUi();
   $('#rNumber').value=''; $('#rStore').value=''; $('#rDate').value=''; $('#rAmount').value=''; $('#rMemo').value='';
   $('#rImage').value=''; $('#rCurrentImage').innerHTML='';
   $('#rRemoveImage').checked=false; $('#rRemoveImageWrap').classList.add('hidden');
@@ -2562,22 +2597,25 @@ async function loadPurchaseReceipts(){
   try{
     const q=encodeURIComponent($('#rSearch').value.trim());
     const sort=encodeURIComponent($('#rSort').value);
-    const r=await api('/api/admin/purchase-receipts?q='+q+'&sort='+sort,{headers:aHead()});
+    const r=await api('/api/admin/purchase-receipts?q='+q+'&sort='+sort+'&category='+encodeURIComponent(receiptTab),{headers:aHead()});
     purchaseReceipts=r.receipts||[];
+    receiptSummary=r.summary||receiptSummary;
+    renderReceiptTabs();
     renderReceiptList();
     if(!editingReceiptId)renderReceiptPicker();
-  }catch(e){box.innerHTML='<p class="err">仕入レシートを取得できませんでした：'+esc(e.message)+'</p>';}
+  }catch(e){box.innerHTML='<p class="err">レシートを取得できませんでした：'+esc(e.message)+'</p>';}
 }
 function renderReceiptList(){
   const box=$('#rList'); if(!box)return;
-  if(!purchaseReceipts.length){box.innerHTML='<p class="mut">保管済みのレシートはまだありません。上のフォームから登録してください。</p>';return;}
+  if(!purchaseReceipts.length){box.innerHTML='<p class="mut">この区分のレシートはまだありません。上のフォームから登録してください。</p>';return;}
   box.innerHTML=purchaseReceipts.map(r=>`<div class="card" style="margin-bottom:8px">
     <div class="row" style="align-items:flex-start">
       ${r.hasImage?`<img class="receiptThumb" data-receipt-img="${r.id}" alt="レシート画像" onclick="viewReceiptImage('${r.id}')">`:'<span class="mut" style="width:72px;text-align:center">画像なし</span>'}
       <div style="flex:1;min-width:200px">
-        <b>${esc(r.number||'（番号なし・画像のみ）')}</b>${r.store?' ／ '+esc(r.store):''}${r.date?' ／ '+esc(r.date):''}${r.amount?' ／ '+yen(r.amount):''}
+        <span class="badge${r.category==='supplies'?' newb':''}">${receiptCategoryLabel(r)}</span> <b>${esc(r.number||'（番号なし・画像のみ）')}</b>${r.store?' ／ '+esc(r.store):''}${r.date?' ／ '+esc(r.date):''}${r.amount?' ／ '+yen(r.amount):''}
+        ${r.category==='supplies'&&r.item?'<br>品目・用途：'+esc(r.item):''}
         ${r.memo?'<br>'+esc(r.memo):''}
-        <br><span class="mut">紐付け商品：${r.products.length?r.products.map(p=>esc(receiptProductLabel(p))).join('、'):'なし'}</span>
+        ${r.category==='supplies'?'':'<br><span class="mut">紐付け商品：'+(r.products.length?r.products.map(p=>esc(receiptProductLabel(p))).join('、'):'なし')+'</span>'}
       </div>
       <div class="row">
         ${r.hasImage?`<button class="btn" onclick="viewReceiptImage('${r.id}')">画像を大きく見る</button>
@@ -2599,9 +2637,9 @@ window.printReceiptImage=async id=>{
   try{
     const url=await receiptImageBlobUrl(id);
     const area=$('#receiptPrint');
-    area.innerHTML=`<div class="receipt"><h1>仕入レシート</h1>
-      <p>レシート番号：${esc(r&&r.number?r.number:'―')} ／ 購入店名：${esc(r&&r.store?r.store:'―')} ／ 購入日：${esc(r&&r.date?r.date:'―')} ／ 購入金額：${r&&r.amount?yen(r.amount):'―'}</p>
-      ${r&&r.products&&r.products.length?'<p>紐付け商品：'+r.products.map(p=>esc(p.name)).join('、')+'</p>':''}
+    area.innerHTML=`<div class="receipt"><h1>${receiptCategoryLabel(r)}レシート</h1>
+      <p>区分：${receiptCategoryLabel(r)}${r&&r.category==='supplies'&&r.item?' ／ 品目・用途：'+esc(r.item):''} ／ レシート番号：${esc(r&&r.number?r.number:'―')} ／ 購入店名：${esc(r&&r.store?r.store:'―')} ／ 購入日：${esc(r&&r.date?r.date:'―')} ／ 購入金額：${r&&r.amount?yen(r.amount):'―'}</p>
+      ${r&&r.category!=='supplies'&&r.products&&r.products.length?'<p>紐付け商品：'+r.products.map(p=>esc(p.name)).join('、')+'</p>':''}
       ${r&&r.memo?'<p>メモ：'+esc(r.memo)+'</p>':''}
       <img class="receiptPrintImg" src="${url}" alt="レシート画像"></div>`;
     const img=area.querySelector('img');
@@ -2614,6 +2652,9 @@ window.editPurchaseReceipt=id=>{
   const r=purchaseReceipts.find(x=>x.id===id); if(!r)return;
   editingReceiptId=id;
   $('#rFormTitle').textContent='レシートを編集';
+  $('#rCategory').value=r.category==='supplies'?'supplies':'purchase';
+  $('#rItem').value=r.item||'';
+  updateReceiptCategoryUi();
   $('#rNumber').value=r.number||''; $('#rStore').value=r.store||''; $('#rDate').value=r.date||'';
   $('#rAmount').value=r.amount||''; $('#rMemo').value=r.memo||'';
   $('#rImage').value=''; $('#rRemoveImage').checked=false;
@@ -2647,10 +2688,12 @@ async function receiptImageData(file){
   return canvas.toDataURL('image/jpeg',0.88);
 }
 $('#rSave').onclick=async()=>{
+  const category=$('#rCategory').value;
   const body={
+    category, item:$('#rItem').value.trim(),
     number:$('#rNumber').value.trim(), store:$('#rStore').value.trim(), date:$('#rDate').value,
     amount:$('#rAmount').value===''?'':Number($('#rAmount').value), memo:$('#rMemo').value.trim(),
-    productIds:[...$('#rProductPicker').querySelectorAll('input:checked')].map(cb=>cb.value),
+    productIds:category==='supplies'?[]:[...$('#rProductPicker').querySelectorAll('input:checked')].map(cb=>cb.value),
   };
   const file=$('#rImage').files[0];
   try{
@@ -2668,6 +2711,13 @@ $('#rSave').onclick=async()=>{
   }catch(e){msg(e.message);}
 };
 $('#rCancelEdit').onclick=()=>resetReceiptForm();
+$('#rCategory').addEventListener('change',updateReceiptCategoryUi);
+document.querySelectorAll('#rTabs .chip').forEach(b=>b.onclick=()=>{
+  receiptTab=b.dataset.rcat;
+  renderReceiptTabs();
+  if(!editingReceiptId)resetReceiptForm();
+  loadPurchaseReceipts();
+});
 $('#rSearch').addEventListener('input',()=>loadPurchaseReceipts());
 $('#rSort').addEventListener('change',()=>loadPurchaseReceipts());
 $('#rProductSearch').addEventListener('input',()=>renderReceiptPicker());
@@ -2698,7 +2748,7 @@ async function loadProductReceipts(productId){
     </div>`).join(''):'<p class="mut">この商品に紐付いた仕入レシートはまだありません。</p>';
     hydrateReceiptThumbs(box);
     const linkedIds=new Set(receipts.map(r=>r.id));
-    const candidates=(all.receipts||[]).filter(r=>!linkedIds.has(r.id));
+    const candidates=(all.receipts||[]).filter(r=>r.category!=='supplies'&&!linkedIds.has(r.id));
     $('#eReceiptSelect').innerHTML=candidates.length
       ?candidates.map(r=>`<option value="${r.id}">${esc(r.number||'番号なし')}${r.store?' ／ '+esc(r.store):''}${r.date?' ／ '+esc(r.date):''}</option>`).join('')
       :'<option value="">紐付けできるレシートがありません</option>';
