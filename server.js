@@ -299,6 +299,14 @@ function defaultDeliveryMethods() {
 }
 const DELIVERY_TYPES = ['regional', 'flat', 'free'];
 
+/* エーワン72295ラベル調整（上下・左右ずらしmm／印刷開始位置1〜95）。
+   店舗管理専用設定。公開API・お客様画面には出さない */
+function normalizeLabel72295(v) {
+  const o = (v && typeof v === 'object') ? v : {};
+  const off = (x) => { const n = Number(x); return Number.isFinite(n) ? Math.max(-10, Math.min(10, Math.round(n * 10) / 10)) : 0; };
+  const st = parseInt(o.start, 10);
+  return { offsetX: off(o.offsetX), offsetY: off(o.offsetY), start: Number.isInteger(st) ? Math.min(95, Math.max(1, st)) : 1 };
+}
 function defaultDB() {
   return {
     settings: {
@@ -332,6 +340,7 @@ function defaultDB() {
       },
       printJobSeq: 0, // 印刷ジョブの連番カウンタ
       link: { peerUrl: '', secret: '', inventoryEnabled: false, memberEnabled: false, markupPercent: 130, buybackPointsEnabled: false, buybackPointEarnAmount: 100, buybackPointEarnPoints: 1, lastSyncAt: null, lastError: '', peerName: '' }, // 買取サイト連携（初期値は無効・未設定）
+      label72295: { offsetX: 0, offsetY: 0, start: 1 }, // エーワン72295ラベル調整（ずらしmm・開始位置）
     },
     rankTiers: defaultRankTiers(), // 会員ランク設定（管理画面で変更可。譲渡用リセットで初期値に戻る）
     products: [], orders: [], members: [], sessions: [], auctions: [], notices: [], pointLedger: [], printJobs: [],
@@ -364,6 +373,7 @@ function loadDB() {
     if (typeof db.settings.shopIcon !== 'string' || (db.settings.shopIcon && !db.settings.shopIcon.startsWith('/uploads/'))) db.settings.shopIcon = '';
     // 価格表示（消費税込み／別）は後から追加した項目。旧データ・不正値はデフォルトの税込みにする
     if (!['incl', 'excl'].includes(db.settings.taxMode)) db.settings.taxMode = 'incl';
+    db.settings.label72295 = normalizeLabel72295(db.settings.label72295);
     if (!Array.isArray(db.products)) db.products = [];
     if (!Array.isArray(db.orders)) db.orders = [];
     if (!Array.isArray(db.members)) db.members = [];
@@ -2435,6 +2445,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   resetLinkSettings(); // サイト連携の秘密・キューも必ず消去する
   db.settings.printJobSeq = 0;
   db.labelHistory = []; // ラベル印刷記録の履歴も次の所有者に残さない
+  db.settings.label72295 = { offsetX: 0, offsetY: 0, start: 1 }; // ラベル調整も初期値に戻す
   if (wipe) {
     db.products = []; db.orders = []; db.members = []; db.pointLedger = []; db.linkActivity = []; db.linkStockMirror = [];
     db.auctions = []; db.notices = [];
@@ -2470,6 +2481,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
       pointsEnabled: pointSettingsView().enabled,
       pointEarnAmount: pointSettingsView().earnAmount,
       pointEarnPoints: pointSettingsView().earnPoints,
+      label72295: normalizeLabel72295(s.label72295),
     },
     rankTiers: rankTiersView(),
     deliveryMethods: (s.deliveryMethods || []).map(deliveryMethodPublic),
@@ -3274,6 +3286,7 @@ route('PUT', '/api/admin/settings', async (req, res) => {
     if (!Number.isInteger(v) || v < 1 || v > 100000) return send(res, 400, { ok: false, error: '付与ポイント数は1〜100,000の整数で入力してください' });
     db.settings.pointEarnPoints = v;
   }
+  if (b.label72295 !== undefined) db.settings.label72295 = normalizeLabel72295(b.label72295);
   saveDB();
   send(res, 200, { ok: true });
 });
