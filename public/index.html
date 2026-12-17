@@ -4881,9 +4881,10 @@ function renderAdminOrders(){
   const fsel=$('#aOrderFilter');
   const cur=fsel.value;
   /* 梱包作業の絞り込み（件数付き）：梱包待ち＝支払い済み・未発送・未梱包、
-     梱包済み＝梱包済み日時が付いた注文（発送済み含む。完了は履歴側） */
+     梱包済み＝支払い済み・未発送・梱包済み（発送済み・完了は含めない。
+     発送後の梱包済み日時は注文カードの履歴表示だけに残る） */
   const isPackWait=o=>o.channel!=='store'&&o.paid&&o.status==='支払い済み'&&!o.packedAt;
-  const isPacked=o=>o.channel!=='store'&&!!o.packedAt&&o.status!=='キャンセル'&&o.status!=='完了';
+  const isPacked=o=>o.channel!=='store'&&o.paid&&o.status==='支払い済み'&&!!o.packedAt;
   const packWaitCount=adminData.orders.filter(isPackWait).length;
   const packedCount=adminData.orders.filter(isPacked).length;
   const isAddUnpaid=o=>o.channel!=='store'&&o.status!=='キャンセル'&&Number(o.additionalChargesUnpaidTotal||0)>0;
