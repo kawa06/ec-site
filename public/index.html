@@ -623,7 +623,7 @@ tr.memberExact td{background:var(--acc-soft)}
     <div id="adminBody" class="hidden">
       <!-- 統一スキャン欄：商品バーコード（P…）を読むと店頭レジ（支払い画面）へ自動で移って明細に追加され、
            会員証（M…）を読むと会員詳細・ポイントが開く（会計中は会員を紐付けて支払い画面に留まる） -->
-      <div class="scanCard">
+      <div class="scanCard hidden" id="aScanCard">
         <label for="aScanInput">バーコード読み取り（商品・会員証）</label>
         <div class="row" style="align-items:center">
           <input id="aScanInput" placeholder="バーコードを読み取る（商品 P…／会員 M…）" autocomplete="off" style="flex:1;margin:0">
@@ -1192,7 +1192,7 @@ function myRankHtml(member){
     ? '次のランク「'+esc(rankDisplayName(next))+'」まで：あと購入 '+Math.max(0,Number(next.minCount||0)-Number(r.count||0))+' 回・累計 '+yen(Math.max(0,Number(next.minAmount||0)-Number(r.amount||0)))+'（条件：'+Number(next.minCount||0)+'回以上・累計'+yen(next.minAmount)+'以上）'
     : '最高ランクです';
   return `<div class="pointCard"><h3 style="margin-top:0">会員ランク</h3>
-    <div class="pointBalance">${esc(rankDisplayName(r.tier))}</div>
+    <div class="pointBalance">ランク：${esc(rankDisplayName(r.tier))}</div>
     <p class="mut">購入実績：${Number(r.count||0)} 回・累計 ${yen(r.amount||0)}（支払い済み注文・店頭販売含む）<br>${nextText}</p></div>`;
 }
 function myPointsHtml(points){
@@ -2079,7 +2079,11 @@ async function loadAdmin(keepSec,focusScan){
 let currentAdminSec='aSecProducts';
 function showAdminSec(id){
   currentAdminSec=id;
-  /* 統一スキャン欄（.scanCard）は常時表示し、セクション（aSec…）だけを切り替える */
+  /* 統一スキャン欄は使う画面（店頭レジ・お客様一覧）だけに表示する。
+     他の画面では隠す（全ての欄の上に出て邪魔になるため）。読み取り自体は
+     高速打鍵の受け口でどの管理画面からでも効く */
+  const scanCard=$('#aScanCard');
+  if(scanCard)scanCard.classList.toggle('hidden',!(id==='aSecRegister'||id==='aSecMembers'));
   document.querySelectorAll('#adminBody>div[id^="aSec"]').forEach(s=>s.classList.add('hidden'));
   $('#'+id).classList.remove('hidden');
   document.querySelectorAll('#adminNav button[data-t]').forEach(b=>b.classList.toggle('on',b.dataset.t===id));
@@ -2222,7 +2226,7 @@ $('#aAddProduct').onclick=async()=>{
 let registerLines=[];
 let registerMember=null; /* {id,memberNumber,name,pointBalance} */
 let lastRegisterSale=null; /* {order,points} 会計直後のレシート再印刷用 */
-function focusScanInput(){const el=$('#aScanInput');if(el&&adminToken)el.focus();}
+function focusScanInput(){const el=$('#aScanInput');const card=$('#aScanCard');if(el&&adminToken&&card&&!card.classList.contains('hidden'))el.focus();}
 function focusRegisterInput(){const el=$('#regScanInput');if(el&&adminToken&&currentAdminSec==='aSecRegister')el.focus();}
 function scanNote(text){
   const a=$('#aScanNote'); if(a)a.textContent=text||'';
