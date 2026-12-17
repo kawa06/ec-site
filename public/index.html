@@ -608,7 +608,7 @@ tr.memberExact td{background:var(--acc-soft)}
       <p>4. お客様が本規約に違反した場合、当店は事前の通知なく会員登録の抹消、ご注文の取消し等の措置を取ることができます。</p>
       <h3>第3条（注文と売買契約の成立）</h3>
       <p>1. お客様は、本サイトの商品リストから商品を選んでカートに入れ、注文フォームに必要事項を入力してご注文を行います。</p>
-      <p>2. ご注文はお申し込みであり、当店が注文を受け付け、本サイト上で注文番号を発行した時点で、当店とお客様との間に売買契約が成立します。ただし、在庫状況の誤り等により商品をご用意できない場合は、第7条に従いご連絡のうえ、注文を取り消させていただくことがあります。</p>
+      <p>2. ご注文はお申し込みであり、当店が注文を受け付け、本サイト上で注文番号を発行した時点で、当店とお客様との間に売買契約が成立します。ただし、お支払いが完了するまでは在庫は確保されません。お支払い完了前に売り切れた場合や、在庫状況の誤り等により商品をご用意できない場合は、注文を自動的に取り消させていただくことがあります（お支払い済みの場合は返金します）。</p>
       <p>3. 未成年のお客様は、保護者の同意を得たうえでご注文ください。</p>
       <p>4. 商品によっては、お一人様あたりの購入個数制限（1回の注文あたり、または累計）や、会員ランクによる購入制限を設ける場合があります。制限の内容は商品ページに表示し、制限を超えるご注文や、対象ランクに満たないお客様のご注文は受け付けられません。会員ランクは、支払い済みのご注文（店頭でのご購入を含みます）の回数と累計金額により判定します。</p>
       <h3>第4条（価格・在庫・商品の状態）</h3>
@@ -620,6 +620,7 @@ tr.memberExact td{background:var(--acc-soft)}
       <p>2. オンライン決済に対応していない場合、または店舗が別途案内する場合は、お支払い方法・期限は当店からの案内に従ってください。期限までにお支払いが確認できない場合、当店は注文を取り消すことがあります。</p>
       <p>3. 商品代金のほか、送料・梱包料金がかかる場合は注文確認画面に表示する金額が請求金額となります。</p>
       <p>4. 配送方法の変更等により送料の差額等が生じる場合は、当店からメッセージでご連絡のうえ、追加請求として別途お支払いをお願いする場合があります。追加請求の金額・理由は注文詳細に表示し、オンライン決済に対応している場合は注文詳細のボタンからお支払いいただけます。</p>
+      <p>5. お支払い完了までは在庫は確保されません。お支払い完了前に商品が売り切れた場合は、注文は自動的にキャンセルとなります。また、ご注文から原則48時間（注文詳細に表示するお支払い期限）以内にお支払いが確認できない注文も自動的にキャンセルとなります。お支払い済みで売り切れによりキャンセルとなる場合は、お支払いいただいた金額を返金します。オークション落札分の購入手続きは、落札者専用の在庫のためこの限りではなく、購入期限（落札確定から7日間）までにお支払いください。</p>
       <h3>第6条（配送）</h3>
       <p>1. 商品は、お支払いの確認後、当店の発送元住所から、ご注文時にご入力いただいた住所へ発送します。発送方法・配送業者は当店が指定します。</p>
       <p>2. 送料は配送方法・届け先・荷物サイズ（カート内で一番大きい商品のサイズを基準に、複数商品の合算でサイズが上がる場合があります。小型商品のみのご注文でも、3個以上で60サイズ扱いになる場合があります）により変わります。送料・梱包料金は注文画面に表示します。一定金額以上のご注文で送料無料となる場合、その条件も注文画面に表示します（送料無料の場合でも、梱包料金がかかる場合は別途請求します）。商品によっては発送できる配送方法が限られる場合があり、その場合は商品ページと注文画面に表示します。</p>
@@ -1005,6 +1006,8 @@ tr.memberExact td{background:var(--acc-soft)}
           <label>送料無料になる購入金額（円・0=なし。全配送方法共通。梱包料金は送料無料でも請求されます）</label><input id="sFreeTh" type="number" min="0">
           <label>合計何点以上で小型配送不可（注文の合計点数・0=なし）</label><input id="sSmallTotalTh" type="number" min="0" max="9999" step="1">
           <label><input type="checkbox" id="sSizeUpEnabled" style="width:auto"> 合算でサイズアップする（初期値は有効）</label>
+          <label>未払い注文の支払い期限（時間・初期値48時間）</label><input id="sUnpaidExpiryHours" type="number" min="1" max="720" step="1">
+          <p class="mut">在庫はお支払いが完了するまで確保されません。未払いの間に売り切れた注文と、支払い期限を過ぎた未払い注文は自動的にキャンセルされ、お客様へサイト内メッセージで知らせます。オークション落札分は対象外です（購入期限は7日間）。</p>
           <p class="mut">60サイズ以上の商品を体積で合算して送料のサイズを決めます。60サイズ＝1単位、80＝2単位、100＝4単位、120＝8単位、140＝16単位、160＝32単位で、合計1単位＝60サイズ、2〜3単位＝80、4〜7単位＝100、8〜15単位＝120、16〜31単位＝140、32単位以上＝160サイズ扱いです。例えば60サイズが2個で80サイズ、80サイズが2個で100サイズ、60サイズが4個で100サイズ、60＋80（1＋2＝3単位）で80サイズ扱いになります。小型商品は、60サイズ以上の商品と一緒の場合は5個で1単位として数えます（60サイズ＋小型5個＝2単位で80サイズ扱い、60サイズ＋小型15個＝4単位で100サイズ扱い）。小型のみの注文は3個で1単位として数えます（小型のみ1〜2個は小型のまま、3〜5個で60サイズ扱い、6〜11個で80サイズ扱い、12〜23個で100サイズ扱い。3個以上は小型配送も選べません）。チェックを外すと、カート内で一番大きい商品のサイズだけで送料を決め、小型のみの注文もサイズアップしません。</p>
           <button class="btn primary" id="sSave">設定を保存</button>
         </div>
@@ -1617,9 +1620,10 @@ async function loadPublic(){
   $('#zPrefecture').innerHTML=prefOpts;
   buildAreaMap();
   renderNoticeArea();
-  $('#payNote').textContent=pub.stripeEnabled
+  $('#payNote').textContent=(pub.stripeEnabled
     ? 'お支払いは、ご注文の確定後にそのままクレジットカード決済（Stripe）のページへ進みます。'
-    : 'この店舗ではオンライン決済を行っていません。ご注文後、お支払い方法は店舗からの案内をお待ちください。';
+    : 'この店舗ではオンライン決済を行っていません。ご注文後、お支払い方法は店舗からの案内をお待ちください。')
+    +'お支払い完了までは在庫は確保されません。売り切れた場合は自動キャンセルとなります。未払いのまま'+Number(pub.unpaidOrderExpiryHours||48)+'時間を過ぎた注文も自動キャンセルとなります。';
   /* ログイン中なら自分のランクを取得してから商品を描く（ランク制限の購入可否表示用） */
   if(memberToken&&!myMember){
     try{const r=await api('/api/member/me',{headers:mHead()});myMember=r.member;setCustomerUnreadBadge(r.messageUnreadCount);}
@@ -1896,9 +1900,10 @@ function openPrizeCheckout(entry){
     $('#zPostal').value=myMember.postal||''; $('#zAddress').value=myMember.address||'';
     if(myMember.prefecture)$('#zPrefecture').value=myMember.prefecture;
   }
-  $('#prizePayNote').textContent=pub.stripeEnabled
+  $('#prizePayNote').textContent=(pub.stripeEnabled
     ? 'お支払いは、ご注文の確定後にそのままクレジットカード決済（Stripe）のページへ進みます。'
-    : 'この店舗ではオンライン決済を行っていません。ご注文後、お支払い方法は店舗からの案内をお待ちください。';
+    : 'この店舗ではオンライン決済を行っていません。ご注文後、お支払い方法は店舗からの案内をお待ちください。')
+    +'落札分は落札者専用の在庫です。購入期限（落札確定から7日間）までにお支払いください。';
   renderPrizeMethods();
   show('prize');
 }
@@ -2295,13 +2300,15 @@ window.startAdditionalChargeCheckout=async(number,phone,chargeId)=>{
 /* ---- 注文詳細の表示（お客様向け） ---- */
 function orderHtml(o,allowPay){
   const items=(o.items||[]).map(it=>`<tr><td>${it.image?`<img class="thumb-s" src="${it.image}" alt="">`:''} ${esc(it.name)}</td><td>${yen(it.unitPrice)}${orderItemTaxExcl(o,it)?'（税別）':''}</td><td>${it.qty}</td><td>${yen(it.unitPrice*it.qty)}${orderItemTaxExcl(o,it)?'（税別）':''}</td></tr>`).join('');
-  const payLine=o.status==='キャンセル'?'キャンセルされました'
+  const payLine=o.status==='キャンセル'?'キャンセルされました'+(o.cancelReason?`（${esc(o.cancelReason)}）`:'')+(o.refundRequired?'／返金手続き中です':o.stripeRefundId||o.refundedAt?'／返金手続き済みです':'')
     :o.paid?`お支払い済み${o.paidAt?`（${fmtDate(o.paidAt)}）`:''}`
     :(pub.stripeEnabled&&o.payMethod==='stripe')?'お支払いが完了していません'
     :'お支払い方法は店舗からの案内をお待ちください';
+  const unpaidNote=(!o.paid&&o.status!=='キャンセル'&&o.channel!=='store')
+    ?`<br><span class="mut">お支払い完了までは在庫は確保されません。売り切れた場合は自動キャンセルとなります。${o.paymentDeadlineAt?`お支払い期限：${fmtDate(o.paymentDeadlineAt)}（期限を過ぎると自動キャンセルとなります）`:''}</span>` :'';
   return `<div class="card" style="margin-bottom:10px">
     <b>注文番号 ${esc(o.number)}</b> <span class="mut">${fmtDate(o.createdAt)}</span><br>
-    ステータス：<b>${esc(o.status)}</b>／ ${payLine}<br>
+    ステータス：<b>${esc(o.status)}</b>／ ${payLine}${unpaidNote}<br>
     ${o.channel==='store'?`店頭販売／ 支払い方法：${esc(o.paymentMethod||'現金')}${Number(o.pointsGranted)>0?`／ 付与ポイント：${Number(o.pointsGranted).toLocaleString('ja-JP')}`:''}`:`配送方法：${esc(o.deliveryMethodName||'―')}／ 配送先：${esc(o.customer.prefecture||'')} ${esc(o.customer.address||'')}`}
     ${trackingLineHtml(o)}
     ${o.shipMemo?`<br>発送メモ：${esc(o.shipMemo)}`:''}
@@ -3876,8 +3883,15 @@ function adminOrderCardHtml(o,interactive){
   const items=(o.items||[]).map(it=>`<tr><td>${it.image?`<img class="thumb-s" src="${it.image}" alt="">`:''} ${esc(it.name)}</td><td>${yen(it.unitPrice)}${orderItemTaxExcl(o,it)?'（税別）':''}</td><td>${it.qty}</td><td>${yen(it.unitPrice*it.qty)}${orderItemTaxExcl(o,it)?'（税別）':''}</td></tr>`).join('');
   const isStore=o.channel==='store';
   const payLine=o.paid?`お支払い済み${o.paidAt?`（${fmtDate(o.paidAt)}）`:''}`:(o.payMethod==='stripe'?'未払い（オンライン決済）':'未払い（注文のみ・店舗案内）');
+  const unpaidAdminNote=(!o.paid&&o.status!=='キャンセル'&&!isStore)
+    ?`<br><span class="mut">未払いの間は在庫を確保していません${o.paymentDeadlineAt?`／お支払い期限：${fmtDate(o.paymentDeadlineAt)}（過ぎると自動キャンセル）`:''}</span>`:'';
+  const cancelAdminNote=(o.status==='キャンセル'&&o.cancelReason)
+    ?`<br><span class="mut">キャンセル理由：${esc(o.cancelReason)}${o.cancelledAt?`（${fmtDate(o.cancelledAt)}）`:''}</span>`:'';
+  const refundAdminNote=o.refundRequired
+    ?`<br><b style="color:#c8102e">要返金：売り切れで自動キャンセルしましたが、自動返金に失敗しています。Stripeダッシュボード等で返金対応をお願いします${o.refundError?`（${esc(o.refundError)}）`:''}</b>`:'';
+
   return `<div class="card" style="margin-bottom:10px">
-    <b>${esc(o.number)}</b> <span class="mut">${fmtDate(o.createdAt)}</span> ／ <b>${esc(o.status)}</b> ／ ${payLine}${isStore?' ／ <b>店頭販売</b>':''}<br>
+    <b>${esc(o.number)}</b> <span class="mut">${fmtDate(o.createdAt)}</span> ／ <b>${esc(o.status)}</b> ／ ${payLine}${isStore?' ／ <b>店頭販売</b>':''}${unpaidAdminNote}${cancelAdminNote}${refundAdminNote}<br>
     お客様：${esc(o.customer.name)}${o.customer.phone?`（${esc(o.customer.phone)}${o.customer.email?`／${esc(o.customer.email)}`:''}）`:''}<br>
     ${isStore?`支払い方法：${esc(o.paymentMethod||'現金')}${o.memberNumber?`／会員番号：${esc(o.memberNumber)}`:''}${Number(o.pointsGranted)>0?`／付与ポイント：${Number(o.pointsGranted).toLocaleString('ja-JP')}`:''}${o.status==='キャンセル'&&o.voidedAt?`／取消：${fmtDate(o.voidedAt)}`:''}${o.stripePaymentIntentId?`<br>Stripe決済ID：${esc(o.stripePaymentIntentId)}${o.stripeRefundId?'／返金済み（'+esc(o.stripeRefundId)+'）':''}`:''}`:`配送先：〒${esc(o.customer.postal||'')} ${esc(o.customer.prefecture||'')} ${esc(o.customer.address||'')}<br>
     配送方法：${esc(o.deliveryMethodName||'―')}${o.parcelSize?`／荷物サイズ：${o.parcelSize==='small'?'小型':esc(o.parcelSize)+'サイズ'}`:''}${Number(o.parcelSizeUnits||0)>0&&o.effectiveParcelSize&&o.parcelSize&&o.effectiveParcelSize!==o.parcelSize?`／実効サイズ：${esc(o.effectiveParcelSize)}サイズ（合算 ${Number(o.parcelSizeUnits)} 単位のためサイズアップ）`:''}`}
@@ -4178,7 +4192,7 @@ function renderAdminSettings(){
   $('#sPhone').value=s.phone||''; $('#sInvoice').value=s.invoiceNumber||'';
   $('#sLegal').value=s.legal; $('#sThankYou').value=s.thankYouMessage||''; $('#sShipFrom').value=s.shipFrom;
   $('#sOrigin').innerHTML=adminData.prefectures.map(p=>`<option ${p===s.originPrefecture?'selected':''}>${p}</option>`).join('');
-  $('#sFreeTh').value=s.freeShippingThreshold; $('#sSmallTotalTh').value=Number(s.smallDeliveryTotalQtyThreshold||0); $('#sSizeUpEnabled').checked=s.sizeUpEnabled!==false;
+  $('#sFreeTh').value=s.freeShippingThreshold; $('#sSmallTotalTh').value=Number(s.smallDeliveryTotalQtyThreshold||0); $('#sSizeUpEnabled').checked=s.sizeUpEnabled!==false; $('#sUnpaidExpiryHours').value=Number(s.unpaidOrderExpiryHours||48);
   $('#sTaxMode').value=s.taxMode==='excl'?'excl':'incl';
   renderRankTierRows();
   renderMinRankOptions();
@@ -4324,7 +4338,7 @@ $('#sIconDel').onclick=async()=>{
 };
 $('#sSave').onclick=async()=>{
   try{
-    await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddress').value,hours:$('#sHours').value,phone:$('#sPhone').value.trim(),invoiceNumber:$('#sInvoice').value.trim(),legal:$('#sLegal').value,thankYouMessage:$('#sThankYou').value,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0),smallDeliveryTotalQtyThreshold:Number($('#sSmallTotalTh').value||0),sizeUpEnabled:$('#sSizeUpEnabled').checked,taxMode:$('#sTaxMode').value,pointsEnabled:$('#sPointsEnabled').checked,pointEarnAmount:Number($('#sPointEarnAmount').value||0),pointEarnPoints:Number($('#sPointEarnPoints').value||0)})});
+    await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddress').value,hours:$('#sHours').value,phone:$('#sPhone').value.trim(),invoiceNumber:$('#sInvoice').value.trim(),legal:$('#sLegal').value,thankYouMessage:$('#sThankYou').value,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0),smallDeliveryTotalQtyThreshold:Number($('#sSmallTotalTh').value||0),sizeUpEnabled:$('#sSizeUpEnabled').checked,unpaidOrderExpiryHours:Number($('#sUnpaidExpiryHours').value||48),taxMode:$('#sTaxMode').value,pointsEnabled:$('#sPointsEnabled').checked,pointEarnAmount:Number($('#sPointEarnAmount').value||0),pointEarnPoints:Number($('#sPointEarnPoints').value||0)})});
     msg('設定を保存しました',1); loadAdmin(); loadPublic();
   }catch(e){msg(e.message);}
 };
@@ -5121,6 +5135,13 @@ async function handleStripeReturn(){
         show('lookup');
         $('#lkNumber').value=number;
         $('#lkResult').innerHTML='<div class="ok">お支払いが完了しました。ありがとうございました。</div>'+orderHtml(r.order,false);
+        loadPublic();
+        return;
+      }
+      if(r.cancelled){
+        show('lookup');
+        $('#lkNumber').value=number;
+        $('#lkResult').innerHTML='<div class="err">お支払いの間に商品が売り切れたため、注文は自動的にキャンセルとなりました。'+(r.refunded?'お支払いいただいた金額は全額返金手続きを行いました。':'お支払いいただいた金額は返金手続きを行います。')+'</div>'+orderHtml(r.order,false);
         loadPublic();
         return;
       }
