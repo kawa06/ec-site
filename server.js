@@ -625,6 +625,7 @@ function defaultDB() {
     products: [], orders: [], members: [], sessions: [], auctions: [], notices: [], pointLedger: [], printJobs: [],
     purchaseReceipts: [], inquiries: [], additionalCharges: [], // 追加請求（注文への追加分請求。公開APIには出さない） // お問い合わせ・店舗からのメッセージ（サイト内完結・メール送信なし。公開APIには出さない） // レシート保管（仕入／備品。店舗管理のみ。公開API・お客様画面には出さない）
     labelHistory: [], // ラベル印刷記録の変更履歴（「一つ戻る」用・直近20件。店舗管理のみ）
+    markdownHistory: [], // 一括値下げ・セール解除の変更前スナップショット（直近の取り消し用・直近20件。店舗管理のみ）
     linkOutbox: [], linkInboxIds: [], linkSentIds: [], linkActivity: [], linkStockMirror: [],
   };
 }
@@ -833,10 +834,16 @@ function loadDB() {
       // ラベル印刷記録は後から追加した項目。旧商品は印刷履歴不明のため「未印刷」(null)で補完する
       if (p.labelPrintedAt !== null && typeof p.labelPrintedAt !== 'string') { p.labelPrintedAt = null; migrated = true; }
       if (p.labelPrintedPrice !== null && !(Number.isInteger(p.labelPrintedPrice) && p.labelPrintedPrice >= 0)) { p.labelPrintedPrice = null; migrated = true; }
+      // 最終価格変更メモは後から追加した項目。旧商品・不正値は null（記録なし）にする
+      if (p.lastPriceChange !== null && !(p.lastPriceChange && typeof p.lastPriceChange === 'object'
+        && typeof p.lastPriceChange.at === 'string' && typeof p.lastPriceChange.note === 'string')) { p.lastPriceChange = null; migrated = true; }
     }
     // ラベル印刷記録の履歴（「一つ戻る」用）は後から追加した項目。旧データ・不正値は空にする
     if (!Array.isArray(db.labelHistory)) { db.labelHistory = []; migrated = true; }
     db.labelHistory = db.labelHistory.filter((h) => h && ['print', 'reset'].includes(h.type) && Array.isArray(h.items)).slice(-20);
+    // 一括値下げの取り消し用履歴は後から追加した項目。旧データ・不正値は空にする
+    if (!Array.isArray(db.markdownHistory)) { db.markdownHistory = []; migrated = true; }
+    db.markdownHistory = db.markdownHistory.filter((h) => h && typeof h === 'object' && Array.isArray(h.items)).slice(-20);
     // 配送方法が壊れていたらプリセットに戻す
     if (!Array.isArray(db.settings.deliveryMethods)) { db.settings.deliveryMethods = defaultDeliveryMethods(); migrated = true; }
     // 配送方法ごとの梱包料金は後から追加した項目。旧データ・不正値は
@@ -1196,9 +1203,37 @@ function labelUndoView() {
   if (!h) return { canUndo: false, label: '' };
   return { canUndo: true, label: (h.type === 'reset' ? '直前のリセット' : '直前の印刷記録') + h.items.length + '件' };
 }
+/* ---- 一括値下げ・価格変更メモ ---- */
+/* 商品ごとの最終価格変更（管理画面だけに表示。公開APIには出さない） */
+function recordPriceChange(prod, note, fromPrice, toPrice) {
+  prod.lastPriceChange = { at: new Date().toISOString(), note: String(note || '価格を変更'),
+    from: Number.isInteger(fromPrice) ? fromPrice : null, to: Number.isInteger(toPrice) ? toPrice : null };
+}
+/* 値下げ後の価格の丸め：yen=1円単位（切り捨て）／10=10円単位（切り捨て）／99=99円終わり（以下で最大） */
+function markdownRound(v, rounding) {
+  if (!Number.isFinite(v)) return null;
+  if (rounding === '10') return Math.floor(v / 10) * 10;
+  if (rounding === '99') return v < 99 ? Math.floor(v) : Math.floor((v - 99) / 100) * 100 + 99;
+  return Math.floor(v);
+}
+/* 一括値下げの目標セール価格。percent/amount は現在の販売価格（セール価格優先）から引く */
+function markdownTargetPrice(prod, mode, value, rounding) {
+  const cur = effectivePrice(prod);
+  let raw;
+  if (mode === 'percent') raw = cur * (100 - value) / 100;
+  else if (mode === 'amount') raw = cur - value;
+  else if (mode === 'fixed') raw = value;
+  else return null;
+  return markdownRound(raw, rounding);
+}
+function markdownUndoView() {
+  const h = Array.isArray(db.markdownHistory) && db.markdownHistory.length ? db.markdownHistory[db.markdownHistory.length - 1] : null;
+  if (!h) return { canUndo: false, label: '', at: null, count: 0 };
+  return { canUndo: true, label: h.label || '直前の一括値下げ', at: h.at || null, count: h.items.length };
+}
 /* お客様向けの商品表現。商品バーコードは店舗管理専用のため、公開APIには決して含めない */
 function publicProduct(p) {
-  const { barcode, linkKey, linkSource, linkDraft, priceSet, costPrice, suggestedPrice, linkBarcode, linkWarning, labelPrintedAt, labelPrintedPrice, ...rest } = p;
+  const { barcode, linkKey, linkSource, linkDraft, priceSet, costPrice, suggestedPrice, linkBarcode, linkWarning, labelPrintedAt, labelPrintedPrice, lastPriceChange, ...rest } = p;
   return {
     ...rest,
     taxMode: productTaxModeOf(p.taxMode),
@@ -1222,7 +1257,8 @@ function adminProduct(p) {
     priceSet: p.priceSet !== false, costPrice: yen(p.costPrice), suggestedPrice: yen(p.suggestedPrice),
     linkBarcode: p.linkBarcode || '', linkWarning: p.linkWarning || '',
     labelPrintedAt: p.labelPrintedAt || null,
-    labelPrintedPrice: Number.isInteger(p.labelPrintedPrice) ? p.labelPrintedPrice : null };
+    labelPrintedPrice: Number.isInteger(p.labelPrintedPrice) ? p.labelPrintedPrice : null,
+    lastPriceChange: (p.lastPriceChange && typeof p.lastPriceChange === 'object') ? p.lastPriceChange : null };
 }
 /* 配送方法まわり：有効な方法だけをお客様が選べる。送料は注文時に確定し、注文データへ保存する。
    発送元そのものは計算に使わず、保存されている各方法の送料（表）が実質を決める */
@@ -3977,6 +4013,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   resetLinkSettings(); // サイト連携の秘密・キューも必ず消去する
   db.settings.printJobSeq = 0;
   db.labelHistory = []; // ラベル印刷記録の履歴も次の所有者に残さない
+  db.markdownHistory = []; // 一括値下げの取り消し用履歴も次の所有者に残さない
   db.settings.label72295 = { offsetX: 0, offsetY: 0, start: 1 }; // ラベル調整も初期値に戻す
   if (wipe) {
     db.products = []; db.orders = []; db.members = []; db.pointLedger = []; db.linkActivity = []; db.linkStockMirror = [];
@@ -4005,6 +4042,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
     ok: true,
     products: db.products.map(adminProduct),
     labelUndo: labelUndoView(),
+    markdownUndo: markdownUndoView(),
     orders: [...db.orders].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(orderAdminView),
     members: db.members.map(adminMemberView),
     settings: {
@@ -4540,7 +4578,9 @@ route('PUT', '/api/admin/products/:id', async (req, res, p) => {
   if (b.taxMode !== undefined && !PRODUCT_TAX_MODES.includes(b.taxMode)) return send(res, 400, { ok: false, error: '消費税の区分が不正です' });
   const limitErr = validateProductLimits(b);
   if (limitErr) return send(res, 400, { ok: false, error: limitErr });
+  const priceBefore = effectivePrice(prod);
   productFromBody(b, prod);
+  if (effectivePrice(prod) !== priceBefore) recordPriceChange(prod, '価格を変更', priceBefore, effectivePrice(prod));
   // 連携下書きは価格が決まるまで公開できない。価格入力で priceSet、公開操作で下書き解除
   if (prod.linkKey) {
     if (b.price !== undefined && yen(b.price) >= 1) prod.priceSet = true;
@@ -4604,6 +4644,141 @@ route('DELETE', '/api/admin/products/:id/image', async (req, res, p) => {
   if (!prod) return send(res, 404, { ok: false, error: '商品が見つかりません' });
   deleteUploadFile(prod.image);
   prod.image = '';
+  saveDB();
+  send(res, 200, { ok: true, product: adminProduct(prod) });
+});
+/* ---- 一括値下げ・セール解除・インライン価格変更（店舗管理のみ） ----
+   値下げは通常価格（price）を変えず、セール価格（salePrice）にだけ入れる。
+   percent/amount は現在の販売価格（セール価格優先）から引くので、繰り返すとさらに下がる。
+   ラベル価格はセール価格優先のため、値下げすると既存の「価格変更あり」判定にそのまま入る。
+   dryRun=true はプレビューだけ返して保存しない。適用時は変更前セール価格を
+   markdownHistory に残し、直前1回分を undo で戻せる */
+route('POST', '/api/admin/products/markdown', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  const mode = b.mode;
+  if (!['percent', 'amount', 'fixed', 'clear'].includes(mode)) {
+    return send(res, 400, { ok: false, error: '値下げの種類が不正です' });
+  }
+  const rounding = b.rounding === undefined ? 'yen' : b.rounding;
+  if (!['yen', '10', '99'].includes(rounding)) {
+    return send(res, 400, { ok: false, error: '丸め方の指定が不正です' });
+  }
+  let value = null;
+  if (mode !== 'clear') {
+    value = Number(b.value);
+    if (mode === 'percent' && (!Number.isInteger(value) || value < 1 || value > 99)) {
+      return send(res, 400, { ok: false, error: '割引率は1〜99%の整数で入力してください' });
+    }
+    if (mode !== 'percent' && (!Number.isInteger(value) || value < 1 || value > 9999999)) {
+      return send(res, 400, { ok: false, error: mode === 'fixed' ? 'セール価格は1〜9,999,999円の整数で入力してください' : '値下げ額は1〜9,999,999円の整数で入力してください' });
+    }
+  }
+  if (!Array.isArray(b.ids) || !b.ids.length || b.ids.length > 500 || b.ids.some((id) => typeof id !== 'string' || !id)) {
+    return send(res, 400, { ok: false, error: '対象商品を1〜500件選んでください' });
+  }
+  const ids = [...new Set(b.ids)];
+  const label = mode === 'clear' ? 'セール解除（一括）'
+    : mode === 'percent' ? `一括値下げ ${value}%引き`
+    : mode === 'amount' ? `一括値下げ ${value.toLocaleString('ja-JP')}円引き`
+    : `一括値下げ セール価格${value.toLocaleString('ja-JP')}円`;
+  const items = [], skipped = [];
+  for (const id of ids) {
+    const prod = db.products.find((x) => x.id === id);
+    if (!prod) { skipped.push({ id, name: '', reason: '商品が見つかりません' }); continue; }
+    if (prod.prizeFor) { skipped.push({ id, name: prod.name, reason: 'オークション落札分は対象外です' }); continue; }
+    if (prod.priceSet === false) { skipped.push({ id, name: prod.name, reason: '価格未設定の下書きは対象外です' }); continue; }
+    const cur = effectivePrice(prod);
+    let target;
+    if (mode === 'clear') {
+      if (prod.salePrice == null) { skipped.push({ id, name: prod.name, reason: 'セール価格が設定されていません' }); continue; }
+      target = null;
+    } else {
+      target = markdownTargetPrice(prod, mode, value, rounding);
+      if (target == null || target < 1) { skipped.push({ id, name: prod.name, reason: '値下げ後の価格が1円未満になります' }); continue; }
+      if (target >= yen(prod.price)) { skipped.push({ id, name: prod.name, reason: '通常価格以上になるため値下げになりません' }); continue; }
+      if (target === cur) { skipped.push({ id, name: prod.name, reason: '価格が変わりません' }); continue; }
+    }
+    const after = target == null ? yen(prod.price) : target;
+    items.push({ id, name: prod.name, price: yen(prod.price), currentPrice: cur,
+      prevSalePrice: prod.salePrice == null ? null : yen(prod.salePrice), newSalePrice: target,
+      afterPrice: after, discountPercent: yen(prod.price) > 0 ? Math.round((1 - after / yen(prod.price)) * 100) : 0 });
+  }
+  if (b.dryRun === true) {
+    return send(res, 200, { ok: true, dryRun: true, label, count: items.length, items, skipped, markdownUndo: markdownUndoView() });
+  }
+  if (!items.length) {
+    return send(res, 400, { ok: false, error: '値下げできる商品がありません', skipped });
+  }
+  const snapshot = [];
+  for (const it of items) {
+    const prod = db.products.find((x) => x.id === it.id);
+    snapshot.push({ id: it.id, prevSalePrice: it.prevSalePrice, newSalePrice: it.newSalePrice });
+    prod.salePrice = it.newSalePrice;
+    recordPriceChange(prod, label, it.currentPrice, it.afterPrice);
+  }
+  if (!Array.isArray(db.markdownHistory)) db.markdownHistory = [];
+  db.markdownHistory.push({ id: uid(), at: new Date().toISOString(), type: mode === 'clear' ? 'clear' : 'markdown', label, items: snapshot });
+  if (db.markdownHistory.length > 20) db.markdownHistory = db.markdownHistory.slice(-20);
+  saveDB();
+  send(res, 200, { ok: true, label, count: items.length, items, skipped,
+    products: items.map((it) => adminProduct(db.products.find((x) => x.id === it.id))),
+    markdownUndo: markdownUndoView() });
+});
+/* 直前の一括値下げ・セール解除を取り消す（変更後に手で直した商品は上書きしない） */
+route('POST', '/api/admin/products/markdown/undo', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  if (!Array.isArray(db.markdownHistory) || !db.markdownHistory.length) {
+    return send(res, 400, { ok: false, error: '取り消せる一括値下げがありません' });
+  }
+  const h = db.markdownHistory.pop();
+  const updated = [], skipped = [];
+  for (const it of h.items) {
+    const prod = db.products.find((x) => x.id === it.id);
+    if (!prod) { skipped.push({ id: it.id, reason: '商品が見つかりません' }); continue; }
+    const curSale = prod.salePrice == null ? null : yen(prod.salePrice);
+    if (curSale !== it.newSalePrice) { skipped.push({ id: it.id, name: prod.name, reason: 'その後に価格が変更されているため戻しませんでした' }); continue; }
+    const before = effectivePrice(prod);
+    prod.salePrice = it.prevSalePrice;
+    recordPriceChange(prod, (h.label || '一括値下げ') + 'を取り消し', before, effectivePrice(prod));
+    updated.push(prod);
+  }
+  saveDB();
+  send(res, 200, { ok: true, label: h.label || '', count: updated.length, skipped,
+    products: updated.map(adminProduct), markdownUndo: markdownUndoView() });
+});
+/* 商品一覧からのインライン価格変更（通常価格＋セール価格だけを保存する） */
+route('POST', '/api/admin/products/:id/price', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const prod = db.products.find((x) => x.id === p.id);
+  if (!prod) return send(res, 404, { ok: false, error: '商品が見つかりません' });
+  if (prod.prizeFor) return send(res, 400, { ok: false, error: 'オークション落札分の価格は変更できません' });
+  const b = await readBody(req);
+  const price = Number(b.price);
+  if (!Number.isInteger(price) || price < 0 || price > 99999999) {
+    return send(res, 400, { ok: false, error: '価格は0〜99,999,999円の整数で入力してください' });
+  }
+  let salePrice = null;
+  if (b.salePrice !== undefined && b.salePrice !== null && b.salePrice !== '') {
+    salePrice = Number(b.salePrice);
+    if (!Number.isInteger(salePrice) || salePrice < 1 || salePrice > 99999999) {
+      return send(res, 400, { ok: false, error: 'セール価格は1〜99,999,999円の整数で入力してください（空欄＝セールなし）' });
+    }
+    if (salePrice >= price) return send(res, 400, { ok: false, error: 'セール価格は通常価格より安くしてください' });
+  }
+  const before = effectivePrice(prod);
+  prod.price = price;
+  prod.salePrice = salePrice;
+  // 連携下書きは価格が決まるまで公開できない（編集画面と同じ扱い）
+  if (prod.linkKey) {
+    if (price >= 1) prod.priceSet = true;
+    if (prod.active && prod.priceSet) prod.linkDraft = false;
+    if (prod.active && !prod.priceSet) prod.active = false;
+    if (!prod.active) prod.linkDraft = true;
+  } else if (price >= 1) {
+    prod.priceSet = true;
+  }
+  if (effectivePrice(prod) !== before) recordPriceChange(prod, '価格を変更', before, effectivePrice(prod));
   saveDB();
   send(res, 200, { ok: true, product: adminProduct(prod) });
 });
