@@ -14,6 +14,10 @@ const PORT = process.env.PORT || 3000;
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+/* 仕入レシート画像の保存先。公開フォルダ（uploads）には置かず、管理認証付き
+   エンドポイント経由でのみ配信する（本人確認書類と同じ考え方） */
+const RECEIPT_DIR = path.join(DATA_DIR, 'purchase-receipts');
+fs.mkdirSync(RECEIPT_DIR, { recursive: true });
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
@@ -331,6 +335,7 @@ function defaultDB() {
     },
     rankTiers: defaultRankTiers(), // 会員ランク設定（管理画面で変更可。譲渡用リセットで初期値に戻る）
     products: [], orders: [], members: [], sessions: [], auctions: [], notices: [], pointLedger: [], printJobs: [],
+    purchaseReceipts: [], // 仕入レシート保管（店舗管理のみ。公開API・お客様画面には出さない）
     linkOutbox: [], linkInboxIds: [], linkSentIds: [], linkActivity: [], linkStockMirror: [],
   };
 }
@@ -365,6 +370,24 @@ function loadDB() {
     if (!Array.isArray(db.auctions)) db.auctions = [];
     if (!Array.isArray(db.notices)) db.notices = [];
     if (!Array.isArray(db.pointLedger)) db.pointLedger = [];
+    // 仕入レシート保管は後から追加した項目。旧データは空で補完し、不正な記録・
+    // 存在しない商品への紐付け・パスを含む画像ファイル名は取り除く
+    if (!Array.isArray(db.purchaseReceipts)) db.purchaseReceipts = [];
+    {
+      const productIds = new Set(db.products.map((p) => p.id));
+      db.purchaseReceipts = db.purchaseReceipts.filter((r) => r && typeof r === 'object' && typeof r.id === 'string').map((r) => ({
+        id: r.id,
+        number: typeof r.number === 'string' ? r.number : '',
+        store: typeof r.store === 'string' ? r.store : '',
+        date: typeof r.date === 'string' ? r.date : '',
+        amount: Number.isInteger(r.amount) && r.amount >= 0 ? r.amount : 0,
+        memo: typeof r.memo === 'string' ? r.memo : '',
+        imageFile: (typeof r.imageFile === 'string' && /^[A-Za-z0-9._-]+$/.test(r.imageFile)) ? r.imageFile : '',
+        productIds: Array.isArray(r.productIds) ? [...new Set(r.productIds.filter((id) => productIds.has(id)))] : [],
+        createdAt: typeof r.createdAt === 'string' ? r.createdAt : new Date(0).toISOString(),
+        updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : (typeof r.createdAt === 'string' ? r.createdAt : new Date(0).toISOString()),
+      }));
+    }
     // CloudPRNT 設定・印刷ジョブは後から追加した項目。旧データは無効・空で補完する
     ensureCloudPrnt();
     ensureLink();
@@ -902,6 +925,87 @@ function needMember(req, res) {
 function needAdmin(req, res) {
   if (!getSession(req, 'admin')) { send(res, 401, { ok: false, error: '管理ログインが必要です' }); return false; }
   return true;
+}
+
+/* ---- 仕入レシート保管（店舗管理のみ） ----
+   「この商品を買って、ここで販売している」証明として、仕入時のレシート番号・
+   画像を商品に紐付けて保管する。レシート番号か画像のどちらか（両方でも可）が必須。
+   画像は公開フォルダに置かず DATA_DIR/purchase-receipts に保存し、管理認証付き
+   エンドポイントでのみ配信する。公開API・お客様画面・連携イベントには一切出さない。
+   買取連携の下書き商品にも同じように紐付けられる（買取記録とは別の購入証明）。
+   譲渡用リセット：データ保持モードでは店舗の記録として残し、全消去モードでは
+   レシートと画像をすべて消去する */
+function ensurePurchaseReceipts() {
+  if (!Array.isArray(db.purchaseReceipts)) db.purchaseReceipts = [];
+  return db.purchaseReceipts;
+}
+function receiptProductSummary(p) {
+  return {
+    id: p.id, name: p.name, stock: p.stock, active: !!p.active,
+    linkDraft: !!p.linkDraft, priceSet: p.priceSet !== false, barcode: p.barcode || '',
+  };
+}
+function purchaseReceiptView(r) {
+  const products = (r.productIds || [])
+    .map((id) => db.products.find((p) => p.id === id))
+    .filter(Boolean)
+    .map(receiptProductSummary);
+  return {
+    id: r.id, number: r.number || '', store: r.store || '', date: r.date || '',
+    amount: yen(r.amount), memo: r.memo || '',
+    hasImage: !!r.imageFile,
+    imageUrl: r.imageFile ? '/api/admin/purchase-receipts/' + r.id + '/image' : '',
+    productIds: products.map((p) => p.id), products,
+    createdAt: r.createdAt, updatedAt: r.updatedAt,
+  };
+}
+function deleteReceiptImageFile(r) {
+  if (r && r.imageFile && /^[A-Za-z0-9._-]+$/.test(r.imageFile)) {
+    try { fs.unlinkSync(path.join(RECEIPT_DIR, r.imageFile)); } catch {}
+  }
+}
+/* レシート画像（base64 data URL）の検証と保存。レシート全体の写真を想定し、
+   切り取りはしない。JPEG/PNG/WebP・10MBまで */
+function saveReceiptImage(receiptId, data) {
+  const m = /^data:image\/(jpeg|png|webp);base64,(.+)$/.exec(String(data || ''));
+  if (!m) throw Object.assign(new Error('JPEG/PNG/WebP画像が必要です'), { status: 400 });
+  const buf = Buffer.from(m[2], 'base64');
+  if (!buf.length || buf.length > 10 * 1024 * 1024) throw Object.assign(new Error('画像サイズが大きすぎます（10MBまで）'), { status: 400 });
+  const ext = m[1] === 'jpeg' ? 'jpg' : m[1];
+  const fname = `receipt-${receiptId}-${Date.now()}-${crypto.randomBytes(6).toString('hex')}.${ext}`;
+  fs.writeFileSync(path.join(RECEIPT_DIR, fname), buf);
+  return fname;
+}
+/* レシート入力の検証・正規化。base は既存レコード（新規は null）。
+   戻り値 { fields } または { error }。画像の有無は呼び出し側で最終判定する */
+function parsePurchaseReceiptBody(b, base) {
+  const pick = (key, cur) => (b[key] !== undefined ? b[key] : cur);
+  const number = String(pick('number', base ? base.number : '') || '').trim();
+  const store = String(pick('store', base ? base.store : '') || '').trim();
+  const date = String(pick('date', base ? base.date : '') || '').trim();
+  const memo = String(pick('memo', base ? base.memo : '') || '').trim();
+  if (number.length > 100) return { error: 'レシート番号が長すぎます（100文字まで）' };
+  if (store.length > 100) return { error: '購入店名が長すぎます（100文字まで）' };
+  if (memo.length > 2000) return { error: 'メモが長すぎます（2000文字まで）' };
+  if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return { error: '購入日は YYYY-MM-DD 形式で入力してください' };
+  if (date) {
+    const d = new Date(date + 'T00:00:00Z');
+    if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== date) return { error: '購入日が正しくありません' };
+  }
+  let amount = base ? yen(base.amount) : 0;
+  if (b.amount !== undefined && b.amount !== '' && b.amount !== null) {
+    amount = Number(b.amount);
+    if (!Number.isInteger(amount) || amount < 0 || amount > 999999999) return { error: '購入金額は0以上の整数で入力してください' };
+  } else if (b.amount === '' || b.amount === null) amount = 0;
+  let productIds = base ? [...(base.productIds || [])] : [];
+  if (b.productIds !== undefined) {
+    if (!Array.isArray(b.productIds)) return { error: '紐付ける商品の指定が不正です' };
+    productIds = [...new Set(b.productIds.map((id) => String(id)))];
+    for (const id of productIds) {
+      if (!db.products.some((p) => p.id === id)) return { error: '紐付ける商品が見つかりません' };
+    }
+  }
+  return { fields: { number, store, date, amount, memo, productIds } };
 }
 /* お客様向けの注文表現（StripeセッションIDなど内部情報は含めない） */
 function orderPublic(o) {
@@ -2307,7 +2411,10 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
     db.settings.productBarcodeSeq = 0; // 商品を全消去したときだけ連番も初期化（データ保持時はバーコード・連番とも保持）
     db.settings.deliveryMethods = defaultDeliveryMethods();
     db.sessions = [];
+    // 仕入レシートは全消去モードでのみ消す（データ保持モードでは店舗の記録として残す）
+    db.purchaseReceipts = [];
     for (const f of fs.readdirSync(UPLOAD_DIR)) { try { fs.unlinkSync(path.join(UPLOAD_DIR, f)); } catch {} }
+    try { for (const f of fs.readdirSync(RECEIPT_DIR)) { try { fs.unlinkSync(path.join(RECEIPT_DIR, f)); } catch {} } } catch {}
   } else {
     db.sessions = db.sessions.filter((s) => s.kind !== 'admin');
   }
@@ -2839,7 +2946,15 @@ route('DELETE', '/api/admin/products/:id', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
   const prod = db.products.find((x) => x.id === p.id);
   if (prod) deleteUploadFile(prod.image);
-  db.products = db.products.filter((x) => x.id !== p.id); saveDB();
+  db.products = db.products.filter((x) => x.id !== p.id);
+  // 仕入レシート自体は店舗の記録として残し、削除した商品への紐付けだけ外す
+  for (const r of ensurePurchaseReceipts()) {
+    if (Array.isArray(r.productIds) && r.productIds.includes(p.id)) {
+      r.productIds = r.productIds.filter((id) => id !== p.id);
+      r.updatedAt = new Date().toISOString();
+    }
+  }
+  saveDB();
   send(res, 200, { ok: true });
 });
 /* 商品画像のアップロード（base64 方式。切り取り済み画像が送られてくる） */
@@ -2866,6 +2981,168 @@ route('DELETE', '/api/admin/products/:id/image', async (req, res, p) => {
   prod.image = '';
   saveDB();
   send(res, 200, { ok: true, product: adminProduct(prod) });
+});
+/* ---- 仕入レシート保管 API（店舗管理のみ） ---- */
+route('GET', '/api/admin/purchase-receipts', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const params = new URL(req.url, 'http://localhost').searchParams;
+  const q = String(params.get('q') || '').trim().toLowerCase();
+  const sort = params.get('sort') || 'dateDesc';
+  let list = ensurePurchaseReceipts().map(purchaseReceiptView);
+  if (q) {
+    list = list.filter((r) => [r.number, r.store, r.memo, ...r.products.map((p) => p.name)]
+      .some((s) => String(s || '').toLowerCase().includes(q)));
+  }
+  const byDate = (a, b) => String(a.date || '').localeCompare(String(b.date || ''))
+    || String(a.createdAt).localeCompare(String(b.createdAt));
+  if (sort === 'dateAsc') list.sort(byDate);
+  else if (sort === 'createdDesc') list.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  else list.sort((a, b) => byDate(b, a));
+  send(res, 200, { ok: true, receipts: list });
+});
+/* 帳簿用CSV出力（番号・店名・日付・金額・紐付け商品）。管理認証必須 */
+route('GET', '/api/admin/purchase-receipts/export.csv', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const escCsv = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+  const rows = [['レシート番号', '購入店名', '購入日', '購入金額', 'メモ', '画像', '紐付け商品', '登録日時']];
+  const list = ensurePurchaseReceipts().map(purchaseReceiptView)
+    .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.createdAt).localeCompare(String(b.createdAt)));
+  for (const r of list) {
+    rows.push([r.number, r.store, r.date, r.amount, r.memo, r.hasImage ? 'あり' : 'なし',
+      r.products.map((p) => p.name).join(' / '), r.createdAt]);
+  }
+  const csv = '﻿' + rows.map((row) => row.map(escCsv).join(',')).join('\r\n') + '\r\n';
+  res.writeHead(200, {
+    'Content-Type': 'text/csv; charset=utf-8',
+    'Content-Disposition': 'attachment; filename="purchase-receipts.csv"',
+    'Cache-Control': 'private, no-store',
+  });
+  res.end(csv);
+});
+route('POST', '/api/admin/purchase-receipts', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  const parsed = parsePurchaseReceiptBody(b, null);
+  if (parsed.error) return send(res, 400, { ok: false, error: parsed.error });
+  if (!parsed.fields.number && !b.imageData) {
+    return send(res, 400, { ok: false, error: 'レシート番号か画像のどちらかが必要です' });
+  }
+  const now = new Date().toISOString();
+  const r = { id: uid(), ...parsed.fields, imageFile: '', createdAt: now, updatedAt: now };
+  if (b.imageData) {
+    try { r.imageFile = saveReceiptImage(r.id, b.imageData); }
+    catch (e) { return send(res, e.status || 400, { ok: false, error: e.message }); }
+  }
+  ensurePurchaseReceipts().push(r);
+  saveDB();
+  send(res, 200, { ok: true, receipt: purchaseReceiptView(r) });
+});
+route('PUT', '/api/admin/purchase-receipts/:id', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const r = ensurePurchaseReceipts().find((x) => x.id === p.id);
+  if (!r) return send(res, 404, { ok: false, error: 'レシートが見つかりません' });
+  const b = await readBody(req);
+  const parsed = parsePurchaseReceiptBody(b, r);
+  if (parsed.error) return send(res, 400, { ok: false, error: parsed.error });
+  const willHaveImage = !!b.imageData || (!!r.imageFile && b.removeImage !== true);
+  if (!parsed.fields.number && !willHaveImage) {
+    return send(res, 400, { ok: false, error: 'レシート番号か画像のどちらかが必要です' });
+  }
+  let newImageFile = '';
+  if (b.imageData) {
+    try { newImageFile = saveReceiptImage(r.id, b.imageData); }
+    catch (e) { return send(res, e.status || 400, { ok: false, error: e.message }); }
+  }
+  Object.assign(r, parsed.fields);
+  if (newImageFile) { deleteReceiptImageFile(r); r.imageFile = newImageFile; }
+  else if (b.removeImage === true) { deleteReceiptImageFile(r); r.imageFile = ''; }
+  r.updatedAt = new Date().toISOString();
+  saveDB();
+  send(res, 200, { ok: true, receipt: purchaseReceiptView(r) });
+});
+route('DELETE', '/api/admin/purchase-receipts/:id', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const list = ensurePurchaseReceipts();
+  const r = list.find((x) => x.id === p.id);
+  if (!r) return send(res, 404, { ok: false, error: 'レシートが見つかりません' });
+  deleteReceiptImageFile(r);
+  db.purchaseReceipts = list.filter((x) => x.id !== p.id);
+  saveDB();
+  send(res, 200, { ok: true });
+});
+/* レシート画像の配信（管理認証必須。公開URLにはしない） */
+route('GET', '/api/admin/purchase-receipts/:id/image', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const r = ensurePurchaseReceipts().find((x) => x.id === p.id);
+  if (!r || !r.imageFile || !/^[A-Za-z0-9._-]+$/.test(r.imageFile)) {
+    return send(res, 404, { ok: false, error: 'レシート画像が見つかりません' });
+  }
+  const f = path.join(RECEIPT_DIR, r.imageFile);
+  if (!fs.existsSync(f)) return send(res, 404, { ok: false, error: 'レシート画像が見つかりません' });
+  const ext = path.extname(r.imageFile).toLowerCase();
+  const type = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+  res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'private, no-store' });
+  fs.createReadStream(f).pipe(res);
+});
+route('POST', '/api/admin/purchase-receipts/:id/image', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const r = ensurePurchaseReceipts().find((x) => x.id === p.id);
+  if (!r) return send(res, 404, { ok: false, error: 'レシートが見つかりません' });
+  const b = await readBody(req);
+  let fname;
+  try { fname = saveReceiptImage(r.id, b.data || b.imageData); }
+  catch (e) { return send(res, e.status || 400, { ok: false, error: e.message }); }
+  deleteReceiptImageFile(r);
+  r.imageFile = fname;
+  r.updatedAt = new Date().toISOString();
+  saveDB();
+  send(res, 200, { ok: true, receipt: purchaseReceiptView(r) });
+});
+route('DELETE', '/api/admin/purchase-receipts/:id/image', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const r = ensurePurchaseReceipts().find((x) => x.id === p.id);
+  if (!r) return send(res, 404, { ok: false, error: 'レシートが見つかりません' });
+  if (!r.number) return send(res, 400, { ok: false, error: 'レシート番号が無いため、画像だけは削除できません（番号を入れるか、レシートごと削除してください）' });
+  deleteReceiptImageFile(r);
+  r.imageFile = '';
+  r.updatedAt = new Date().toISOString();
+  saveDB();
+  send(res, 200, { ok: true, receipt: purchaseReceiptView(r) });
+});
+/* 商品側から見た仕入レシート（商品編集画面用） */
+route('GET', '/api/admin/products/:id/purchase-receipts', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const prod = db.products.find((x) => x.id === p.id);
+  if (!prod) return send(res, 404, { ok: false, error: '商品が見つかりません' });
+  const receipts = ensurePurchaseReceipts()
+    .filter((r) => (r.productIds || []).includes(p.id))
+    .map(purchaseReceiptView)
+    .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+  send(res, 200, { ok: true, product: receiptProductSummary(prod), receipts });
+});
+route('POST', '/api/admin/products/:id/purchase-receipts', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const prod = db.products.find((x) => x.id === p.id);
+  if (!prod) return send(res, 404, { ok: false, error: '商品が見つかりません' });
+  const b = await readBody(req);
+  const r = ensurePurchaseReceipts().find((x) => x.id === b.receiptId);
+  if (!r) return send(res, 404, { ok: false, error: 'レシートが見つかりません' });
+  if (!Array.isArray(r.productIds)) r.productIds = [];
+  if (!r.productIds.includes(p.id)) {
+    r.productIds.push(p.id);
+    r.updatedAt = new Date().toISOString();
+    saveDB();
+  }
+  send(res, 200, { ok: true, receipt: purchaseReceiptView(r) });
+});
+route('DELETE', '/api/admin/products/:id/purchase-receipts/:receiptId', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const r = ensurePurchaseReceipts().find((x) => x.id === p.receiptId);
+  if (!r) return send(res, 404, { ok: false, error: 'レシートが見つかりません' });
+  r.productIds = (r.productIds || []).filter((id) => id !== p.id);
+  r.updatedAt = new Date().toISOString();
+  saveDB();
+  send(res, 200, { ok: true, receipt: purchaseReceiptView(r) });
 });
 /* 注文ステータス変更：発送済みのときは発送メモ（追跡番号等）を記録できる。
    キャンセル時は在庫を戻す。支払い済み等へ進める際は、その時点で在庫を減らす */
