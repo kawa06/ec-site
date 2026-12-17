@@ -704,7 +704,7 @@ tr.memberExact td{background:var(--acc-soft)}
           <button type="button" class="btn" id="aPrintFilterLabels">表示中のラベルを印刷</button>
           <button type="button" class="btn hidden" id="aQueueFilterLabels">表示中のラベルをプリンターへ送信</button>
         </div>
-        <p class="mut">バーコードはベクター（SVG）で印刷されるため、拡大してもぼやけません。QLを選ぶと62mm幅・1枚ずつ改ページするレイアウトになります（プリンター側でも同じラベルサイズを選んでください）。ラベルを印刷（プリンターへ送信した場合は送信成功）すると、その商品は印刷済みとして記録され、印刷時の価格も残ります。あとで価格（セール価格含む）を変えると「価格変更あり」に入ります。この記録が始まる前からある商品は、印刷したかどうか分からないため「未印刷」として表示されます。同じ商品のラベルは在庫数にかかわらず1枚だけ印刷され、件数は商品数で表示されます。一度に印刷できるのは200件までです。</p>
+        <p class="mut">バーコードはベクター（SVG）で印刷されるため、拡大してもぼやけません。QLを選ぶと62mm幅・1枚ずつ改ページするレイアウトになります（プリンター側でも同じラベルサイズを選んでください）。ブラウザ印刷では、印刷画面から戻った後に「ラベルを印刷しましたか？」と確認し、OKを押したときだけ印刷済みとして記録されます（印刷画面を開いただけ・キャンセルした場合は記録されません）。プリンターへ送信した場合は送信成功時点で記録されます。印刷時の価格も残ります。売り切れ（在庫0）の商品は未印刷・価格変更の件数と一括印刷の対象外です（「すべて」には売り切れ表示で出ます）。あとで価格（セール価格含む）を変えると「価格変更あり」に入ります。この記録が始まる前からある商品は、印刷したかどうか分からないため「未印刷」として表示されます。同じ商品のラベルは在庫数にかかわらず1枚だけ印刷され、件数は商品数で表示されます。一度に印刷できるのは200件までです。</p>
         <div id="aProducts"></div>
         <div id="aProductEdit" class="hidden">
           <h3>商品を編集</h3>
@@ -2199,28 +2199,34 @@ function labelStatusOf(p){
   if(cur!=null&&cur!==p.labelPrintedPrice)return 'changed';
   return 'printed';
 }
+/* 売り切れ（在庫0）はラベルの件数・絞り込み・一括印刷の対象外（「すべて」にだけ売り切れバッジ付きで表示。
+   手動でチェック／単品印刷は可能。在庫が戻れば前の印刷状態のまま件数に戻る） */
+function labelCountable(p){return !p.prizeFor&&Number(p.stock||0)>0;}
 function labelBadgeHtml(p){
   if(p.prizeFor)return '';
   const st=labelStatusOf(p), cur=labelPriceOf(p);
   let b='';
-  if(st==='unprinted')b='<span class="badge">ラベル未印刷</span>';
-  else if(st==='changed')b=`<span class="badge sale">ラベル価格変更 ${p.labelPrintedPrice==null?'価格未設定':yen(p.labelPrintedPrice)}→${yen(cur)}</span>`;
-  else b=`<span class="mut">ラベル印刷済み ${esc(fmtDate(p.labelPrintedAt))}</span>`;
+  if(Number(p.stock||0)<=0)b+='<span class="badge stop">売り切れ（ラベル件数対象外）</span> ';
+  if(st==='unprinted')b+='<span class="badge">ラベル未印刷</span>';
+  else if(st==='changed')b+=`<span class="badge sale">ラベル価格変更 ${p.labelPrintedPrice==null?'価格未設定':yen(p.labelPrintedPrice)}→${yen(cur)}</span>`;
+  else b+=`<span class="mut">ラベル印刷済み ${esc(fmtDate(p.labelPrintedAt))}</span>`;
   if(cur==null)b+=' <span class="badge stop">価格未設定（下書き）</span>';
   return ' ／ '+b;
 }
 function labelFilterList(){
   const list=(adminData?adminData.products:[]).filter(p=>!p.prizeFor);
-  if(labelFilter==='unprinted')return list.filter(p=>labelStatusOf(p)==='unprinted');
-  if(labelFilter==='changed')return list.filter(p=>labelStatusOf(p)==='changed');
-  if(labelFilter==='todo')return list.filter(p=>labelStatusOf(p)!=='printed');
+  const countable=list.filter(labelCountable);
+  if(labelFilter==='unprinted')return countable.filter(p=>labelStatusOf(p)==='unprinted');
+  if(labelFilter==='changed')return countable.filter(p=>labelStatusOf(p)==='changed');
+  if(labelFilter==='todo')return countable.filter(p=>labelStatusOf(p)!=='printed');
   return list;
 }
 function renderLabelFilter(){
   const box=$('#aLabelFilter'); if(!box)return;
   const list=(adminData?adminData.products:[]).filter(p=>!p.prizeFor);
-  const un=list.filter(p=>labelStatusOf(p)==='unprinted').length;
-  const ch=list.filter(p=>labelStatusOf(p)==='changed').length;
+  const countable=list.filter(labelCountable);
+  const un=countable.filter(p=>labelStatusOf(p)==='unprinted').length;
+  const ch=countable.filter(p=>labelStatusOf(p)==='changed').length;
   const tabs=[['all',`すべて（${list.length}）`],['unprinted',`未印刷（${un}）`],['changed',`価格変更あり（${ch}）`],['todo',`未印刷＋価格変更（${un+ch}）`]];
   box.innerHTML='<span style="margin:0">ラベル印刷の絞り込み：</span>'+tabs.map(([k,t])=>`<button type="button" class="btn${labelFilter===k?' primary':''}" data-label-filter="${k}">${t}</button>`).join('');
   box.querySelectorAll('[data-label-filter]').forEach(b=>b.onclick=()=>{labelFilter=b.dataset.labelFilter;renderAdminProducts();});
@@ -2258,7 +2264,24 @@ function setPrintMode(mode){
   document.body.classList.remove('print-labels','print-register');
   if(mode)document.body.classList.add(mode);
 }
-window.addEventListener('afterprint',()=>setPrintMode(''));
+/* ブラウザ印刷の記録は「印刷画面を開いた／ボタンを押した」だけでは行わない。
+   印刷ダイアログから戻った後（afterprint）に「印刷しましたか？」と確認し、
+   OKのときだけ印刷済みとして記録する（キャンセルした場合は記録しない）。
+   afterprint が来ない環境では、画面へ戻った（focus）タイミングで同じ確認を出す */
+let pendingLabelPrint=null;
+function askLabelPrinted(){
+  if(!pendingLabelPrint)return;
+  const items=pendingLabelPrint.items; pendingLabelPrint=null;
+  if(!items.length)return;
+  if(!confirm('ラベルを印刷しましたか？（'+items.length+'件）\n印刷できた場合は「OK」、キャンセルした・印刷していない場合は「キャンセル」を押してください。OKのときだけ印刷済みとして記録します。')){
+    msg('印刷済みには記録しませんでした'); return;
+  }
+  api('/api/admin/labels/mark-printed',{method:'POST',headers:aHead(),body:JSON.stringify({items})})
+    .then(r=>{if(adminData&&r.products)for(const u of r.products){const t=adminData.products.find(x=>x.id===u.id);if(t){t.labelPrintedAt=u.labelPrintedAt;t.labelPrintedPrice=u.labelPrintedPrice;}}renderAdminProducts();msg('印刷済みとして記録しました',1);})
+    .catch(e=>msg('印刷済みの記録に失敗しました：'+e.message));
+}
+window.addEventListener('afterprint',()=>{setPrintMode('');askLabelPrinted();});
+window.addEventListener('focus',()=>{if(pendingLabelPrint&&Date.now()-pendingLabelPrint.startedAt>800){setPrintMode('');askLabelPrinted();}});
 /* 商品バーコードラベルの印刷（A4・3列グリッド。ブラウザ印刷／PDF保存） */
 function printLabels(products){
   const siteTax=adminData&&adminData.settings?adminData.settings.taxMode:'incl';
@@ -2275,12 +2298,9 @@ function printLabels(products){
   area.className=size==='a4'?'':size;
   area.innerHTML=`<div class="labelSheet${size==='a4'?'':' '+size}">${labels.join('')}</div>`;
   setPrintMode('print-labels');
+  /* ここでは記録しない。印刷後に確認（askLabelPrinted）でOKのときだけ記録する */
+  pendingLabelPrint={items:list.filter(p=>p.id).map(p=>({id:p.id,price:labelPriceOf(p)})),startedAt:Date.now()};
   window.print();
-  /* 印刷を実行した商品だけ印刷済みとして記録する（印字した価格のスナップショット付き） */
-  const items=list.filter(p=>p.id).map(p=>({id:p.id,price:labelPriceOf(p)}));
-  if(items.length)api('/api/admin/labels/mark-printed',{method:'POST',headers:aHead(),body:JSON.stringify({items})})
-    .then(r=>{if(adminData&&r.products)for(const u of r.products){const t=adminData.products.find(x=>x.id===u.id);if(t){t.labelPrintedAt=u.labelPrintedAt;t.labelPrintedPrice=u.labelPrintedPrice;}}renderAdminProducts();})
-    .catch(()=>{});
 }
 window.printProductLabel=id=>{
   const p=adminData?adminData.products.find(x=>x.id===id):null;
@@ -2292,11 +2312,11 @@ $('#aPrintSelectedLabels').onclick=()=>{
   printLabels(list);
 };
 $('#aPrintAllLabels').onclick=()=>{
-  const list=adminData?adminData.products.filter(p=>!p.prizeFor):[];
-  if(!list.length){msg('商品はまだ登録されていません');return;}
+  const list=adminData?adminData.products.filter(labelCountable):[];
+  if(!list.length){msg('印刷対象の商品がありません（売り切れは対象外です）');return;}
   printLabels(list);
 };
-$('#aSelectFilterLabels').onclick=()=>{labelFilterList().forEach(p=>labelSelectedIds.add(p.id));renderAdminProducts();};
+$('#aSelectFilterLabels').onclick=()=>{labelFilterList().filter(labelCountable).forEach(p=>labelSelectedIds.add(p.id));renderAdminProducts();};
 $('#aClearLabelSel').onclick=()=>{labelSelectedIds.clear();renderAdminProducts();};
 $('#aPrintFilterLabels').onclick=()=>{
   const list=labelFilterList();
