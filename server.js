@@ -566,6 +566,8 @@ function defaultDB() {
       freeShippingThreshold: 0, // 送料無料になる購入金額（0=送料無料設定なし・全配送方法共通）
       smallDeliveryTotalQtyThreshold: 0, // 注文の合計点数がこの数以上で小型配送不可（0=しきい値なし）
       sizeUpEnabled: true, // 合算サイズアップ（60=1単位・80=2・100=4…の体積合算。初期値は有効）
+      unpaidOrderExpiryHours: 48, // 未払い注文の支払い期限（時間）。過ぎたら強制キャンセル（在庫は未払いの間確保しない）
+      stockRuleV2Migrated: false, // 未払い注文が在庫を抑えていた旧方式からの移行済みフラグ（移行時に一度だけ在庫を戻す）
       thankYouMessage: DEFAULT_THANK_YOU_MESSAGE, // お礼メッセージ（領収書・注文完了・注文詳細・店頭レシートの下部。空=表示しない）
       stripeSecretKey: '',  // 管理画面で保存した Stripe シークレットキー（サーバー側のみ保持）
       stripePaymentsEnabled: true, // 管理画面で切り替える Stripe決済の有効／無効
@@ -722,6 +724,11 @@ function loadDB() {
     if (!Number.isInteger(db.settings.smallDeliveryTotalQtyThreshold) || db.settings.smallDeliveryTotalQtyThreshold < 0) db.settings.smallDeliveryTotalQtyThreshold = 0;
     // 合算サイズアップは後から追加した項目。旧データ・不正値は初期値（有効）にする
     if (typeof db.settings.sizeUpEnabled !== 'boolean') db.settings.sizeUpEnabled = true;
+    // 未払い注文の支払い期限は後から追加した項目。旧データ・不正値は初期値48時間にする
+    if (!Number.isInteger(db.settings.unpaidOrderExpiryHours)
+      || db.settings.unpaidOrderExpiryHours < 1 || db.settings.unpaidOrderExpiryHours > 720) {
+      db.settings.unpaidOrderExpiryHours = 48;
+    }
     // お礼メッセージは後から追加した項目。旧データ・不正値は初期文、長すぎる値は500文字で切り詰める（空文字は「表示しない」として保持）
     db.settings.thankYouMessage = normalizeThankYouMessage(db.settings.thankYouMessage);
     // Stripe Terminal 設定は後から追加した項目。旧データ・不正値は無効・未登録にする
@@ -852,6 +859,29 @@ function loadDB() {
       if (typeof o.effectiveParcelSize !== 'string') { o.effectiveParcelSize = ''; migrated = true; }
       if (!o.customer) o.customer = {};
       if (typeof o.customer.prefecture !== 'string') { o.customer.prefecture = ''; migrated = true; }
+      // 自動キャンセル・返金の記録は後から追加した項目。旧注文は未記録で補完する
+      if (typeof o.cancelReason !== 'string') { o.cancelReason = ''; migrated = true; }
+      if (o.cancelledAt === undefined) { o.cancelledAt = null; migrated = true; }
+      if (typeof o.autoCancelled !== 'boolean') { o.autoCancelled = false; migrated = true; }
+      if (typeof o.refundRequired !== 'boolean') { o.refundRequired = false; migrated = true; }
+      if (typeof o.refundError !== 'string') { o.refundError = ''; migrated = true; }
+      if (o.refundedAt === undefined) { o.refundedAt = null; migrated = true; }
+    }
+    /* 在庫ルール移行（未払い注文は在庫を抑えない方式へ）：
+       旧方式では注文のみモードの未払い注文が注文確定時点で在庫を減らしていたため、
+       未払い・キャンセル以外で在庫を減らしたままの注文は、一度だけ在庫を戻して
+       「未払いの間は在庫を確保しない」状態に合わせる。支払い済み注文の在庫は
+       減らしたまま（実際に売れた分）。オークション落札分は落札者専用の在庫のため
+       戻さない（専用商品の在庫1点を落札者のために保持する）。
+       フラグで一度だけ実行し、再起動のたびに戻すことはしない */
+    if (db.settings.stockRuleV2Migrated !== true) {
+      for (const o of db.orders) {
+        if (o.channel === 'store' || o.paid || o.status === 'キャンセル' || !o.stockDeducted) continue;
+        if (isAuctionOrder(o)) continue;
+        restoreStock(o);
+      }
+      db.settings.stockRuleV2Migrated = true;
+      migrated = true;
     }
     for (const a of db.auctions) {
       if (!Array.isArray(a.bids)) { a.bids = []; migrated = true; }
@@ -1177,6 +1207,106 @@ function restoreStock(order) {
     if (p) p.stock += it.qty;
   }
   order.stockDeducted = false;
+}
+
+/* ---- 未払い注文の在庫・強制キャンセル ----
+   在庫は支払いが確定した時点（Stripe検証済み／店舗の入金確認）でだけ減らす。
+   未払いの間は在庫を確保しないため、同じ商品の未払い注文が複数あってもよい。
+   その間に売り切れて注文を満たせなくなった未払い注文と、支払い期限
+   （初期値48時間・店舗設定で1〜720時間）を過ぎた未払い注文は強制キャンセルし、
+   お客様へサイト内メッセージで知らせる。オークション落札分は落札者専用の
+   在庫で購入期限も7日間のため、この自動キャンセルの対象外にする。
+   店頭販売（POS）は即時支払いで在庫もその場で減るため対象外。
+   追加請求の未払いは在庫に影響しない */
+function unpaidOrderExpiryHours() {
+  const v = db && db.settings ? db.settings.unpaidOrderExpiryHours : 48;
+  return Number.isInteger(v) && v >= 1 && v <= 720 ? v : 48;
+}
+function isAuctionOrder(order) {
+  if (!order) return false;
+  if ((db.auctions || []).some((a) => a.orderId && a.orderId === order.id)) return true;
+  return (order.items || []).some((it) => {
+    const p = db.products.find((x) => x.id === it.productId);
+    return !!(p && p.prizeFor);
+  });
+}
+function isUnpaidOnlineOrder(order) {
+  return !!order && order.channel !== 'store' && !order.paid && order.status === '注文受付';
+}
+function paymentDeadlineAt(order) {
+  if (!isUnpaidOnlineOrder(order) || isAuctionOrder(order)) return null;
+  const created = new Date(order.createdAt).getTime();
+  if (!Number.isFinite(created)) return null;
+  return new Date(created + unpaidOrderExpiryHours() * 60 * 60 * 1000).toISOString();
+}
+/* 注文明細を現在の在庫で満たせるか。満たせなければ理由文字列、満たせれば null。
+   同じ商品の複数行は合算して判定する。商品が削除されている場合も満たせない扱い */
+function orderStockShortage(order) {
+  const merged = new Map();
+  for (const it of order.items || []) {
+    const qty = parseInt(it.qty, 10) || 0;
+    merged.set(it.productId, (merged.get(it.productId) || 0) + qty);
+  }
+  for (const [productId, qty] of merged) {
+    const p = db.products.find((x) => x.id === productId);
+    if (!p) return '商品が見つかりません';
+    if (qty > p.stock) return `「${p.name}」の在庫が不足しています（在庫 ${p.stock} 点）`;
+  }
+  return null;
+}
+/* 開いたままのStripeセッションを失効させる（自動キャンセル後の支払い防止）。
+   失敗しても業務は止めない（ベストエフォート）。既に支払われていた場合は
+   検証API側で返金処理に倒す */
+function expireOrderStripeSessionQuiet(order) {
+  const stripe = stripeClient();
+  if (!stripe || !order.stripeSessionId) return;
+  stripe.checkout.sessions.expire(order.stripeSessionId).catch(() => {});
+}
+/* 未払い注文の強制キャンセル（売り切れ／支払い期限切れ）。
+   在庫を減らしていた注文（旧方式の残り等）は戻し、お客様へメッセージを送る。
+   保存は呼び出し側で行う。キャンセルしたら true */
+function forceCancelUnpaidOrder(order, kind) {
+  if (!isUnpaidOnlineOrder(order) || isAuctionOrder(order)) return false;
+  restoreStock(order); // 未払いの間は通常減らしていないため、通常は何もしない（二重に戻さない）
+  order.status = 'キャンセル';
+  order.autoCancelled = true;
+  order.cancelledAt = new Date().toISOString();
+  order.cancelReason = kind === 'expired'
+    ? `支払い期限（${unpaidOrderExpiryHours()}時間）を過ぎたため自動キャンセル`
+    : '売り切れのため自動キャンセル';
+  expireOrderStripeSessionQuiet(order);
+  const body = kind === 'expired'
+    ? `ご注文ありがとうございました。注文 ${order.number} は、お支払い期限（ご注文から${unpaidOrderExpiryHours()}時間）を過ぎたため、自動的にキャンセルとなりました。お支払いは完了していませんので、請求は発生しません。再度ご希望の場合は、あらためてご注文ください。`
+    : `ご注文ありがとうございました。注文 ${order.number} は、お支払い完了前に商品が売り切れたため、自動的にキャンセルとなりました。お支払いは完了していませんので、請求は発生しません。ご迷惑をおかけし申し訳ございません。`;
+  sendOrderShopMessage(order, `注文 ${order.number} のキャンセルについて`, body);
+  linkPushOrderStock(order);
+  return true;
+}
+/* 現在の在庫で満たせなくなった未払い注文を強制キャンセルする。
+   支払い完了・店頭販売・在庫編集などで在庫が減った直後に呼ぶ。
+   在庫がまだ足りる未払い注文はそのまま残す（在庫は確保しない） */
+function cancelUnfulfillableUnpaidOrders(exceptOrderId) {
+  let count = 0;
+  for (const o of [...db.orders]) {
+    if (exceptOrderId && o.id === exceptOrderId) continue;
+    if (!isUnpaidOnlineOrder(o) || isAuctionOrder(o)) continue;
+    if (orderStockShortage(o) && forceCancelUnpaidOrder(o, 'soldout')) count += 1;
+  }
+  if (count) saveDB();
+  return count;
+}
+/* 支払い期限を過ぎた未払い注文を強制キャンセルする。
+   起動時・定期チェック・APIアクセス時に呼ぶ（外部cronは使わない） */
+function expireUnpaidOrders(nowMs) {
+  const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+  let count = 0;
+  for (const o of [...db.orders]) {
+    if (!isUnpaidOnlineOrder(o) || isAuctionOrder(o)) continue;
+    const deadline = paymentDeadlineAt(o);
+    if (deadline && new Date(deadline).getTime() <= now && forceCancelUnpaidOrder(o, 'expired')) count += 1;
+  }
+  if (count) saveDB();
+  return count;
 }
 
 /* ---- 会員ランク・購入制限 ----
@@ -1566,12 +1696,15 @@ function orderPublic(o) {
   delete c.stripeSessionId;
   delete c.stripePaymentIntentId;
   delete c.stripeRefundId;
+  delete c.refundError; // 返金失敗の詳細は店舗管理向け（お客様には要返金の有無だけ出す）
+  c.paymentDeadlineAt = paymentDeadlineAt(o); // 未払い注文の支払い期限（対象外は null）
   return attachAdditionalCharges(c, o, false);
 }
 /* 店舗管理向けの注文表現（Stripeの決済ID・返金IDを含む。管理APIでのみ使う） */
 function orderAdminView(o) {
   const c = { ...o };
   delete c.stripeSessionId;
+  c.paymentDeadlineAt = paymentDeadlineAt(o);
   return attachAdditionalCharges(c, o, true);
 }
 /* 注文へのアクセス権チェック：会員本人（トークン）か、注文番号＋電話番号の一致で認める */
@@ -2541,6 +2674,8 @@ function handleLinkInventoryEvent(type, payload) {
     prod.stock = Math.max(0, prod.stock - qty);
     if (qty > before) prod.linkWarning = '返送分 ' + qty + ' 点のうち ' + (qty - before) + ' 点は既に販売済みのため在庫から引けませんでした';
     linkPushStock(prod);
+    // 在庫が減って満たせなくなった未払い注文は強制キャンセルする
+    cancelUnfulfillableUnpaidOrders(null);
     return { applied: true, productId: prod.id, stock: prod.stock, warning: prod.linkWarning || '' };
   }
   if (type !== 'inventory-in') throw new Error('不明な在庫連携イベントです');
@@ -2649,6 +2784,7 @@ route('GET', '/api/public', async (req, res) => {
     freeShippingThreshold: yen(s.freeShippingThreshold),
     smallDeliveryTotalQtyThreshold: Number.isInteger(s.smallDeliveryTotalQtyThreshold) ? s.smallDeliveryTotalQtyThreshold : 0,
     sizeUpEnabled: sizeUpEnabled(), // 合算サイズアップ（注文画面の表示計算用）
+    unpaidOrderExpiryHours: unpaidOrderExpiryHours(), // 未払い注文の支払い期限（注文画面の注意書き用）
     prefectures: PREFECTURES,
     areas: AREAS,
     stripeEnabled: stripeEnabled(),
@@ -3121,6 +3257,12 @@ route('POST', '/api/orders', async (req, res) => {
     if (p && p.prizeFor && (!m || m.id !== p.prizeWinnerId)) {
       return send(res, 400, { ok: false, error: 'この商品はオークション落札者専用のため購入できません' });
     }
+    // 落札分は1点だけの専用在庫。未払いの間も在庫を減らさない方式のため、
+    // 同じ落札分の注文が既にあれば二重注文として止める（キャンセル済みは除く）
+    if (p && p.prizeFor && db.orders.some((o) => o.status !== 'キャンセル'
+      && (o.items || []).some((x) => x.productId === p.id))) {
+      return send(res, 400, { ok: false, error: 'この落札分の購入手続きは受付済みです。マイページの注文からお支払いください' });
+    }
   }
   // 個数制限・ランク制限（サーバー側で必ず判定。落札分は対象外）
   const limitErr = purchaseLimitError(
@@ -3182,10 +3324,12 @@ route('POST', '/api/orders', async (req, res) => {
     status: '注文受付',
     payMethod: stripeEnabled() ? 'stripe' : 'order-only',
     paid: false, paidAt: null, stripeSessionId: null, stockDeducted: false,
+    cancelReason: '', cancelledAt: null, autoCancelled: false,
+    refundRequired: false, refundError: '', refundedAt: null,
     shipMemo: '', trackingNumber: '', trackingCarrier: '', createdAt: new Date().toISOString(),
   };
-  // 注文のみモードでは注文確定時点で在庫を減らす。Stripeモードでは支払い完了時に減らす
-  if (!stripeEnabled()) deductStock(order);
+  // 在庫は支払いが確定するまで減らさない（未払いの間は確保しない）。
+  // 注文のみモードでも同じで、店舗が入金確認して支払い済みにした時点で減る
   db.orders.push(order); saveDB();
   linkPushOrderStock(order); // 連携在庫の状況を買取サイトへ送る
   // オークション落札分の注文なら、オークション側に注文IDを記録して「手続き完了」にする
@@ -3261,18 +3405,126 @@ async function createCheckoutSession(stripe, origin, o) {
   o.stripeSessionId = session.id; saveDB();
   return session;
 }
-/* Stripe Checkout セッションの作成（未払い注文のみ）。成功URLに戻った際に検証して支払い済みにする */
+/* 支払い済みセッションの確定処理（検証APIと支払い開始時の既存セッション確認で共用）。
+   在庫はこの時点で初めて減らす。支払いの間に売り切れていた場合や、既に
+   キャンセルされていた場合は、お金を受け取っているためStripeへ自動返金して
+   強制キャンセルする。返金に失敗したら注文に「要返金」フラグを立てて
+   管理画面で分かるようにし、在庫はマイナスにしない。
+   戻り値：{ paid, cancelled, refunded, refundRequired } */
+async function settlePaidOrderSession(stripe, o, session) {
+  if (o.paid && o.status !== 'キャンセル') {
+    return { paid: true, cancelled: false, refunded: false, refundRequired: false };
+  }
+  if (o.stripeRefundId) {
+    return { paid: false, cancelled: true, refunded: true, refundRequired: false };
+  }
+  const shortage = o.stockDeducted ? null : orderStockShortage(o);
+  if (o.status === 'キャンセル' || shortage) {
+    // 既に受け取ったお金は返す。返金先はセッションの PaymentIntent
+    const paymentIntentId = typeof session.payment_intent === 'string' ? session.payment_intent : null;
+    let refund = null;
+    let refundError = '';
+    if (paymentIntentId) {
+      try {
+        refund = await stripe.refunds.create(
+          { payment_intent: paymentIntentId, reason: 'requested_by_customer' },
+          { idempotencyKey: 'order-soldout-refund-' + o.id });
+      } catch (e) { refundError = String(e && e.message || e); }
+    } else {
+      refundError = '決済IDが取得できませんでした';
+    }
+    restoreStock(o); // 在庫を減らしていた場合だけ戻す（通常は未払いのため減らしていない）
+    o.paid = false;
+    o.status = 'キャンセル';
+    o.autoCancelled = true;
+    o.cancelledAt = o.cancelledAt || new Date().toISOString();
+    if (refund) {
+      o.stripeRefundId = refund.id;
+      o.refundedAt = new Date().toISOString();
+      o.refundRequired = false;
+      o.refundError = '';
+      o.cancelReason = '売り切れのため自動キャンセル（返金済み）';
+      sendOrderShopMessage(o, `注文 ${o.number} のキャンセルと返金について`,
+        `ご注文ありがとうございました。注文 ${o.number} は、お支払いの間に商品が売り切れたため、自動的にキャンセルとなりました。お支払いいただいた金額は全額返金手続きを行いました。カード会社により反映まで日数がかかる場合があります。ご迷惑をおかけし申し訳ございません。`);
+    } else {
+      o.refundRequired = true; // 管理画面で「要返金」として目立たせる
+      o.refundError = refundError;
+      o.cancelReason = '売り切れのため自動キャンセル（要返金）';
+      sendOrderShopMessage(o, `注文 ${o.number} のキャンセルについて`,
+        `ご注文ありがとうございました。注文 ${o.number} は、お支払いの間に商品が売り切れたため、自動的にキャンセルとなりました。お支払いいただいた金額は返金手続きを行います。ご迷惑をおかけし申し訳ございません。`);
+    }
+    linkPushOrderStock(o);
+    saveDB();
+    return { paid: false, cancelled: true, refunded: !!refund, refundRequired: !refund };
+  }
+  o.paid = true;
+  o.paidAt = o.paidAt || new Date().toISOString();
+  if (o.status === '注文受付') o.status = '支払い済み';
+  deductStock(o); // 在庫は支払いが確定したこの時点で減らす
+  linkOrderPaid(o); linkPushOrderStock(o);
+  // この支払いで売り切れて満たせなくなった他の未払い注文は強制キャンセルする
+  cancelUnfulfillableUnpaidOrders(o.id);
+  saveDB();
+  return { paid: true, cancelled: false, refunded: false, refundRequired: false };
+}
+/* Stripe Checkout セッションの作成（未払い注文のみ）。成功URLに戻った際に検証して支払い済みにする。
+   未払いの間は在庫を確保していないため、支払い開始時点で売り切れていたら
+   セッションを作らずに強制キャンセルして理由を返す */
 route('POST', '/api/orders/checkout', async (req, res) => {
   const stripe = stripeClient();
   if (!stripe) return send(res, 400, { ok: false, error: 'オンライン決済は現在利用できません' });
   const b = await readBody(req);
   const o = findCustomerOrder(req, b.number, b.phone);
   if (!o) return send(res, 404, { ok: false, error: '注文が見つかりません' });
-  if (o.status === 'キャンセル') return send(res, 400, { ok: false, error: 'キャンセルされた注文はお支払いできません' });
-  if (o.paid) return send(res, 400, { ok: false, error: 'この注文はお支払い済みです' });
-  // 支払い時点で在庫が不足していないか再確認する（未払いの間は在庫を確保していないため）
-  const err = validateOrderItems(o.items.map((it) => ({ productId: it.productId, qty: it.qty })));
-  if (err) return send(res, 400, { ok: false, error: err });
+  if (o.paid && o.status !== 'キャンセル') return send(res, 400, { ok: false, error: 'この注文はお支払い済みです' });
+  // 既に開いているセッションがあれば再利用する（二重の決済リンクで二重に払わせない）。
+  // 既に支払われていた場合はここで確定処理に倒す（売り切れなら返金＋キャンセル）
+  if (o.stripeSessionId) {
+    try {
+      const existing = await stripe.checkout.sessions.retrieve(o.stripeSessionId);
+      if (existing && existing.payment_status === 'paid'
+        && existing.metadata && existing.metadata.orderId === o.id) {
+        const settled = await settlePaidOrderSession(stripe, o, existing);
+        if (settled.paid) return send(res, 400, { ok: false, error: 'この注文はお支払い済みです', order: orderPublic(o) });
+        return send(res, 400, {
+          ok: false, cancelled: true, refunded: settled.refunded, refundRequired: settled.refundRequired,
+          error: settled.refunded
+            ? '売り切れのため注文は自動キャンセルとなり、お支払い分は返金手続きを行いました'
+            : '売り切れのため注文は自動キャンセルとなりました。お支払い分は返金手続きを行います',
+          order: orderPublic(o),
+        });
+      }
+      if (existing && existing.status === 'open' && existing.url && o.status !== 'キャンセル') {
+        // 開いたままのセッションでも、売り切れていたら払わせずにキャンセルする
+        if (!isAuctionOrder(o) && orderStockShortage(o)) {
+          forceCancelUnpaidOrder(o, 'soldout'); saveDB();
+          return send(res, 400, {
+            ok: false, cancelled: true,
+            error: '売り切れのため、注文は自動的にキャンセルとなりました。お支払いは完了していません',
+            order: orderPublic(o),
+          });
+        }
+        return send(res, 200, { ok: true, url: existing.url });
+      }
+    } catch (e) { /* 取得できなければ新しいセッションを作る */ }
+  }
+  if (o.status === 'キャンセル') {
+    return send(res, 400, {
+      ok: false, cancelled: true,
+      error: o.cancelReason ? `この注文はキャンセルされています（${o.cancelReason}）` : 'キャンセルされた注文はお支払いできません',
+      order: orderPublic(o),
+    });
+  }
+  // 支払い時点で在庫が不足していないか再確認する（未払いの間は在庫を確保していないため）。
+  // 売り切れていたら決済セッションを作らず、強制キャンセルしてお客様へ知らせる
+  if (!isAuctionOrder(o) && orderStockShortage(o)) {
+    forceCancelUnpaidOrder(o, 'soldout'); saveDB();
+    return send(res, 400, {
+      ok: false, cancelled: true,
+      error: '売り切れのため、注文は自動的にキャンセルとなりました。お支払いは完了していません',
+      order: orderPublic(o),
+    });
+  }
   try {
     const session = await createCheckoutSession(stripe, reqOrigin(req), o);
     send(res, 200, { ok: true, url: session.url });
@@ -3281,7 +3533,9 @@ route('POST', '/api/orders/checkout', async (req, res) => {
   }
 });
 /* Stripe の成功URLから戻った際の検証：Webhookは使わず、セッションを取得して支払いを確認する。
-   session_id 自体が推測困難なため、注文番号＋session_id の一致をもって本人の戻りとみなす */
+   session_id 自体が推測困難なため、注文番号＋session_id の一致をもって本人の戻りとみなす。
+   支払いの間に売り切れていた場合・既にキャンセルされていた場合は、自動返金して
+   強制キャンセルする（settlePaidOrderSession） */
 route('POST', '/api/orders/verify-payment', async (req, res) => {
   const stripe = stripeClient();
   if (!stripe) return send(res, 400, { ok: false, error: 'オンライン決済は現在利用できません' });
@@ -3291,17 +3545,14 @@ route('POST', '/api/orders/verify-payment', async (req, res) => {
   try {
     const session = await stripe.checkout.sessions.retrieve(b.sessionId);
     if (session.payment_status === 'paid' && session.metadata && session.metadata.orderId === o.id) {
-      if (!o.paid) {
-        o.paid = true;
-        o.paidAt = new Date().toISOString();
-        if (o.status === '注文受付') o.status = '支払い済み';
-        deductStock(o); // 在庫は支払い済み時点で減らす
-        linkOrderPaid(o); linkPushOrderStock(o);
-        saveDB();
-      }
-      return send(res, 200, { ok: true, paid: true, order: orderPublic(o) });
+      const settled = await settlePaidOrderSession(stripe, o, session);
+      return send(res, 200, {
+        ok: true, paid: settled.paid, cancelled: settled.cancelled,
+        refunded: settled.refunded, refundRequired: settled.refundRequired,
+        order: orderPublic(o),
+      });
     }
-    send(res, 200, { ok: true, paid: false, order: orderPublic(o) });
+    send(res, 200, { ok: true, paid: false, cancelled: o.status === 'キャンセル', order: orderPublic(o) });
   } catch (e) {
     send(res, 502, { ok: false, error: '決済の確認に失敗しました：' + e.message });
   }
@@ -3532,6 +3783,8 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.settings.freeShippingThreshold = 0;
   db.settings.smallDeliveryTotalQtyThreshold = 0; // 合計点数の小型配送しきい値も初期値（なし）に戻す
   db.settings.sizeUpEnabled = true; // 合算サイズアップも初期値（有効）に戻す
+  db.settings.unpaidOrderExpiryHours = 48; // 未払い注文の支払い期限も初期値（48時間）に戻す
+  db.settings.stockRuleV2Migrated = true; // 在庫ルール移行は済んだものとして扱う（リセット後に旧方式の在庫戻しをしない）
   db.settings.thankYouMessage = DEFAULT_THANK_YOU_MESSAGE; // お礼メッセージも初期文に戻す
   // 配送方法ごとの梱包料金も初期値（小型50円・大型160円・無料0円）に戻す
   // （商品ごとの梱包料金は、商品が残るデータ保持モードではそのまま。全消去では商品ごと消える）
@@ -3585,6 +3838,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
       freeShippingThreshold: yen(s.freeShippingThreshold),
       smallDeliveryTotalQtyThreshold: Number.isInteger(s.smallDeliveryTotalQtyThreshold) ? s.smallDeliveryTotalQtyThreshold : 0,
       sizeUpEnabled: sizeUpEnabled(),
+      unpaidOrderExpiryHours: unpaidOrderExpiryHours(),
       thankYouMessage: thankYouMessage(),
       pointsEnabled: pointSettingsView().enabled,
       pointEarnAmount: pointSettingsView().earnAmount,
@@ -3785,6 +4039,8 @@ function finalizeRegisterSale(prep, paymentMethod, stripePaymentIntentId) {
     enqueuePrintJob('receipt', 'pos-receipt', 'レシート ' + order.number, built.buffer, built.textPreview);
   } catch (e) { console.error('CloudPRNTレシートのキュー投入に失敗しました:', e); }
   linkOrderPaid(order); linkPushOrderStock(order);
+  // 店頭販売で売り切れて満たせなくなった未払い注文は強制キャンセルする
+  cancelUnfulfillableUnpaidOrders(order.id);
   saveDB();
   return {
     order,
@@ -4117,6 +4373,8 @@ route('PUT', '/api/admin/products/:id', async (req, res, p) => {
       prod.image = v;
     } catch (e) { return send(res, 400, { ok: false, error: '画像URLから読み込めませんでした：' + e.message }); }
   }
+  // 在庫を減らす編集で満たせなくなった未払い注文は強制キャンセルする
+  cancelUnfulfillableUnpaidOrders(null);
   saveDB();
   linkPushStock(prod);
   send(res, 200, { ok: true, product: adminProduct(prod) });
@@ -4133,6 +4391,8 @@ route('DELETE', '/api/admin/products/:id', async (req, res, p) => {
       r.updatedAt = new Date().toISOString();
     }
   }
+  // 削除した商品を含む未払い注文は満たせないため強制キャンセルする
+  cancelUnfulfillableUnpaidOrders(null);
   saveDB();
   send(res, 200, { ok: true });
 });
@@ -4330,7 +4590,10 @@ route('DELETE', '/api/admin/products/:id/purchase-receipts/:receiptId', async (r
   send(res, 200, { ok: true, receipt: purchaseReceiptView(r) });
 });
 /* 注文ステータス変更：発送済みのときは発送メモ（追跡番号等）を記録できる。
-   キャンセル時は在庫を戻す。支払い済み等へ進める際は、その時点で在庫を減らす */
+   在庫は支払いが確定した時点でだけ減らす（未払いの間は確保しない）。
+   入金確認（支払い済み等へ変更）の時点で売り切れていた未払い注文は
+   強制キャンセルする。キャンセル時は在庫を減らしていた注文だけ戻す
+   （未払い注文のキャンセルでは戻さない＝二重に戻らない） */
 route('POST', '/api/admin/orders/:id/status', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
   const o = db.orders.find((x) => x.id === p.id);
@@ -4339,6 +4602,25 @@ route('POST', '/api/admin/orders/:id/status', async (req, res, p) => {
   if (o.channel === 'store') return send(res, 400, { ok: false, error: '店頭販売のステータスは変更できません。取消は履歴の「店頭販売を取消」から行ってください' });
   const b = await readBody(req);
   if (!ORDER_STATUSES.includes(b.status)) return send(res, 400, { ok: false, error: '不正なステータスです' });
+  // 自動キャンセル（売り切れ・支払い期限切れ）された注文は戻せない（再注文してもらう）
+  if (o.status === 'キャンセル' && o.autoCancelled && b.status !== 'キャンセル') {
+    return send(res, 400, { ok: false, error: `自動キャンセルされた注文は戻せません（${o.cancelReason || '自動キャンセル'}）。お客様に再注文をご案内ください` });
+  }
+  const markingPaid = ['支払い済み', '発送済み', '完了'].includes(b.status) && !o.paid;
+  // 入金確認の時点で売り切れていたら、支払い済みにせず強制キャンセルする
+  // （お金を受け取ってしまった場合は店舗で返金対応してもらう前提で理由を返す）
+  if (markingPaid && o.status !== 'キャンセル' && !isAuctionOrder(o) && orderStockShortage(o)) {
+    forceCancelUnpaidOrder(o, 'soldout');
+    saveDB();
+    return send(res, 400, {
+      ok: false, cancelled: true,
+      error: '売り切れのため、この注文は自動的にキャンセルとなりました。入金を受け取っている場合は返金対応をお願いします',
+      order: orderAdminView(o),
+    });
+  }
+  if (markingPaid && o.status === 'キャンセル' && !isAuctionOrder(o) && orderStockShortage(o)) {
+    return send(res, 400, { ok: false, error: '在庫が不足しているため、キャンセルされた注文を支払い済みにできません' });
+  }
   if (b.shipMemo !== undefined) o.shipMemo = String(b.shipMemo);
   if (b.trackingNumber !== undefined) {
     const tn = String(b.trackingNumber).replace(/[\u0000-\u001f\u007f]/g, '').trim();
@@ -4353,21 +4635,31 @@ route('POST', '/api/admin/orders/:id/status', async (req, res, p) => {
     o.trackingCarrier = b.trackingCarrier;
   }
   const wasPaid = !!o.paid;
+  const wasCancelled = o.status === 'キャンセル';
   o.status = b.status;
   if (b.status === 'キャンセル') {
-    restoreStock(o); // 在庫を減らしていた注文はキャンセルで戻す
+    restoreStock(o); // 在庫を減らしていた注文（支払い済み）だけキャンセルで戻す
+    if (!wasCancelled) {
+      o.cancelledAt = o.cancelledAt || new Date().toISOString();
+      if (!o.cancelReason) o.cancelReason = '店舗によるキャンセル';
+    }
     if (wasPaid) linkOrderReversed(o);
     linkPushOrderStock(o);
+    // 戻った在庫でも満たせない未払い注文が残っていれば強制キャンセルする
+    cancelUnfulfillableUnpaidOrders(o.id);
   } else {
-    if (['支払い済み', '発送済み', '完了'].includes(b.status) && !o.paid) {
+    if (markingPaid) {
       o.paid = true;
       if (!o.paidAt) o.paidAt = new Date().toISOString();
     }
-    // 在庫を減らす条件：支払い済みの注文、または注文のみモードの注文（注文確定で減らす方式）。
-    // キャンセルから別ステータスへ戻した場合も、ここで改めて引き当てる（deductStock は二重に減らさない）
-    if (o.paid || o.payMethod === 'order-only') deductStock(o);
+    if (wasCancelled) { o.cancelledAt = null; o.cancelReason = ''; }
+    // 在庫を減らすのは支払いが確定している注文だけ（注文のみモードの未払いは減らさない）。
+    // キャンセルから支払い済みへ戻した場合もここで引き当てる（deductStock は二重に減らさない）
+    if (o.paid) deductStock(o);
     if (o.paid) linkOrderPaid(o);
     linkPushOrderStock(o);
+    // この入金確認で売り切れて満たせなくなった他の未払い注文は強制キャンセルする
+    if (markingPaid) cancelUnfulfillableUnpaidOrders(o.id);
   }
   saveDB();
   send(res, 200, { ok: true, order: orderPublic(o) });
@@ -4413,6 +4705,11 @@ route('PUT', '/api/admin/settings', async (req, res) => {
   if (b.sizeUpEnabled !== undefined) {
     if (typeof b.sizeUpEnabled !== 'boolean') return send(res, 400, { ok: false, error: '合算サイズアップの設定が不正です' });
     db.settings.sizeUpEnabled = b.sizeUpEnabled;
+  }
+  if (b.unpaidOrderExpiryHours !== undefined) {
+    const v = Number(b.unpaidOrderExpiryHours);
+    if (!Number.isInteger(v) || v < 1 || v > 720) return send(res, 400, { ok: false, error: '未払い注文の支払い期限は1〜720時間の整数で入力してください' });
+    db.settings.unpaidOrderExpiryHours = v;
   }
   if (b.thankYouMessage !== undefined) {
     if (typeof b.thankYouMessage !== 'string' || b.thankYouMessage.replace(/\r\n?/g, '\n').trim().length > THANK_YOU_MESSAGE_MAX) {
@@ -5449,6 +5746,9 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
     const pathname = decodeURIComponent(url.pathname);
+    // 支払い期限を過ぎた未払い注文は、APIアクセスのたびに強制キャンセルする
+    // （定期チェックと合わせて、外部cronなしで期限を守る）
+    if (pathname.startsWith('/api/')) { try { expireUnpaidOrders(); } catch (e) { console.error('未払い注文の期限切れ処理に失敗しました:', e); } }
     for (const r of routes) {
       if (r.method !== req.method) continue;
       const m = r.re.exec(pathname);
@@ -5472,5 +5772,12 @@ const server = http.createServer(async (req, res) => {
     try { send(res, (e && e.status) || 500, { ok: false, error: String(e && e.message || e) }); } catch {}
   }
 });
+/* 未払い注文の自動キャンセル：起動時に期限切れ・売り切れ分を処理し、
+   以後は1分ごとの定期チェックで支払い期限切れを処理する */
+try { expireUnpaidOrders(); cancelUnfulfillableUnpaidOrders(null); } catch (e) { console.error('未払い注文の自動キャンセル初期処理に失敗しました:', e); }
+const unpaidOrderTimer = setInterval(() => {
+  try { expireUnpaidOrders(); } catch (e) { console.error('未払い注文の期限切れ処理に失敗しました:', e); }
+}, 60 * 1000);
+if (unpaidOrderTimer.unref) unpaidOrderTimer.unref();
 server.listen(PORT, () => console.log(`ec site listening on ${PORT}, data: ${DATA_DIR}, stripe: ${stripeEnabled() ? 'enabled' : 'order-only mode'}`));
 process.on('SIGTERM', () => { try { saveNow(); } catch {} process.exit(0); });
