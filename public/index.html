@@ -172,6 +172,7 @@ img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px
 .receiptCopy{page-break-after:always;break-after:page}
 .receiptCopy:last-child{page-break-after:auto;break-after:auto}
 .thankYouMsg{white-space:pre-line;text-align:center;margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:8px;background:#faf8f3}
+.packingNote{white-space:pre-line;margin:10px 0;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#faf8f3;font-size:14px}
 .rrNote{white-space:pre-line}
 @page{size:A4 portrait;margin:15mm}
 /* 印刷は3種類（領収書A4／商品バーコードラベルA4／店頭レシート80mm）を body のクラスで切り替える。
@@ -506,6 +507,7 @@ tr.memberExact td{background:var(--acc-soft)}
       <label>備考</label><textarea id="zNote" rows="2"></textarea>
       <div id="prizeSummary"></div>
       <p class="mut" id="prizePayNote"></p>
+      <div class="packingNoteSlot"></div>
       <button class="btn primary" id="prizeSubmit" style="width:100%">この内容で注文する</button>
       <div id="prizeResult"></div>
     </div>
@@ -530,6 +532,7 @@ tr.memberExact td{background:var(--acc-soft)}
         <label>備考</label><textarea id="cNote" rows="2"></textarea>
         <div id="orderSummary"></div>
         <p class="mut" id="payNote"></p>
+        <div class="packingNoteSlot"></div>
         <button class="btn primary" id="submitOrder" style="width:100%">この内容で注文する</button>
         <div id="orderResult"></div>
       </div>
@@ -661,6 +664,7 @@ tr.memberExact td{background:var(--acc-soft)}
       <p>2. 送料は配送方法・届け先・荷物サイズ（カート内で一番大きい商品のサイズを基準に、複数商品の合算でサイズが上がる場合があります。小型商品のみのご注文でも、3個以上で60サイズ扱いになる場合があります）により変わります。送料・梱包料金は注文画面に表示します。一定金額以上のご注文で送料無料となる場合、その条件も注文画面に表示します（送料無料の場合でも、梱包料金がかかる場合は別途請求します）。商品によっては発送できる配送方法が限られる場合があり、その場合は商品ページと注文画面に表示します。</p>
       <p>3. 配送先住所の誤り等により商品がお客様に届かなかった場合、当店はその責任を負いかねます。再送に要する費用はお客様のご負担となる場合があります。</p>
       <p>4. 天候・交通事情・配送業者の都合等により、お届けが遅れる場合があります。</p>
+      <p class="lgPackingWrap" style="white-space:pre-line">5. <span class="lgPacking"></span></p>
       <h3>第7条（キャンセル・返品・交換）</h3>
       <p>1. 商品の発送前であれば、注文のキャンセルを承ります。お問い合わせ等により当店へご連絡ください。発送後のお客様のご都合によるキャンセル・返品は、原則としてお受けできません。</p>
       <p>2. 次の場合は、商品到着後7日以内にご連絡いただければ、交換または返金により対応します。</p>
@@ -1036,6 +1040,8 @@ tr.memberExact td{background:var(--acc-soft)}
           <label>特定商取引法に基づく表示に使う情報（販売業者名・責任者・連絡先など）</label><textarea id="sLegal" rows="3"></textarea>
           <label>お礼メッセージ（500文字まで・改行可。空欄で表示なし）</label><textarea id="sThankYou" rows="3" maxlength="500" placeholder="例：ご購入ありがとうございました。またのご利用をお待ちしております。"></textarea>
           <p class="mut">領収書（A4印刷・プリンター送信）・注文完了画面・注文詳細・店頭レシートの下部に表示されます。空欄にすると、どこにも表示されません。</p>
+          <label>梱包についてのお知らせ（500文字まで・改行可。空欄で表示なし）</label><textarea id="sPackingNotice" rows="3" maxlength="500" placeholder="例：梱包には、段ボールなどの梱包材を再利用する場合があります。あらかじめご了承ください。"></textarea>
+          <p class="mut">注文画面（注文ボタンの前）・注文詳細・利用規約（第6条 配送）・商品詳細に表示されます。空欄にすると、どこにも表示されません。</p>
           <label>領収書・レシートの店用控え</label>
           <label style="font-weight:400"><input type="checkbox" id="sReceiptStoreCopy" style="width:auto"> 領収書は店用控えも印刷する（1回でお客様用＋店用控えの2枚。初期値は有効）</label>
           <label style="font-weight:400"><input type="checkbox" id="sRegisterReceiptStoreCopy" style="width:auto"> 店頭レジレシートも店用控えを印刷する（会計時・再印刷・プリンター送信。初期値は無効＝1枚）</label>
@@ -1422,6 +1428,10 @@ function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'
 /* お礼メッセージ（店舗設定）。HTMLはエスケープし、改行はCSS（pre-line）で保持する。空なら何も出さない */
 function thankYouMessageText(){const m=pub?(pub.thankYouMessage!=null?pub.thankYouMessage:(pub.shop?pub.shop.thankYouMessage:'')):'';return typeof m==='string'?m.trim():'';}
 function thankYouHtml(){const m=thankYouMessageText();return m?`<div class="thankYouMsg">${esc(m)}</div>`:'';}
+/* 梱包についてのお知らせ（店舗設定。段ボールなどの梱包材の再利用等）。
+   HTMLはエスケープし、改行はCSS（pre-line）で保持する。空なら何も出さない */
+function packingNoticeText(){const m=pub?(pub.packingNotice!=null?pub.packingNotice:(pub.shop?pub.shop.packingNotice:'')):'';return typeof m==='string'?m.trim():'';}
+function packingNoticeHtml(){const m=packingNoticeText();return m?`<div class="packingNote">${esc(m)}</div>`:'';}
 const fmtDate=s=>s?new Date(s).toLocaleString('ja-JP'):'';
 /* CODE128_START */
 /* Code 128（コードセットB）バーコードの自前エンコーダ。外部CDN・ライブラリは使わない。
@@ -1648,6 +1658,10 @@ function renderLegal(){
   const s=pub.shop;
   const vals={lgName:s.name,lgAddr:s.address,lgHours:s.hours,lgShip:s.shipFrom,lgLegal:s.legal};
   for(const [cls,v] of Object.entries(vals))document.querySelectorAll('.'+cls).forEach(el=>el.textContent=v||(cls==='lgLegal'?'':unset));
+  /* 梱包についてのお知らせ（第6条5項）。空欄設定なら条文ごと非表示 */
+  const packing=packingNoticeText();
+  document.querySelectorAll('.lgPacking').forEach(el=>el.textContent=packing);
+  document.querySelectorAll('.lgPackingWrap').forEach(el=>el.style.display=packing?'':'none');
   document.querySelectorAll('.lgTax').forEach(el=>el.textContent=s.taxMode==='excl'?'（消費税別。ただし「税別」表示のない商品は消費税込みです。注文時に税別商品の合計と送料・梱包料金を合わせた額へ消費税10%を加えます）':'（消費税込み。ただし「税別」と表示された商品は消費税別で、注文時にその商品の合計へ消費税10%を加えます。送料・梱包料金は消費税込みです）');
 }
 /* 店舗アイコンをお客様画面の店名の左に表示する。未設定なら要素自体を作らず、
@@ -1680,6 +1694,8 @@ async function loadPublic(){
     ? 'お支払いは、ご注文の確定後にそのままクレジットカード決済（Stripe）のページへ進みます。'
     : 'この店舗ではオンライン決済を行っていません。ご注文後、お支払い方法は店舗からの案内をお待ちください。')
     +'お支払い完了までは在庫は確保されません。売り切れた場合は自動キャンセルとなります。未払いのまま'+Number(pub.unpaidOrderExpiryHours||48)+'時間を過ぎた注文も自動キャンセルとなります。';
+  /* 梱包についてのお知らせを注文ボタン前（通常注文・落札分購入手続き）に表示する */
+  document.querySelectorAll('.packingNoteSlot').forEach(el=>el.innerHTML=packingNoticeHtml());
   /* ログイン中なら自分のランクを取得してから商品を描く（ランク制限の購入可否表示用） */
   if(memberToken&&!myMember){
     try{const r=await api('/api/member/me',{headers:mHead()});myMember=r.member;setCustomerUnreadBadge(r.messageUnreadCount);}
@@ -1776,6 +1792,7 @@ function showDetail(id){
     ${productLimitNote(p)}
     ${p.condition?`<p><b>状態</b>：${esc(p.condition)}</p>`:''}
     ${p.description?`<p style="white-space:pre-wrap">${esc(p.description)}</p>`:''}
+    ${packingNoticeHtml()}
     <div class="row"><label style="margin:0">数量</label><input type="number" id="dQty" min="1" max="${maxQty}" value="1" style="width:90px">
     <button class="btn primary" id="dAdd" ${p.soldOut||block?'disabled':''}>${block?'購入できません':'カートに入れる'}</button></div>
     ${block?`<p class="mut">${esc(block)}</p>`:''}
@@ -2611,6 +2628,7 @@ function orderHtml(o,allowPay){
     <p style="text-align:right">商品小計：${yen(o.subtotal)}${orderSubtotalTaxSuffix(o)}<br>送料：${yen(o.shippingFee)}${orderShippingTaxSuffix(o)}<br>${orderPackingLine(o)}${orderTaxLine(o)}<b>総合計：${yen(o.total)}</b></p>
     ${allowPay&&!o.paid&&pub.stripeEnabled&&o.payMethod==='stripe'&&o.status!=='キャンセル'?`<button class="btn primary" onclick="startCheckout('${o.number}','${esc(o.customer.phone)}')">カードで支払う（${yen(o.total)}）</button>`:''}
     ${additionalChargesHtml(o,allowPay)}
+    ${o.channel==='store'?'':packingNoticeHtml()}
     ${thankYouHtml()}
   </div>`;
 }
@@ -4568,7 +4586,7 @@ function renderAdminSettings(){
   const s=adminData.settings;
   $('#sName').value=s.shopName; renderShopIconAdmin(); $('#sAddress').value=s.address; $('#sHours').value=s.hours;
   $('#sPhone').value=s.phone||''; $('#sInvoice').value=s.invoiceNumber||'';
-  $('#sLegal').value=s.legal; $('#sThankYou').value=s.thankYouMessage||''; $('#sShipFrom').value=s.shipFrom;
+  $('#sLegal').value=s.legal; $('#sThankYou').value=s.thankYouMessage||''; $('#sPackingNotice').value=s.packingNotice||''; $('#sShipFrom').value=s.shipFrom;
   $('#sReceiptStoreCopy').checked=s.receiptStoreCopyEnabled!==false; $('#sRegisterReceiptStoreCopy').checked=s.registerReceiptStoreCopyEnabled===true;
   $('#sOrigin').innerHTML=adminData.prefectures.map(p=>`<option ${p===s.originPrefecture?'selected':''}>${p}</option>`).join('');
   $('#sFreeTh').value=s.freeShippingThreshold; $('#sSmallTotalTh').value=Number(s.smallDeliveryTotalQtyThreshold||0); $('#sSizeUpEnabled').checked=s.sizeUpEnabled!==false; $('#sUnpaidExpiryHours').value=Number(s.unpaidOrderExpiryHours||48); $('#sStripeFeeRate').value=(s.stripeFeeRatePercent!=null?s.stripeFeeRatePercent:3.6);
@@ -4717,7 +4735,7 @@ $('#sIconDel').onclick=async()=>{
 };
 $('#sSave').onclick=async()=>{
   try{
-    await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddress').value,hours:$('#sHours').value,phone:$('#sPhone').value.trim(),invoiceNumber:$('#sInvoice').value.trim(),legal:$('#sLegal').value,thankYouMessage:$('#sThankYou').value,receiptStoreCopyEnabled:$('#sReceiptStoreCopy').checked,registerReceiptStoreCopyEnabled:$('#sRegisterReceiptStoreCopy').checked,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0),smallDeliveryTotalQtyThreshold:Number($('#sSmallTotalTh').value||0),sizeUpEnabled:$('#sSizeUpEnabled').checked,unpaidOrderExpiryHours:Number($('#sUnpaidExpiryHours').value||48),stripeFeeRatePercent:Number($('#sStripeFeeRate').value||0),taxMode:$('#sTaxMode').value,pointsEnabled:$('#sPointsEnabled').checked,pointEarnAmount:Number($('#sPointEarnAmount').value||0),pointEarnPoints:Number($('#sPointEarnPoints').value||0)})});
+    await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddress').value,hours:$('#sHours').value,phone:$('#sPhone').value.trim(),invoiceNumber:$('#sInvoice').value.trim(),legal:$('#sLegal').value,thankYouMessage:$('#sThankYou').value,packingNotice:$('#sPackingNotice').value,receiptStoreCopyEnabled:$('#sReceiptStoreCopy').checked,registerReceiptStoreCopyEnabled:$('#sRegisterReceiptStoreCopy').checked,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0),smallDeliveryTotalQtyThreshold:Number($('#sSmallTotalTh').value||0),sizeUpEnabled:$('#sSizeUpEnabled').checked,unpaidOrderExpiryHours:Number($('#sUnpaidExpiryHours').value||48),stripeFeeRatePercent:Number($('#sStripeFeeRate').value||0),taxMode:$('#sTaxMode').value,pointsEnabled:$('#sPointsEnabled').checked,pointEarnAmount:Number($('#sPointEarnAmount').value||0),pointEarnPoints:Number($('#sPointEarnPoints').value||0)})});
     msg('設定を保存しました',1); loadAdmin(); loadPublic();
   }catch(e){msg(e.message);}
 };
