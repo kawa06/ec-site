@@ -557,6 +557,18 @@ function normalizeThankYouMessage(v) {
 function thankYouMessage() {
   return normalizeThankYouMessage(db && db.settings ? db.settings.thankYouMessage : undefined);
 }
+/* 梱包についてのお知らせ：段ボールなどの梱包材を再利用する場合がある旨の店舗設定文。
+   注文画面（注文ボタン前）・注文詳細・利用規約（第6条 配送）・商品詳細に表示する。
+   空文字ならどこにも表示しない。改行は保持する */
+const DEFAULT_PACKING_NOTICE = '梱包には、段ボールなどの梱包材を再利用する場合があります。あらかじめご了承ください。';
+const PACKING_NOTICE_MAX = 500;
+function normalizePackingNotice(v) {
+  if (typeof v !== 'string') return DEFAULT_PACKING_NOTICE;
+  return v.replace(/\r\n?/g, '\n').trim().slice(0, PACKING_NOTICE_MAX);
+}
+function packingNotice() {
+  return normalizePackingNotice(db && db.settings ? db.settings.packingNotice : undefined);
+}
 /* 領収書の店用控え：領収書（A4印刷・CloudPRNT）を1回でお客様用＋店用控えの2枚出す設定。
    初期値は有効（2枚）。店頭レジレシートは別設定で、初期値は無効（会計を止めないため1枚） */
 function receiptStoreCopyEnabled() {
@@ -583,6 +595,7 @@ function defaultDB() {
       stockRuleV2Migrated: false, // 未払い注文が在庫を抑えていた旧方式からの移行済みフラグ（移行時に一度だけ在庫を戻す）
       autoCancelThreadsCompletedMigrated: false, // 既存の強制キャンセル注文に紐づくメッセージを完了にした移行済みフラグ（移行時に一度だけ）
       thankYouMessage: DEFAULT_THANK_YOU_MESSAGE, // お礼メッセージ（領収書・注文完了・注文詳細・店頭レシートの下部。空=表示しない）
+      packingNotice: DEFAULT_PACKING_NOTICE, // 梱包についてのお知らせ（注文画面・注文詳細・利用規約・商品詳細。空=表示しない）
       receiptStoreCopyEnabled: true, // 領収書は店用控えも印刷する（A4／CloudPRNTで1回に2枚。初期値は有効）
       registerReceiptStoreCopyEnabled: false, // 店頭レジレシートも店用控えを印刷する（初期値は無効＝1枚）
       stripeSecretKey: '',  // 管理画面で保存した Stripe シークレットキー（サーバー側のみ保持）
@@ -756,6 +769,8 @@ function loadDB() {
     }
     // お礼メッセージは後から追加した項目。旧データ・不正値は初期文、長すぎる値は500文字で切り詰める（空文字は「表示しない」として保持）
     db.settings.thankYouMessage = normalizeThankYouMessage(db.settings.thankYouMessage);
+    // 梱包についてのお知らせも後から追加した項目。旧データ・不正値は初期文、長すぎる値は500文字で切り詰める（空文字は「表示しない」として保持）
+    db.settings.packingNotice = normalizePackingNotice(db.settings.packingNotice);
     // 領収書・店頭レシートの店用控えは後から追加した項目。旧データ・不正値は初期値（領収書=有効／レシート=無効）にする
     if (typeof db.settings.receiptStoreCopyEnabled !== 'boolean') db.settings.receiptStoreCopyEnabled = true;
     if (typeof db.settings.registerReceiptStoreCopyEnabled !== 'boolean') db.settings.registerReceiptStoreCopyEnabled = false;
@@ -2877,8 +2892,9 @@ route('GET', '/api/public', async (req, res) => {
   const s = db.settings;
   send(res, 200, {
     ok: true,
-    shop: { name: s.shopName, icon: imageUrlOrEmpty(s.shopIcon), taxMode: taxModeOf(s.taxMode), address: s.address, hours: s.hours, legal: s.legal, shipFrom: s.shipFrom, originPrefecture: s.originPrefecture || '兵庫県', thankYouMessage: thankYouMessage() },
+    shop: { name: s.shopName, icon: imageUrlOrEmpty(s.shopIcon), taxMode: taxModeOf(s.taxMode), address: s.address, hours: s.hours, legal: s.legal, shipFrom: s.shipFrom, originPrefecture: s.originPrefecture || '兵庫県', thankYouMessage: thankYouMessage(), packingNotice: packingNotice() },
     thankYouMessage: thankYouMessage(), // お礼メッセージ（注文完了画面・注文詳細の表示用）
+    packingNotice: packingNotice(), // 梱包についてのお知らせ（注文画面・注文詳細・利用規約・商品詳細の表示用）
     deliveryMethods: activeDeliveryMethods().map(deliveryMethodPublic),
     freeShippingThreshold: yen(s.freeShippingThreshold),
     smallDeliveryTotalQtyThreshold: Number.isInteger(s.smallDeliveryTotalQtyThreshold) ? s.smallDeliveryTotalQtyThreshold : 0,
@@ -3889,6 +3905,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.settings.stockRuleV2Migrated = true; // 在庫ルール移行は済んだものとして扱う（リセット後に旧方式の在庫戻しをしない）
   db.settings.autoCancelThreadsCompletedMigrated = true; // 強制キャンセル注文のメッセージ完了移行も済んだものとして扱う（再オープン分を完了へ戻さない）
   db.settings.thankYouMessage = DEFAULT_THANK_YOU_MESSAGE; // お礼メッセージも初期文に戻す
+  db.settings.packingNotice = DEFAULT_PACKING_NOTICE; // 梱包についてのお知らせも初期文に戻す
   db.settings.receiptStoreCopyEnabled = true; // 領収書の店用控えも初期値（有効＝2枚）に戻す
   db.settings.registerReceiptStoreCopyEnabled = false; // 店頭レシートの店用控えも初期値（無効＝1枚）に戻す
   // 配送方法ごとの梱包料金も初期値（小型50円・大型160円・無料0円）に戻す
@@ -3946,6 +3963,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
       unpaidOrderExpiryHours: unpaidOrderExpiryHours(),
       stripeFeeRatePercent: stripeFeeRatePercent(),
       thankYouMessage: thankYouMessage(),
+      packingNotice: packingNotice(),
       receiptStoreCopyEnabled: receiptStoreCopyEnabled(),
       registerReceiptStoreCopyEnabled: registerReceiptStoreCopyEnabled(),
       pointsEnabled: pointSettingsView().enabled,
@@ -4885,6 +4903,12 @@ route('PUT', '/api/admin/settings', async (req, res) => {
       return send(res, 400, { ok: false, error: 'お礼メッセージは' + THANK_YOU_MESSAGE_MAX + '文字以内で入力してください（空欄で表示なし）' });
     }
     db.settings.thankYouMessage = normalizeThankYouMessage(b.thankYouMessage);
+  }
+  if (b.packingNotice !== undefined) {
+    if (typeof b.packingNotice !== 'string' || b.packingNotice.replace(/\r\n?/g, '\n').trim().length > PACKING_NOTICE_MAX) {
+      return send(res, 400, { ok: false, error: '梱包についてのお知らせは' + PACKING_NOTICE_MAX + '文字以内で入力してください（空欄で表示なし）' });
+    }
+    db.settings.packingNotice = normalizePackingNotice(b.packingNotice);
   }
   if (b.receiptStoreCopyEnabled !== undefined) {
     if (typeof b.receiptStoreCopyEnabled !== 'boolean') return send(res, 400, { ok: false, error: '領収書の店用控えの設定が不正です' });
