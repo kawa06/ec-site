@@ -578,7 +578,7 @@ tr.memberExact td{background:var(--acc-soft)}
       <p>3. 商品代金のほか、送料・梱包料金がかかる場合は注文確認画面に表示する金額が請求金額となります。</p>
       <h3>第6条（配送）</h3>
       <p>1. 商品は、お支払いの確認後、当店の発送元住所から、ご注文時にご入力いただいた住所へ発送します。発送方法・配送業者は当店が指定します。</p>
-      <p>2. 送料は配送方法・届け先・荷物サイズ（カート内で一番大きい商品のサイズ）により変わります。送料・梱包料金は注文画面に表示します。一定金額以上のご注文で送料無料となる場合、その条件も注文画面に表示します（送料無料の場合でも、梱包料金がかかる場合は別途請求します）。</p>
+      <p>2. 送料は配送方法・届け先・荷物サイズ（カート内で一番大きい商品のサイズ）により変わります。送料・梱包料金は注文画面に表示します。一定金額以上のご注文で送料無料となる場合、その条件も注文画面に表示します（送料無料の場合でも、梱包料金がかかる場合は別途請求します）。商品によっては発送できる配送方法が限られる場合があり、その場合は商品ページと注文画面に表示します。</p>
       <p>3. 配送先住所の誤り等により商品がお客様に届かなかった場合、当店はその責任を負いかねます。再送に要する費用はお客様のご負担となる場合があります。</p>
       <p>4. 天候・交通事情・配送業者の都合等により、お届けが遅れる場合があります。</p>
       <h3>第7条（キャンセル・返品・交換）</h3>
@@ -715,6 +715,9 @@ tr.memberExact td{background:var(--acc-soft)}
           <label>荷物サイズ</label><select id="aParcelSize"><option value="small">小型（ネコポス等）</option><option value="60">60サイズ（3辺合計60cm・2kgまで）</option><option value="80">80サイズ（3辺合計80cm・5kgまで）</option><option value="100">100サイズ（3辺合計100cm・10kgまで）</option><option value="120">120サイズ（3辺合計120cm・15kgまで）</option><option value="140">140サイズ（3辺合計140cm・20kgまで）</option><option value="160">160サイズ（3辺合計160cm・25kgまで）</option></select>
 <p class="mut">荷物サイズは宅急便等のサイズ区分です。60サイズ以上を選ぶと小型配送（ネコポス等）は選べなくなります。注文の送料は、カート内で一番大きい商品のサイズで決まります（個数が増えても自動では大きくなりません）。サイズ別送料は「店舗情報・送料設定＞配送方法」で設定できます。</p>
           <label><input type="checkbox" id="aNoSmall" style="width:auto"> 小型配送不可（ネコポス等の小型配送を選べなくします）</label>
+          <label>発送できる配送方法</label>
+          <div id="aAllowedMethods"></div>
+          <p class="mut">初期値は「全ての配送方法で発送可」です。チェックを外して方法を絞ると、この商品は選んだ配送方法でのみ発送できます（例：ネコポスのみ、宅急便のみ）。上の荷物サイズ・小型配送のルールは、許可した方法の中でもそのまま適用されます。複数商品の注文では、全商品に共通して許可された配送方法だけが選べます。配送方法を削除すると、その方法は制限からも外れます（制限が空になると全て可に戻ります）。店頭レジでは制限は適用されません。</p>
           <label>小型配送不可になる個数（この商品をこの個数以上注文すると小型配送不可・0=なし）</label><input id="aSmallQtyTh" type="number" min="0" max="9999" step="1" value="0">
           <label>商品画像（JPEG/PNG・任意。選ぶと切り取り調整が開きます）</label><input id="aImage" type="file" accept="image/jpeg,image/png">
           <label>画像URLから読み込む（任意・入力した場合はファイルより優先されます）</label><input id="aImageUrl" placeholder="https://example.com/product.jpg">
@@ -774,6 +777,9 @@ tr.memberExact td{background:var(--acc-soft)}
             <label>荷物サイズ</label><select id="eParcelSize"><option value="small">小型（ネコポス等）</option><option value="60">60サイズ（3辺合計60cm・2kgまで）</option><option value="80">80サイズ（3辺合計80cm・5kgまで）</option><option value="100">100サイズ（3辺合計100cm・10kgまで）</option><option value="120">120サイズ（3辺合計120cm・15kgまで）</option><option value="140">140サイズ（3辺合計140cm・20kgまで）</option><option value="160">160サイズ（3辺合計160cm・25kgまで）</option></select>
 <p class="mut">荷物サイズは宅急便等のサイズ区分です。60サイズ以上を選ぶと小型配送（ネコポス等）は選べなくなります。注文の送料は、カート内で一番大きい商品のサイズで決まります（個数が増えても自動では大きくなりません）。サイズ別送料は「店舗情報・送料設定＞配送方法」で設定できます。</p>
             <label><input type="checkbox" id="eNoSmall" style="width:auto"> 小型配送不可（ネコポス等の小型配送を選べなくします）</label>
+          <label>発送できる配送方法</label>
+          <div id="eAllowedMethods"></div>
+          <p class="mut">初期値は「全ての配送方法で発送可」です。チェックを外して方法を絞ると、この商品は選んだ配送方法でのみ発送できます（例：ネコポスのみ、宅急便のみ）。上の荷物サイズ・小型配送のルールは、許可した方法の中でもそのまま適用されます。複数商品の注文では、全商品に共通して許可された配送方法だけが選べます。配送方法を削除すると、その方法は制限からも外れます（制限が空になると全て可に戻ります）。店頭レジでは制限は適用されません。</p>
             <label>小型配送不可になる個数（この商品をこの個数以上注文すると小型配送不可・0=なし）</label><input id="eSmallQtyTh" type="number" min="0" max="9999" step="1" value="0">
             <label>公開状態</label><select id="eActive"><option value="1">公開中</option><option value="0">停止</option></select>
             <label>商品バーコード（発行済み・変更できません）</label>
@@ -948,7 +954,7 @@ tr.memberExact td{background:var(--acc-soft)}
           <button class="btn primary" id="sSave">設定を保存</button>
         </div>
         <h3>配送方法</h3>
-        <p class="mut">配送方法ごとに「地域別（エリア別送料表）／全国一律／無料」と有効／無効、梱包料金（1注文につき1回。初期値は小型配送50円・大型配送160円・店頭受取0円）を設定できます。地域別の送料は、発送元に合わせた初期値をボタンで一括入力できます（初期値は目安です。実際の送料に合わせて変更してください）。商品ごとに梱包料金の追加・指定もできます（商品の登録・編集欄）。宅配便・ゆうパック等の地域別方法では「サイズ別送料」を有効にすると、荷物サイズ（60〜160）×エリアで送料を設定できます。宅配便の初期値はヤマト宅急便（関西発・キャッシュレス決済・税込）の公式運賃です（2026-12-17確認。東北は北東北運賃、東海は中部運賃。持込割引100円・同一県内運賃は未反映）。発送元が関西以外の場合や契約料金がある場合は表を編集してください。ゆうパック等の初期値は現在のエリア別送料を全サイズにコピーしたものなので、実際の料金に合わせて確認・変更してください（要確認）。注文の荷物サイズはカート内で一番大きい商品のサイズで決まり、個数では自動で大きくなりません。小型商品だけの注文は60サイズとして計算します。</p>
+        <p class="mut">配送方法ごとに「地域別（エリア別送料表）／全国一律／無料」と有効／無効、梱包料金（1注文につき1回。初期値は小型配送50円・大型配送160円・店頭受取0円）を設定できます。地域別の送料は、発送元に合わせた初期値をボタンで一括入力できます（初期値は目安です。実際の送料に合わせて変更してください）。商品ごとに梱包料金の追加・指定もできます（商品の登録・編集欄）。宅配便・ゆうパック等の地域別方法では「サイズ別送料」を有効にすると、荷物サイズ（60〜160）×エリアで送料を設定できます。宅配便の初期値はヤマト宅急便（関西発・キャッシュレス決済・税込）の公式運賃です（2026-12-17確認。東北は北東北運賃、東海は中部運賃。持込割引100円・同一県内運賃は未反映）。発送元が関西以外の場合や契約料金がある場合は表を編集してください。ゆうパックの初期値は日本郵便「ゆうパック基本運賃表（兵庫）」の公式運賃です（2026-12-17確認。関西エリアは兵庫県を含むため、兵庫宛のみの安い運賃ではなく近畿（兵庫除く）の運賃を使っています）。その他の地域別方法の初期値は現在のエリア別送料を全サイズにコピーしたものなので、実際の料金に合わせて確認・変更してください（要確認）。注文の荷物サイズはカート内で一番大きい商品のサイズで決まり、個数では自動で大きくなりません。小型商品だけの注文は60サイズとして計算します。</p>
         <div id="dmList"></div>
         <div class="card">
           <h4 style="margin:0 0 6px">配送方法を追加</h4>
@@ -1170,6 +1176,29 @@ const effectiveParcelSizeClient=(d,parcelSize)=>methodHasSizeTable(d)?(!parcelSi
 const deliveryMethodDisplayName=(d,parcelSize)=>methodHasSizeTable(d)?`${d.name}（${effectiveParcelSizeClient(d,parcelSize)}サイズ）`:d.name;
 /* 配送方法の選択肢に出す料金表示（送料＋梱包料金）。サイズ別表のある方法はサイズも出す */
 const deliveryMethodFeeLabel=(d,parcelSize)=>`${d.type==='regional'?(methodHasSizeTable(d)?`（${effectiveParcelSizeClient(d,parcelSize)}サイズ・地域別送料）`:'（地域別送料）'):d.type==='flat'?`（全国一律 ${yen(d.flatFee)}）`:'（無料）'}${Number(d.packingFee||0)>0?`・梱包料金 ${yen(d.packingFee)}`:'・梱包料金なし'}${d.small?'・小型配送':''}`;
+/* ---- 商品ごとの発送可能配送方法の制限（表示用。確定判定はサーバー側で行う） ----
+   allowedDeliveryMethodIds が null／空＝全て可。配列がある場合はその方法のみ発送可。
+   注文ではカート内全商品に共通して許可された方法だけが選べる */
+const allowedMethodIdsOfProduct=p=>(p&&Array.isArray(p.allowedDeliveryMethodIds)&&p.allowedDeliveryMethodIds.length)?p.allowedDeliveryMethodIds:null;
+function allowedMethodNames(p,methods){
+  const ids=allowedMethodIdsOfProduct(p); if(!ids)return null;
+  const list=methods||(pub?pub.deliveryMethods:[]);
+  return ids.map(id=>{const d=list.find(x=>x.id===id);return d?d.name:null;}).filter(Boolean);
+}
+function deliveryRestrictionBadgeHtml(p){
+  const names=allowedMethodNames(p);
+  if(!names)return '';
+  return `<span class="badge limit">発送方法：${names.length?esc(names.join('・'))+'のみ':'制限あり'}</span>`;
+}
+/* entries の中にこの配送方法で発送できない商品があれば理由を返す（可能なら空文字） */
+function deliveryMethodBlockReason(entries,method){
+  if(!method)return '';
+  for(const e of entries||[]){
+    const ids=allowedMethodIdsOfProduct(e.product);
+    if(ids&&!ids.includes(method.id))return '「'+e.product.name+'」はこの配送方法では発送できません';
+  }
+  return '';
+}
 /* PURCHASE_LIMIT_START */
 /* 会員ランク・個数制限・ランク制限（表示用。確定判定はサーバー側で行う）。
    ランク名・条件は公開APIの rankTiers、自分のランクは会員情報（myMember.rank）から取る */
@@ -1201,6 +1230,7 @@ function limitBadgesHtml(p){
   if(Number(p.maxQtyPerMember||0)>0)h+=`<span class="badge limit">お一人様合計${Number(p.maxQtyPerMember)}点まで</span>`;
   if(p.minRank)h+=`<span class="badge limit">${rankIconHtml(rankTierById(p.minRank),'rankIconSm')}${esc(minRankLabel(p))}</span>`;
   if(Number(p.smallDeliveryQtyThreshold||0)>0)h+=`<span class="badge limit">${Number(p.smallDeliveryQtyThreshold)}点以上は小型配送不可</span>`;
+  h+=deliveryRestrictionBadgeHtml(p);
   return h;
 }
 /* 購入できない理由（ランク不足・未ログイン）。購入できる場合は空文字。
@@ -1225,6 +1255,8 @@ function productLimitNote(p){
   if(Number(p.smallDeliveryQtyThreshold||0)>0)lines.push(Number(p.smallDeliveryQtyThreshold)+' 点以上のご注文では小型配送（ネコポス等）は選べません');
   if(parcelSizeOfProduct(p)!=='small')lines.push('荷物サイズ'+parcelSizeOfProduct(p)+'のため、小型配送（ネコポス等）は選べません');
   else if(p.noSmallDelivery)lines.push('小型配送（ネコポス等）は選べません');
+  const allowedNames=allowedMethodNames(p);
+  if(allowedNames)lines.push(allowedNames.length?('この商品は'+allowedNames.join('・')+'でのみ発送できます'):'この商品は発送できる配送方法に制限があります');
   return lines.length?`<p class="mut">${lines.map(esc).join('<br>')}</p>`:'';
 }
 /* ランク制限セレクトの選択肢（ランク名は設定に追随する） */
@@ -1787,10 +1819,17 @@ function renderPrizeMethods(){
   const prizeSize=prizeEntry&&PARCEL_SIZES_CLIENT.includes(prizeEntry.prizeParcelSize)?prizeEntry.prizeParcelSize:'60';
   const smallReason=prizeSize!=='small'?'荷物サイズ'+prizeSize+'のため小型配送は選べません'
     :(totalTh>0&&1>=totalTh)?'合計 '+totalTh+' 点以上のため小型配送は選べません（合計 1 点）':'';
+  const prizeEntries=[{product:{name:prizeEntry.prizeName||prizeEntry.title,allowedDeliveryMethodIds:prizeEntry.prizeAllowedDeliveryMethodIds},qty:1}];
+  let prizeSelectable=0;
   area.innerHTML=pub.deliveryMethods.map(d=>{
-    const dis=!!smallReason&&d.small;
-    return `<label style="display:block;font-weight:400;margin:4px 0"><input type="radio" name="zMethod" value="${d.id}" style="width:auto" ${dis?'disabled':''}> ${esc(deliveryMethodDisplayName(d,prizeSize))} <span class="mut">${deliveryMethodFeeLabel(d,prizeSize)}${dis?' ※'+esc(smallReason):''}</span></label>`;
+    const restrictReason=deliveryMethodBlockReason(prizeEntries,d);
+    const reasons=[restrictReason,(smallReason&&d.small)?smallReason:''].filter(Boolean);
+    const dis=reasons.length>0;
+    if(!dis)prizeSelectable++;
+    return `<label style="display:block;font-weight:400;margin:4px 0"><input type="radio" name="zMethod" value="${d.id}" style="width:auto" ${dis?'disabled':''}> ${esc(deliveryMethodDisplayName(d,prizeSize))} <span class="mut">${deliveryMethodFeeLabel(d,prizeSize)}${dis?' ※'+esc(reasons.join('／')):''}</span></label>`;
   }).join('')||'<p class="mut">利用できる配送方法がありません。</p>';
+  if(pub.deliveryMethods.length&&!prizeSelectable)
+    area.innerHTML+='<div class="err">この商品を発送できる配送方法がありません。店舗へお問い合わせください。</div>';
   const first=area.querySelector('input[name="zMethod"]:not(:disabled)'); if(first)first.checked=true;
   area.querySelectorAll('input[name="zMethod"]').forEach(r=>r.onchange=updatePrizeSummary);
   updatePrizeSummary();
@@ -1919,18 +1958,29 @@ function smallDeliveryBlockReason(entries){
   return '';
 }
 function cartHasNoSmall(){return !!smallDeliveryBlockReason(cartEntries());}
-/* 配送方法の選択肢を描く（小型配送不可の商品がある場合は小型方法を選べなくする） */
+/* 配送方法の選択肢を描く（小型配送不可の商品がある場合は小型方法を、
+   発送方法制限のある商品がある場合は許可されていない方法を選べなくする。
+   選べる方法が1つも無い場合は注文できない旨を表示して注文ボタンを止める） */
 function renderMethodOptions(){
   const area=$('#cMethodArea'); if(!area||!pub)return;
-  const smallReason=smallDeliveryBlockReason(cartEntries());
+  const entries=cartEntries();
+  const smallReason=smallDeliveryBlockReason(entries);
   const noSmall=!!smallReason;
   const prev=area.querySelector('input[name="cMethod"]:checked');
   const prevId=prev?prev.value:null;
-  const cartSize=cartParcelSizeClient(cartEntries());
+  const cartSize=cartParcelSizeClient(entries);
+  let selectable=0;
   area.innerHTML=pub.deliveryMethods.map(d=>{
-    const dis=noSmall&&d.small;
-    return `<label style="display:block;font-weight:400;margin:4px 0"><input type="radio" name="cMethod" value="${d.id}" style="width:auto" ${dis?'disabled':''}> ${esc(deliveryMethodDisplayName(d,cartSize))} <span class="mut">${deliveryMethodFeeLabel(d,cartSize)}${dis?' ※'+esc(smallReason):''}</span></label>`;
+    const restrictReason=deliveryMethodBlockReason(entries,d);
+    const reasons=[restrictReason,(noSmall&&d.small)?smallReason:''].filter(Boolean);
+    const dis=reasons.length>0;
+    if(!dis)selectable++;
+    return `<label style="display:block;font-weight:400;margin:4px 0"><input type="radio" name="cMethod" value="${d.id}" style="width:auto" ${dis?'disabled':''}> ${esc(deliveryMethodDisplayName(d,cartSize))} <span class="mut">${deliveryMethodFeeLabel(d,cartSize)}${dis?' ※'+esc(reasons.join('／')):''}</span></label>`;
   }).join('')||'<p class="mut">利用できる配送方法がありません。</p>';
+  if(pub.deliveryMethods.length&&entries.length&&!selectable){
+    area.innerHTML+='<div class="err">カート内の商品をまとめて発送できる配送方法がありません。商品を分けてご注文ください。</div>';
+    const sb=$('#submitOrder'); if(sb)sb.disabled=true;
+  }
   const radios=[...area.querySelectorAll('input[name="cMethod"]')];
   const keep=radios.find(r=>r.value===prevId&&!r.disabled)||radios.find(r=>!r.disabled);
   if(keep)keep.checked=true;
@@ -2287,6 +2337,7 @@ async function loadAdmin(keepSec,focusScan){
   $('#adminAuth').innerHTML='';
   $('#adminBody').classList.remove('hidden');
   $('#adminMenuBtn').classList.remove('hidden');
+  renderAllowedMethodChecks('a',null,true);
   renderAdminProducts();
   renderAdminOrders();
   renderAdminHistory();
@@ -2397,6 +2448,35 @@ window.resetLabelRecord=async id=>{
     applyLabelUpdates(r); msg('ラベル印刷記録をリセットしました（未印刷に戻しました）',1);
   }catch(e){msg('リセットに失敗しました：'+e.message);}
 };
+/* 商品フォームの「発送できる配送方法」チェック欄。
+   selectedIds が null＝全て可。adminData の配送方法（無効含む）を並べる。
+   preserve=true の場合は、再描画前に画面で選ばれていた内容を引き継ぐ
+   （管理画面の再読み込みで入力途中の選択を消さないため） */
+function allowedMethodSelection(prefix){
+  const all=document.getElementById(prefix+'AllowedAll');
+  if(!all||all.checked)return null;
+  return [...document.querySelectorAll('.'+prefix+'-allowed-method:checked')].map(cb=>cb.dataset.id);
+}
+function renderAllowedMethodChecks(prefix,selectedIds,preserve){
+  const box=document.getElementById(prefix+'AllowedMethods');
+  if(!box||!adminData)return;
+  let sel=selectedIds;
+  if(preserve&&document.getElementById(prefix+'AllowedAll'))sel=allowedMethodSelection(prefix);
+  const all=!Array.isArray(sel)||!sel.length;
+  const methods=adminData.deliveryMethods||[];
+  box.innerHTML=`<label style="font-weight:400"><input type="checkbox" id="${prefix}AllowedAll" style="width:auto" ${all?'checked':''}> 全ての配送方法で発送可</label>`
+    +methods.map(d=>`<label style="display:block;font-weight:400;margin:2px 0 2px 18px"><input type="checkbox" class="${prefix}-allowed-method" data-id="${d.id}" style="width:auto" ${all||sel.includes(d.id)?'checked':''} ${all?'disabled':''}> ${esc(d.name)}${d.active?'':'（無効）'}${d.small?'／小型配送':''}</label>`).join('');
+  const allCb=document.getElementById(prefix+'AllowedAll');
+  allCb.onchange=()=>{
+    box.querySelectorAll('.'+prefix+'-allowed-method').forEach(cb=>{cb.disabled=allCb.checked;if(allCb.checked)cb.checked=true;});
+  };
+}
+/* 保存前に読む：全て可なら null、絞り込み時はID配列。1つも選ばれていなければ null を返しつつ
+   呼び出し側でエラーにするため、空配列のまま返す */
+function readAllowedMethodSelection(prefix){
+  const sel=allowedMethodSelection(prefix);
+  return sel===null?null:sel;
+}
 function renderAdminProducts(){
   const box=$('#aProducts');
   renderLabelFilter();
@@ -2407,7 +2487,7 @@ function renderAdminProducts(){
     <div class="row" style="justify-content:space-between">
       <div>${p.image?`<img class="thumb-s" src="${p.image}" alt="">`:''} <b>${esc(p.name)}</b> <span class="mut">${esc(p.category||'')}</span>
       <br>${p.salePrice!=null?`<span class="oldprice">${yen(p.price)}</span><span class="saleprice">${yen(p.salePrice)}</span>`:yen(p.price)}${itemTaxExcl(p)?'（税別）':''}
-      ／ 在庫 ${p.stock} 点${p.soldOut?'（売り切れ）':''} ／ ${p.active?'公開中':'停止'} ／ 消費税：${p.taxMode==='excl'?'税別':(p.taxMode==='incl'?'税込み':'全体設定に従う')}${Number(p.maxQtyPerOrder||0)>0?` ／ お一人様${Number(p.maxQtyPerOrder)}点まで`:''}${Number(p.maxQtyPerMember||0)>0?` ／ 累計${Number(p.maxQtyPerMember)}点まで`:''}${p.minRank?` ／ ${rankIconHtml(rankTierById(p.minRank),'rankIconSm')}${esc(minRankLabel(p))}`:''}${p.newBadge?' ／ 新着':''}${parcelSizeOfProduct(p)!=='small'?` ／ 荷物サイズ${parcelSizeOfProduct(p)}（小型配送不可）`:' ／ 荷物サイズ小型'}${Number(p.smallDeliveryQtyThreshold||0)>0?` ／ ${Number(p.smallDeliveryQtyThreshold)}点以上は小型配送不可`:''}${p.packingFeeMode==='add'?` ／ 梱包料金追加 ${yen(p.packingFee)}/点`:p.packingFeeMode==='only'?` ／ 梱包料金 ${yen(p.packingFee)}/点のみ`:p.packingFeeMode==='none'?' ／ 梱包料金なし':''}${p.prizeFor?' ／ オークション落札分（落札者専用・非公開）':''}${labelBadgeHtml(p)}
+      ／ 在庫 ${p.stock} 点${p.soldOut?'（売り切れ）':''} ／ ${p.active?'公開中':'停止'} ／ 消費税：${p.taxMode==='excl'?'税別':(p.taxMode==='incl'?'税込み':'全体設定に従う')}${Number(p.maxQtyPerOrder||0)>0?` ／ お一人様${Number(p.maxQtyPerOrder)}点まで`:''}${Number(p.maxQtyPerMember||0)>0?` ／ 累計${Number(p.maxQtyPerMember)}点まで`:''}${p.minRank?` ／ ${rankIconHtml(rankTierById(p.minRank),'rankIconSm')}${esc(minRankLabel(p))}`:''}${p.newBadge?' ／ 新着':''}${parcelSizeOfProduct(p)!=='small'?` ／ 荷物サイズ${parcelSizeOfProduct(p)}（小型配送不可）`:' ／ 荷物サイズ小型'}${Number(p.smallDeliveryQtyThreshold||0)>0?` ／ ${Number(p.smallDeliveryQtyThreshold)}点以上は小型配送不可`:''}${(()=>{const n=allowedMethodNames(p,adminData.deliveryMethods);return n?` ／ 発送方法：${n.length?esc(n.join('・'))+'のみ':'制限あり'}`:'';})()}${p.packingFeeMode==='add'?` ／ 梱包料金追加 ${yen(p.packingFee)}/点`:p.packingFeeMode==='only'?` ／ 梱包料金 ${yen(p.packingFee)}/点のみ`:p.packingFeeMode==='none'?' ／ 梱包料金なし':''}${p.prizeFor?' ／ オークション落札分（落札者専用・非公開）':''}${labelBadgeHtml(p)}
       <br>商品バーコード：<span class="productBarcode">${esc(p.barcode||'―')}</span></div>
       <div class="row">
         ${p.prizeFor?'':`<label style="margin:0;font-weight:400"><input type="checkbox" class="labelSel" data-id="${p.id}" style="width:auto" ${labelSelectedIds.has(p.id)?'checked':''}> ラベル</label>
@@ -2576,6 +2656,7 @@ window.editProduct=id=>{
   renderMinRankOptions(); $('#eMinRank').value=(rankTiers()[0]&&p.minRank===rankTiers()[0].id)?'member':(p.minRank||'');
   $('#eNewBadge').checked=!!p.newBadge; $('#eNoSmall').checked=!!p.noSmallDelivery; $('#eSmallQtyTh').value=Number(p.smallDeliveryQtyThreshold||0);
   $('#eParcelSize').value=parcelSizeOfProduct(p);
+  renderAllowedMethodChecks('e',allowedMethodIdsOfProduct(p));
   $('#ePackingMode').value=productPackingMode(p); $('#ePackingFee').value=productPackingFee(p);
   $('#eActive').value=p.active?'1':'0'; $('#eImageUrl').value='';
   $('#eBarcode').innerHTML=p.barcode?`${code128Svg(p.barcode)}<div class="productBarcode">${esc(p.barcode)}</div>`:'<span class="mut">未発行</span>';
@@ -2584,8 +2665,10 @@ window.editProduct=id=>{
   if(eqBtn){eqBtn.classList.toggle('hidden',!cloudPrntEnabled('label'));eqBtn.onclick=()=>queueProductLabel(id);}
   $('#ePrintLabel').onclick=()=>printLabels([{id:p.id,priceSet:p.priceSet,name:$('#eName').value.trim()||p.name,price:Number($('#ePrice').value||0),salePrice:$('#eSalePrice').value==='' ? null : Number($('#eSalePrice').value),taxMode:$('#eTaxMode').value,barcode:p.barcode}]);
   $('#eSave').onclick=async()=>{
+    const eAllowed=readAllowedMethodSelection('e');
+    if(Array.isArray(eAllowed)&&!eAllowed.length){msg('発送できる配送方法を1つ以上選んでください（全て可の場合は「全ての配送方法で発送可」にチェックしてください）');return;}
     try{
-      const body={name:$('#eName').value.trim(),category:$('#eCat').value.trim(),price:Number($('#ePrice').value||0),salePrice:$('#eSalePrice').value===''?'':Number($('#eSalePrice').value),stock:Number($('#eStock').value||0),condition:$('#eCondition').value,description:$('#eDesc').value,newBadge:$('#eNewBadge').checked,noSmallDelivery:$('#eNoSmall').checked,parcelSize:$('#eParcelSize').value,smallDeliveryQtyThreshold:Number($('#eSmallQtyTh').value||0),packingFeeMode:$('#ePackingMode').value,packingFee:Number($('#ePackingFee').value||0),taxMode:$('#eTaxMode').value,maxQtyPerOrder:Number($('#eMaxQty').value||0),maxQtyPerMember:Number($('#eMaxQtyMember').value||0),minRank:$('#eMinRank').value,active:$('#eActive').value==='1'};
+      const body={allowedDeliveryMethodIds:eAllowed,name:$('#eName').value.trim(),category:$('#eCat').value.trim(),price:Number($('#ePrice').value||0),salePrice:$('#eSalePrice').value===''?'':Number($('#eSalePrice').value),stock:Number($('#eStock').value||0),condition:$('#eCondition').value,description:$('#eDesc').value,newBadge:$('#eNewBadge').checked,noSmallDelivery:$('#eNoSmall').checked,parcelSize:$('#eParcelSize').value,smallDeliveryQtyThreshold:Number($('#eSmallQtyTh').value||0),packingFeeMode:$('#ePackingMode').value,packingFee:Number($('#ePackingFee').value||0),taxMode:$('#eTaxMode').value,maxQtyPerOrder:Number($('#eMaxQty').value||0),maxQtyPerMember:Number($('#eMaxQtyMember').value||0),minRank:$('#eMinRank').value,active:$('#eActive').value==='1'};
       const url=$('#eImageUrl').value.trim(); if(url)body.imageUrl=url;
       await api('/api/admin/products/'+id,{method:'PUT',headers:aHead(),body:JSON.stringify(body)});
       $('#aProductEdit').classList.add('hidden');
@@ -2614,7 +2697,9 @@ window.delProductImage=async pid=>{
 $('#aAddProduct').onclick=async()=>{
   const name=$('#aName').value.trim();
   if(!name){msg('商品名を入力してください');return;}
-  const body={name,category:$('#aCat').value.trim(),price:Number($('#aPrice').value||0),salePrice:$('#aSalePrice').value===''?'':Number($('#aSalePrice').value),stock:Number($('#aStock').value||0),condition:$('#aCondition').value,description:$('#aDesc').value,newBadge:$('#aNewBadge').checked,noSmallDelivery:$('#aNoSmall').checked,parcelSize:$('#aParcelSize').value,smallDeliveryQtyThreshold:Number($('#aSmallQtyTh').value||0),packingFeeMode:$('#aPackingMode').value,packingFee:Number($('#aPackingFee').value||0),taxMode:$('#aTaxMode').value,maxQtyPerOrder:Number($('#aMaxQty').value||0),maxQtyPerMember:Number($('#aMaxQtyMember').value||0),minRank:$('#aMinRank').value};
+  const aAllowed=readAllowedMethodSelection('a');
+  if(Array.isArray(aAllowed)&&!aAllowed.length){msg('発送できる配送方法を1つ以上選んでください（全て可の場合は「全ての配送方法で発送可」にチェックしてください）');return;}
+  const body={allowedDeliveryMethodIds:aAllowed,name,category:$('#aCat').value.trim(),price:Number($('#aPrice').value||0),salePrice:$('#aSalePrice').value===''?'':Number($('#aSalePrice').value),stock:Number($('#aStock').value||0),condition:$('#aCondition').value,description:$('#aDesc').value,newBadge:$('#aNewBadge').checked,noSmallDelivery:$('#aNoSmall').checked,parcelSize:$('#aParcelSize').value,smallDeliveryQtyThreshold:Number($('#aSmallQtyTh').value||0),packingFeeMode:$('#aPackingMode').value,packingFee:Number($('#aPackingFee').value||0),taxMode:$('#aTaxMode').value,maxQtyPerOrder:Number($('#aMaxQty').value||0),maxQtyPerMember:Number($('#aMaxQtyMember').value||0),minRank:$('#aMinRank').value};
   const url=$('#aImageUrl').value.trim(); if(url)body.imageUrl=url;
   try{
     const r=await api('/api/admin/products',{method:'POST',headers:aHead(),body:JSON.stringify(body)});
@@ -2623,7 +2708,7 @@ $('#aAddProduct').onclick=async()=>{
       const data=await openCropEditor(file);
       if(data)await uploadProductImageData(r.product.id,data);
     }
-    $('#aName').value='';$('#aCat').value='';$('#aPrice').value='';$('#aSalePrice').value='';$('#aStock').value=1;$('#aCondition').value='';$('#aDesc').value='';$('#aNewBadge').checked=false;$('#aNoSmall').checked=false;$('#aParcelSize').value='small';$('#aSmallQtyTh').value=0;$('#aPackingMode').value='';$('#aPackingFee').value=0;$('#aTaxMode').value='';$('#aMaxQty').value=0;$('#aMaxQtyMember').value=0;$('#aMinRank').value='';updateProductTaxNotes();$('#aImage').value='';$('#aImageUrl').value='';
+    $('#aName').value='';$('#aCat').value='';$('#aPrice').value='';$('#aSalePrice').value='';$('#aStock').value=1;$('#aCondition').value='';$('#aDesc').value='';$('#aNewBadge').checked=false;$('#aNoSmall').checked=false;$('#aParcelSize').value='small';$('#aSmallQtyTh').value=0;$('#aPackingMode').value='';$('#aPackingFee').value=0;$('#aTaxMode').value='';$('#aMaxQty').value=0;$('#aMaxQtyMember').value=0;$('#aMinRank').value='';renderAllowedMethodChecks('a',null);updateProductTaxNotes();$('#aImage').value='';$('#aImageUrl').value='';
     msg('商品を登録しました（商品バーコード：'+(r.product&&r.product.barcode?r.product.barcode:'―')+'）',1); loadAdmin(); loadPublic();
   }catch(e){msg(e.message);}
 };
@@ -3734,6 +3819,8 @@ function renderDmList(){
       <div id="dmsizetable-${d.id}" class="${d.sizeTable?'':'hidden'}">
         <p class="mut">荷物サイズ（商品ごとに登録。注文ではカート内の最大サイズ）ごとに送料を設定します。小型商品だけの注文は60サイズとして計算します。チェックを外して保存すると、従来のエリア別送料が全サイズに適用されます。</p>
         <button class="btn" onclick="applyYamatoPreset('${d.id}')">ヤマト宅急便（関西発・キャッシュレス税込）の公式運賃を適用</button>
+        <button class="btn" onclick="applyYuPackPreset('${d.id}')">ゆうパック（兵庫発・基本運賃）の公式運賃を適用</button>
+        <span class="mut">※日本郵便公式「ゆうパック基本運賃表（兵庫）」2026-12-17確認。関西エリアは兵庫県を含むため、兵庫宛のみの安い運賃ではなく近畿（兵庫除く）の運賃を使っています（安全側）。発送元が兵庫以外・契約料金の場合は適用後に表を編集してください。押すと下のサイズ別表が上書きされ、すぐに保存されます。</span>
         <span class="mut">※ヤマト運輸公式「宅急便運賃一覧表（キャッシュレス決済）」2026-12-17確認。東北は北東北運賃（安全側）、東海は中部運賃。持込割引100円・同一県内運賃は未反映です。発送元が関西以外・契約料金の場合は適用後に表を編集してください。押すと下のサイズ別表が上書きされ、すぐに保存されます。</span>
         ${dmSizeTableInputsHtml(d)}
       </div>
@@ -3764,6 +3851,14 @@ window.applyYamatoPreset=async id=>{
   try{
     await api('/api/admin/delivery-methods/'+id+'/yamato-preset',{method:'POST',headers:aHead(),body:JSON.stringify({})});
     msg('ヤマト宅急便（関西発）の公式運賃を適用しました',1); loadAdmin(); loadPublic();
+  }catch(e){msg(e.message);}
+};
+window.applyYuPackPreset=async id=>{
+  const d=adminData.deliveryMethods.find(x=>x.id===id);
+  if(!confirm(`配送方法「${d?d.name:''}」のサイズ別送料表を、ゆうパック（兵庫発・基本運賃）の公式運賃で上書きしますか？\n現在のサイズ別表の内容は置き換わります（エリア別送料表は変わりません）。`))return;
+  try{
+    await api('/api/admin/delivery-methods/'+id+'/yupack-preset',{method:'POST',headers:aHead(),body:JSON.stringify({})});
+    msg('ゆうパック（兵庫発）の公式運賃を適用しました',1); loadAdmin(); loadPublic();
   }catch(e){msg(e.message);}
 };
 window.saveDm=async id=>{
