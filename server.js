@@ -283,21 +283,62 @@ function shippingDefaultsForOrigin(originArea) {
 
 /* 配送方法の初期プリセット（金額は目安の初期値。すべて管理画面で変更・追加・削除できる）。
    type: regional=エリア別送料表 / flat=全国一律 / free=無料。
-   small: 小型配送として扱う方法（「小型配送不可」の商品がある注文では選べない） */
+   small: 小型配送として扱う方法（「小型配送不可」の商品がある注文では選べない）。
+   packingFee: 梱包料金（1注文につき1回。初期値は小型配送50円・大型配送160円・店頭受取0円） */
 function defaultDeliveryMethods() {
   const regionalTable = () => ({ ...DEFAULT_SHIPPING_TABLE });
   return [
-    { id: 'dm-takkyubin', name: '宅配便', type: 'regional', table: regionalTable(), flatFee: 0, small: false, active: true },
-    { id: 'dm-yupack', name: 'ゆうパック', type: 'regional', table: regionalTable(), flatFee: 0, small: false, active: true },
-    { id: 'dm-nekopos', name: 'ネコポス', type: 'flat', table: null, flatFee: 385, small: true, active: true },
-    { id: 'dm-clickpost', name: 'クリックポスト', type: 'flat', table: null, flatFee: 185, small: true, active: true },
-    { id: 'dm-letterpack-plus', name: 'レターパックプラス', type: 'flat', table: null, flatFee: 600, small: false, active: false },
-    { id: 'dm-letterpack-light', name: 'レターパックライト', type: 'flat', table: null, flatFee: 430, small: true, active: false },
-    { id: 'dm-teigai', name: '定形外郵便', type: 'flat', table: null, flatFee: 350, small: true, active: false },
-    { id: 'dm-pickup', name: '店頭受取', type: 'free', table: null, flatFee: 0, small: false, active: false },
+    { id: 'dm-takkyubin', name: '宅配便', type: 'regional', table: regionalTable(), flatFee: 0, small: false, active: true, packingFee: 160 },
+    { id: 'dm-yupack', name: 'ゆうパック', type: 'regional', table: regionalTable(), flatFee: 0, small: false, active: true, packingFee: 160 },
+    { id: 'dm-nekopos', name: 'ネコポス', type: 'flat', table: null, flatFee: 385, small: true, active: true, packingFee: 50 },
+    { id: 'dm-clickpost', name: 'クリックポスト', type: 'flat', table: null, flatFee: 185, small: true, active: true, packingFee: 50 },
+    { id: 'dm-letterpack-plus', name: 'レターパックプラス', type: 'flat', table: null, flatFee: 600, small: false, active: false, packingFee: 160 },
+    { id: 'dm-letterpack-light', name: 'レターパックライト', type: 'flat', table: null, flatFee: 430, small: true, active: false, packingFee: 50 },
+    { id: 'dm-teigai', name: '定形外郵便', type: 'flat', table: null, flatFee: 350, small: true, active: false, packingFee: 50 },
+    { id: 'dm-pickup', name: '店頭受取', type: 'free', table: null, flatFee: 0, small: false, active: false, packingFee: 0 },
   ];
 }
 const DELIVERY_TYPES = ['regional', 'flat', 'free'];
+/* ---- 梱包料金 ----
+   配送方法ごとに packingFee（1注文につき1回）を持つ。初期値は小型配送50円・
+   大型配送160円・無料（店頭受取等）0円で、管理画面で方法ごとに変更できる。
+   商品ごとに packingFeeMode / packingFee（1点ごと）も設定できる：
+     ''     = 配送方法の設定に従う（初期値）
+     'add'  = 配送方法の梱包料金に、この商品1点ごとの金額を追加する
+     'only' = この商品分は指定金額だけ（配送方法の梱包料金には含めない）
+     'none' = この商品分は梱包料金なし（配送方法の梱包料金にも含めない）
+   注文全体の計算：配送方法の梱包料金は、「従う／追加する」の商品が1つでも
+   含まれるときだけ1注文1回かかる（「この金額だけ／なし」の商品だけの注文では
+   かからない）。これに「追加する／この金額だけ」の商品ごとの金額×数量を足す。
+   送料無料の条件は送料だけに適用し、梱包料金は条件を満たしても請求する。
+   消費税は送料と同じ扱い（全体設定が税別のときだけ課税対象に含める） */
+const PRODUCT_PACKING_MODES = ['', 'add', 'only', 'none'];
+const productPackingModeOf = (v) => (PRODUCT_PACKING_MODES.includes(v) ? v : '');
+function defaultPackingFeeForMethod(d) {
+  if (!d || d.type === 'free') return 0;
+  return d.small ? 50 : 160;
+}
+function isValidPackingFee(v) {
+  return Number.isInteger(v) && v >= 0 && v <= 999999;
+}
+/* 梱包料金の正規化：有効な整数ならそのまま、無効・未設定なら fallback */
+function packingFeeOf(v, fallback) {
+  return isValidPackingFee(v) ? v : fallback;
+}
+/* 注文の梱包料金を計算する。items は [{product, qty}]（合算済み明細）。
+   内訳（breakdown）も返し、注文へスナップショットとして保存する */
+function packingForOrder(method, items) {
+  const methodFee = method ? packingFeeOf(method.packingFee, defaultPackingFeeForMethod(method)) : 0;
+  const lines = (items || []).map(({ product: p, qty }) => {
+    const mode = productPackingModeOf(p && p.packingFeeMode);
+    const fee = packingFeeOf(p && p.packingFee, 0);
+    const amount = (mode === 'add' || mode === 'only') ? fee * Math.max(0, parseInt(qty, 10) || 0) : 0;
+    return { productId: p ? p.id : null, name: p ? p.name : '', mode, fee, qty: parseInt(qty, 10) || 0, amount };
+  });
+  const methodFeeApplied = lines.some((l) => l.mode === '' || l.mode === 'add') ? methodFee : 0;
+  const packingFee = methodFeeApplied + lines.reduce((sum, l) => sum + l.amount, 0);
+  return { packingFee, breakdown: { methodFee, methodFeeApplied, items: lines } };
+}
 
 /* エーワン72295ラベル調整（上下・左右ずらしmm／印刷開始位置1〜95）。
    店舗管理専用設定。公開API・お客様画面には出さない */
@@ -444,6 +485,9 @@ function loadDB() {
       if (!isValidMinRank(p.minRank)) { p.minRank = ''; migrated = true; }
       // 個数による小型配送不可のしきい値は後から追加した項目。旧データ・不正値は0（なし）にする
       if (!Number.isInteger(p.smallDeliveryQtyThreshold) || p.smallDeliveryQtyThreshold < 0) { p.smallDeliveryQtyThreshold = 0; migrated = true; }
+      // 商品ごとの梱包料金は後から追加した項目。旧データ・不正値は「配送方法の設定に従う」・0円にする
+      if (!PRODUCT_PACKING_MODES.includes(p.packingFeeMode)) { p.packingFeeMode = ''; migrated = true; }
+      if (!isValidPackingFee(p.packingFee)) { p.packingFee = 0; migrated = true; }
       if (p.createdAt === undefined) { p.createdAt = new Date(0).toISOString(); migrated = true; }
       if (typeof p.linkKey !== 'string') { p.linkKey = ''; migrated = true; }
       if (p.linkDraft === undefined) { p.linkDraft = false; migrated = true; }
@@ -459,6 +503,12 @@ function loadDB() {
     db.labelHistory = db.labelHistory.filter((h) => h && ['print', 'reset'].includes(h.type) && Array.isArray(h.items)).slice(-20);
     // 配送方法が壊れていたらプリセットに戻す
     if (!Array.isArray(db.settings.deliveryMethods)) { db.settings.deliveryMethods = defaultDeliveryMethods(); migrated = true; }
+    // 配送方法ごとの梱包料金は後から追加した項目。旧データ・不正値は
+    // 小型配送50円・大型配送160円・無料（店頭受取等）0円の初期値で補完する
+    // （明示的に設定された0円は有効値としてそのまま保持する）
+    for (const d of db.settings.deliveryMethods) {
+      if (d && typeof d === 'object' && !isValidPackingFee(d.packingFee)) { d.packingFee = defaultPackingFeeForMethod(d); migrated = true; }
+    }
     delete db.settings.shippingTable; // 旧方式（単一の送料表）は配送方法方式へ移行済み
     delete db.settings.shippingFee;
     for (const o of db.orders) {
@@ -476,6 +526,9 @@ function loadDB() {
       if (o.paidAt === undefined) { o.paidAt = null; migrated = true; }
       if (o.deliveryMethodId === undefined) { o.deliveryMethodId = null; migrated = true; }
       if (o.deliveryMethodName === undefined) { o.deliveryMethodName = ''; migrated = true; }
+      // 梱包料金の記録は後から追加した項目。旧注文は0円として扱い、金額は変えない
+      if (!isValidPackingFee(o.packingFee)) { o.packingFee = 0; migrated = true; }
+      if (o.packingBreakdown === undefined) { o.packingBreakdown = null; migrated = true; }
       if (!o.customer) o.customer = {};
       if (typeof o.customer.prefecture !== 'string') { o.customer.prefecture = ''; migrated = true; }
     }
@@ -623,7 +676,7 @@ const yen = (n) => Number(n) || 0;
 /* 価格表示（消費税）：全体設定は 'incl'=消費税込み（デフォルト・従来どおり）／'excl'=消費税別。
    商品ごとに ''=全体設定に従う（デフォルト）／'incl'=税込み／'excl'=税別 を選べる。
    有効区分が税別の商品は登録価格を税抜として扱い、その明細合計に消費税10%を加える。
-   送料は全体設定が税別のときだけ課税対象に含める（商品ごとの設定は送料に影響しない）。
+   送料と梱包料金は全体設定が税別のときだけ課税対象に含める（商品ごとの設定は影響しない）。
    税額は課税対象額の合計に対して1回だけ floor(対象額/10) で計算する（明細ごとに丸めない） */
 const TAX_MODES = ['incl', 'excl'];
 const PRODUCT_TAX_MODES = ['', 'incl', 'excl'];
@@ -632,19 +685,20 @@ const productTaxModeOf = (v) => (PRODUCT_TAX_MODES.includes(v) ? v : '');
 /* 商品の有効な消費税区分：商品設定があればそれ、無ければ全体設定 */
 const effectiveTaxMode = (product, siteMode) => productTaxModeOf(product && product.taxMode) || taxModeOf(siteMode);
 /* 注文の消費税計算。items は有効区分（taxMode: 'incl'|'excl'）を確定済みの明細。
-   課税対象額 = 税別明細の合計 + （全体設定が税別なら送料）。
-   注文全体の区分サマリー：課税される要素（税別明細／税別送料）と課税されない要素
-   （税込明細／税込送料。送料0円は要素に数えない）の有無で incl / excl / mixed を決める */
-function orderTaxCalc(items, shippingFee, siteMode) {
+   課税対象額 = 税別明細の合計 + （全体設定が税別なら送料＋梱包料金）。
+   注文全体の区分サマリー：課税される要素（税別明細／税別送料・梱包料金）と
+   課税されない要素（税込明細／税込送料・梱包料金。0円は要素に数えない）の
+   有無で incl / excl / mixed を決める */
+function orderTaxCalc(items, shippingFee, siteMode, packingFee) {
   const site = taxModeOf(siteMode);
-  const ship = Math.max(0, yen(shippingFee));
+  const fees = Math.max(0, yen(shippingFee)) + Math.max(0, yen(packingFee));
   const exclBase = items.reduce((sum, it) => sum + (it.taxMode === 'excl' ? yen(it.unitPrice) * yen(it.qty) : 0), 0);
-  const taxableBase = exclBase + (site === 'excl' ? ship : 0);
+  const taxableBase = exclBase + (site === 'excl' ? fees : 0);
   const taxAmount = Math.floor(Math.max(0, taxableBase) / 10);
   const hasExclItem = items.some((it) => it.taxMode === 'excl');
   const hasInclItem = items.some((it) => it.taxMode !== 'excl');
-  const taxed = hasExclItem || (site === 'excl' && ship > 0);
-  const untaxed = hasInclItem || (site === 'incl' && ship > 0);
+  const taxed = hasExclItem || (site === 'excl' && fees > 0);
+  const untaxed = hasInclItem || (site === 'incl' && fees > 0);
   const taxMode = !taxed ? 'incl' : (!untaxed ? 'excl' : 'mixed');
   return { taxMode, taxableBase, taxAmount };
 }
@@ -733,6 +787,9 @@ function publicProduct(p) {
   return {
     ...rest,
     taxMode: productTaxModeOf(p.taxMode),
+    // 梱包料金の設定は注文画面の表示計算に必要な公開価格情報としてそのまま出す
+    packingFeeMode: productPackingModeOf(p.packingFeeMode),
+    packingFee: packingFeeOf(p.packingFee, 0),
     effectivePrice: effectivePrice(p),
     soldOut: p.stock <= 0,
     lowStock: p.stock > 0 && p.stock <= LOW_STOCK,
@@ -756,7 +813,8 @@ function deliveryMethodById(id) {
   return (db.settings.deliveryMethods || []).find((d) => d.id === id) || null;
 }
 /* 配送方法＋届け先都道府県＋小計から送料を計算する。
-   送料無料の基準金額を満たした場合は、どの方法でも0円 */
+   送料無料の基準金額を満たした場合は、どの方法でも0円
+   （送料無料は送料だけに適用し、梱包料金は別途請求する） */
 function shippingForOrder(method, subtotal, prefecture) {
   const th = yen(db.settings.freeShippingThreshold);
   if (th > 0 && subtotal >= th) return 0;
@@ -770,7 +828,8 @@ function shippingForOrder(method, subtotal, prefecture) {
 }
 /* お客様向けの配送方法表現（送料表など金額情報は公開価格なのでそのまま出す） */
 function deliveryMethodPublic(d) {
-  return { id: d.id, name: d.name, type: d.type, table: d.table || null, flatFee: yen(d.flatFee), small: !!d.small, active: !!d.active };
+  return { id: d.id, name: d.name, type: d.type, table: d.table || null, flatFee: yen(d.flatFee), small: !!d.small, active: !!d.active,
+    packingFee: packingFeeOf(d.packingFee, defaultPackingFeeForMethod(d)) };
 }
 function deductStock(order) {
   if (order.stockDeducted) return;
@@ -1134,6 +1193,7 @@ function finalizeAuction(a) {
       // 落札時点の全体設定を明示的に固定する（後で全体設定を変えても落札分の商品価格の税区分は変わらない）
       taxMode: taxModeOf(db.settings.taxMode),
       maxQtyPerOrder: 0, maxQtyPerMember: 0, minRank: '', smallDeliveryQtyThreshold: 0, // 落札分の購入手続きに個数・ランク制限は付けない（小型配送の個数しきい値も付けない。全体の合計点数しきい値のみ通常どおり適用）
+      packingFeeMode: '', packingFee: 0, // 梱包料金は配送方法の設定に従う（通常注文と同じ計算）
       image: a.image || '', createdAt: new Date().toISOString(),
       barcode: nextProductBarcode(), // 商品バーコードは落札分の非公開商品にも発行する（番号の一意性を保つため）
       prizeFor: a.id, prizeWinnerId: top.memberId, // 落札者専用の非公開商品（通常の商品一覧には出さない）
@@ -1482,6 +1542,7 @@ function buildOrderReceipt(order, opts) {
   b.rule();
   b.amount('小計', starYen(o.subtotal));
   if (yen(o.shippingFee) > 0) b.amount('送料' + (o.deliveryMethodName ? '（' + o.deliveryMethodName + '）' : ''), starYen(o.shippingFee));
+  if (yen(o.packingFee) > 0) b.amount('梱包料金', starYen(o.packingFee));
   if (o.taxMode === 'excl' || o.taxMode === 'mixed') {
     if (o.taxableBase !== undefined && o.taxableBase !== null) b.amount('税別対象', starYen(o.taxableBase));
     b.amount('消費税（10%）', starYen(o.taxAmount));
@@ -1528,6 +1589,7 @@ function buildOrderInvoice(order) {
     b.amount('  ' + starYen(it.unitPrice) + ' x ' + yen(it.qty), starYen(yen(it.unitPrice) * yen(it.qty)));
   }
   if (yen(o.shippingFee) > 0) b.amount('送料', starYen(o.shippingFee));
+  if (yen(o.packingFee) > 0) b.amount('梱包料金', starYen(o.packingFee));
   if (o.taxMode === 'excl' || o.taxMode === 'mixed') {
     if (o.taxableBase !== undefined && o.taxableBase !== null) b.amount('税別対象', starYen(o.taxableBase));
     b.amount('消費税（10%）', starYen(o.taxAmount));
@@ -1949,7 +2011,7 @@ function handleLinkInventoryEvent(type, payload) {
       price: 0, salePrice: null, stock: qty,
       condition: grade ? '状態' + grade : '', description: '', newBadge: false,
       noSmallDelivery: false, taxMode: '', maxQtyPerOrder: 0, maxQtyPerMember: 0,
-      minRank: '', smallDeliveryQtyThreshold: 0,
+      minRank: '', smallDeliveryQtyThreshold: 0, packingFeeMode: '', packingFee: 0,
       active: false, image: '', // 画像は引き継がない。EC管理画面で店舗が設定する
       createdAt: new Date().toISOString(),
       linkKey, linkSource: 'buyback', linkDraft: true, priceSet: false,
@@ -2215,6 +2277,8 @@ route('GET', '/api/member/auctions', async (req, res) => {
         prizeProductId: a.prizeProductId || null,
         prizePrice: prod ? effectivePrice(prod) : null,
         prizeTaxMode: prod ? productTaxModeOf(prod.taxMode) : '',
+        prizePackingFeeMode: prod ? productPackingModeOf(prod.packingFeeMode) : '',
+        prizePackingFee: prod ? packingFeeOf(prod.packingFee, 0) : 0,
         prizeName: prod ? prod.name : null,
         prizeExpiresAt: a.prizeExpiresAt || null,
         orderId: a.orderId || null, orderNumber: order ? order.number : null,
@@ -2290,20 +2354,27 @@ route('POST', '/api/orders', async (req, res) => {
   const siteTaxMode = taxModeOf(db.settings.taxMode);
   const items = mergedItems.map((it) => {
     const p = db.products.find((x) => x.id === it.productId);
-    // 明細ごとに注文時点の有効区分（商品設定優先・無ければ全体設定）をスナップショットする
-    return { productId: p.id, name: p.name, qty: parseInt(it.qty, 10), unitPrice: effectivePrice(p), image: p.image || '', taxMode: effectiveTaxMode(p, siteTaxMode) };
+    // 明細ごとに注文時点の有効区分（商品設定優先・無ければ全体設定）と
+    // 梱包料金の設定をスナップショットする
+    return { productId: p.id, name: p.name, qty: parseInt(it.qty, 10), unitPrice: effectivePrice(p), image: p.image || '', taxMode: effectiveTaxMode(p, siteTaxMode),
+      packingFeeMode: productPackingModeOf(p.packingFeeMode), packingFee: packingFeeOf(p.packingFee, 0) };
   });
   const subtotal = items.reduce((sum, it) => sum + it.unitPrice * it.qty, 0);
   const shippingFee = shippingForOrder(method, subtotal, cust.prefecture);
-  // 消費税：税別明細の合計＋（全体設定が税別なら送料）を課税対象として10%（切り捨て）を1回だけ加える。
+  // 梱包料金：配送方法分（1注文1回）＋商品ごとの指定分（1点ごと）。
+  // 送料無料の条件を満たしても梱包料金は請求する。内訳もスナップショット保存する
+  const { packingFee, breakdown: packingBreakdown } = packingForOrder(method,
+    mergedItems.map((it) => ({ product: db.products.find((x) => x.id === it.productId), qty: it.qty })));
+  // 消費税：税別明細の合計＋（全体設定が税別なら送料＋梱包料金）を課税対象として10%（切り捨て）を1回だけ加える。
   // 区分サマリー・課税対象額・税額をスナップショットとして保存し、後から設定を変えても過去の注文は変わらない
-  const { taxMode, taxableBase, taxAmount } = orderTaxCalc(items, shippingFee, siteTaxMode);
+  const { taxMode, taxableBase, taxAmount } = orderTaxCalc(items, shippingFee, siteTaxMode, packingFee);
   db.settings.orderSeq += 1;
   const order = {
     id: uid(), number: 'EC-' + String(db.settings.orderSeq).padStart(6, '0'),
     memberId: m ? m.id : null, customer: cust, items,
     deliveryMethodId: method.id, deliveryMethodName: method.name,
-    subtotal, shippingFee, taxMode, taxableBase, taxAmount, total: subtotal + shippingFee + taxAmount,
+    subtotal, shippingFee, packingFee, packingBreakdown, taxMode, taxableBase, taxAmount,
+    total: subtotal + shippingFee + packingFee + taxAmount,
     status: '注文受付',
     payMethod: stripeEnabled() ? 'stripe' : 'order-only',
     paid: false, paidAt: null, stripeSessionId: null, stockDeducted: false,
@@ -2354,6 +2425,10 @@ async function createCheckoutSession(stripe, origin, o) {
   }));
   if (o.shippingFee > 0) lineItems.push({
     price_data: { currency: 'jpy', product_data: { name: '送料' }, unit_amount: o.shippingFee },
+    quantity: 1,
+  });
+  if (yen(o.packingFee) > 0) lineItems.push({
+    price_data: { currency: 'jpy', product_data: { name: '梱包料金' }, unit_amount: yen(o.packingFee) },
     quantity: 1,
   });
   // 税別注文では消費税も明細に入れ、Stripeの請求額が注文の総合計（税込）と一致するようにする
@@ -2465,6 +2540,11 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.settings.shipFrom = '兵庫県'; db.settings.originPrefecture = '兵庫県';
   db.settings.freeShippingThreshold = 0;
   db.settings.smallDeliveryTotalQtyThreshold = 0; // 合計点数の小型配送しきい値も初期値（なし）に戻す
+  // 配送方法ごとの梱包料金も初期値（小型50円・大型160円・無料0円）に戻す
+  // （商品ごとの梱包料金は、商品が残るデータ保持モードではそのまま。全消去では商品ごと消える）
+  if (Array.isArray(db.settings.deliveryMethods)) {
+    for (const d of db.settings.deliveryMethods) if (d && typeof d === 'object') d.packingFee = defaultPackingFeeForMethod(d);
+  }
   db.settings.taxMode = 'incl'; // 価格表示もデフォルト（消費税込み）に戻す
   // ポイント設定も店舗ポリシーとして初期値に戻す（データ保持時は残高・履歴はそのまま残る）
   db.settings.pointsEnabled = true; db.settings.pointEarnAmount = 100; db.settings.pointEarnPoints = 1;
@@ -2648,8 +2728,9 @@ function prepareRegisterSale(b) {
     taxMode: effectiveTaxMode(prod, siteTaxMode),
   }));
   const subtotal = items.reduce((sum, it) => sum + it.unitPrice * it.qty, 0);
-  // 消費税はオンライン注文と同じ計算（送料0円）：税別明細の合計に10%（切り捨て）を1回だけ加える
-  const { taxMode, taxableBase, taxAmount } = orderTaxCalc(items, 0, siteTaxMode);
+  // 消費税はオンライン注文と同じ計算（送料・梱包料金0円。店頭販売に梱包料金は付けない）：
+  // 税別明細の合計に10%（切り捨て）を1回だけ加える
+  const { taxMode, taxableBase, taxAmount } = orderTaxCalc(items, 0, siteTaxMode, 0);
   return { member, items, subtotal, taxMode, taxableBase, taxAmount, total: subtotal + taxAmount };
 }
 /* 店頭販売の確定：注文履歴に店頭販売（channel='store'・ステータス完了）として記録し、
@@ -2675,7 +2756,8 @@ function finalizeRegisterSale(prep, paymentMethod, stripePaymentIntentId) {
       : { name: '店頭のお客様', email: '', phone: '', postal: '', prefecture: '', address: '', note: '店頭販売' },
     items: prep.items,
     deliveryMethodId: null, deliveryMethodName: '店頭販売',
-    subtotal: prep.subtotal, shippingFee: 0, taxMode: prep.taxMode, taxableBase: prep.taxableBase,
+    subtotal: prep.subtotal, shippingFee: 0, packingFee: 0, packingBreakdown: null,
+    taxMode: prep.taxMode, taxableBase: prep.taxableBase,
     taxAmount: prep.taxAmount, total: prep.total,
     status: '完了', // 店頭で受け渡し済みのため完了として履歴に入る
     payMethod: 'store', paymentMethod,
@@ -2949,10 +3031,12 @@ function productFromBody(b, base) {
   if (b.maxQtyPerMember !== undefined) p.maxQtyPerMember = (b.maxQtyPerMember === '' || b.maxQtyPerMember === null) ? 0 : Number(b.maxQtyPerMember);
   if (b.minRank !== undefined) p.minRank = isValidMinRank(b.minRank) ? b.minRank : '';
   if (b.smallDeliveryQtyThreshold !== undefined) p.smallDeliveryQtyThreshold = (b.smallDeliveryQtyThreshold === '' || b.smallDeliveryQtyThreshold === null) ? 0 : Number(b.smallDeliveryQtyThreshold);
+  if (b.packingFeeMode !== undefined) p.packingFeeMode = productPackingModeOf(b.packingFeeMode);
+  if (b.packingFee !== undefined) p.packingFee = (b.packingFee === '' || b.packingFee === null) ? 0 : Number(b.packingFee);
   if (b.active !== undefined) p.active = !!b.active;
   return p;
 }
-/* 個数制限・ランク制限の入力検証（不正値は保存前に400で弾く） */
+/* 個数制限・ランク制限・梱包料金の入力検証（不正値は保存前に400で弾く） */
 function validateProductLimits(b) {
   for (const k of ['maxQtyPerOrder', 'maxQtyPerMember', 'smallDeliveryQtyThreshold']) {
     if (b[k] !== undefined && b[k] !== '' && b[k] !== null) {
@@ -2961,6 +3045,10 @@ function validateProductLimits(b) {
     }
   }
   if (b.minRank !== undefined && !isValidMinRank(b.minRank)) return 'ランク制限の設定が不正です';
+  if (b.packingFeeMode !== undefined && !PRODUCT_PACKING_MODES.includes(b.packingFeeMode)) return '梱包料金の区分が不正です';
+  if (b.packingFee !== undefined && b.packingFee !== '' && b.packingFee !== null && !isValidPackingFee(Number(b.packingFee))) {
+    return '梱包料金は0〜999,999円の整数で入力してください';
+  }
   return null;
 }
 route('POST', '/api/admin/products', async (req, res) => {
@@ -2973,7 +3061,8 @@ route('POST', '/api/admin/products', async (req, res) => {
   const p = productFromBody(b, {
     id: uid(), name: '', category: '', price: 0, salePrice: null, stock: 0,
     condition: '', description: '', newBadge: false, noSmallDelivery: false, taxMode: '',
-    maxQtyPerOrder: 0, maxQtyPerMember: 0, minRank: '', smallDeliveryQtyThreshold: 0, active: true, image: imageUrlOrEmpty(b.image),
+    maxQtyPerOrder: 0, maxQtyPerMember: 0, minRank: '', smallDeliveryQtyThreshold: 0,
+    packingFeeMode: '', packingFee: 0, active: true, image: imageUrlOrEmpty(b.image),
     createdAt: new Date().toISOString(),
   });
   // 画像URLが指定された場合は、その画像を取得して商品画像として設定する（ファイルアップロードより優先）
@@ -3423,8 +3512,11 @@ function deliveryMethodFromBody(b, base) {
   if (b.name !== undefined) d.name = String(b.name).trim();
   if (b.type !== undefined && DELIVERY_TYPES.includes(b.type)) d.type = b.type;
   if (b.flatFee !== undefined) d.flatFee = Math.max(0, yen(b.flatFee));
+  if (b.packingFee !== undefined && b.packingFee !== '' && b.packingFee !== null) d.packingFee = Number(b.packingFee);
   if (b.small !== undefined) d.small = !!b.small;
   if (b.active !== undefined) d.active = !!b.active;
+  // 梱包料金が未指定・不正値なら初期値（小型50円・大型160円・無料0円）にする
+  if (!isValidPackingFee(d.packingFee)) d.packingFee = defaultPackingFeeForMethod(d);
   if (b.table !== undefined && b.table && typeof b.table === 'object') {
     const t = {};
     for (const name of AREA_NAMES) t[name] = Math.max(0, yen(b.table[name]));
@@ -3438,6 +3530,7 @@ route('POST', '/api/admin/delivery-methods', async (req, res) => {
   const b = await readBody(req);
   if (!b.name || !String(b.name).trim()) return send(res, 400, { ok: false, error: '配送方法の名前が必要です' });
   if (b.type !== undefined && !DELIVERY_TYPES.includes(b.type)) return send(res, 400, { ok: false, error: '配送方法の種類が不正です' });
+  if (b.packingFee !== undefined && b.packingFee !== '' && b.packingFee !== null && !isValidPackingFee(Number(b.packingFee))) return send(res, 400, { ok: false, error: '梱包料金は0〜999,999円の整数で入力してください' });
   const d = deliveryMethodFromBody(b, { id: uid(), name: '', type: 'flat', table: null, flatFee: 0, small: false, active: true });
   db.settings.deliveryMethods.push(d); saveDB();
   send(res, 200, { ok: true, method: deliveryMethodPublic(d) });
@@ -3449,6 +3542,7 @@ route('PUT', '/api/admin/delivery-methods/:id', async (req, res, p) => {
   const b = await readBody(req);
   if (b.name !== undefined && !String(b.name).trim()) return send(res, 400, { ok: false, error: '配送方法の名前が必要です' });
   if (b.type !== undefined && !DELIVERY_TYPES.includes(b.type)) return send(res, 400, { ok: false, error: '配送方法の種類が不正です' });
+  if (b.packingFee !== undefined && b.packingFee !== '' && b.packingFee !== null && !isValidPackingFee(Number(b.packingFee))) return send(res, 400, { ok: false, error: '梱包料金は0〜999,999円の整数で入力してください' });
   deliveryMethodFromBody(b, d);
   saveDB();
   send(res, 200, { ok: true, method: deliveryMethodPublic(d) });
@@ -4068,9 +4162,9 @@ route('POST', '/api/admin/labels/undo', async (req, res) => {
    集計は保存済みレコードからその都度計算する（集計用の保存データは持たないため、
    譲渡用リセットの扱いは元データに従う）。公開API・お客様画面には一切出さない。
    売上＝支払い済み（paid）かつキャンセル以外・取消／返金なしの注文＋店頭販売（POS）。
-   金額は税込合計（o.total、送料・消費税込み）で、ランク実績と同じ数え方。
+   金額は税込合計（o.total、送料・梱包料金・消費税込み）で、ランク実績と同じ数え方。
    日付は支払い日時（paidAt、無い旧注文は注文日時）を日本時間の日付で数える。
-   商品別・カテゴリ別は明細金額（単価×数量）の合計で、送料・消費税の加算分は含まない。
+   商品別・カテゴリ別は明細金額（単価×数量）の合計で、送料・梱包料金・消費税の加算分は含まない。
    仕入・備品レシートは購入日（date）で集計し、購入日が無いものは全期間のときだけ含める。
    差引＝売上−仕入−備品は、在庫の増減や未払い分を考えない大まかな目安 */
 const ANALYTICS_PERIODS = ['today', 'week', 'month', 'lastMonth', 'year', 'all', 'custom'];
