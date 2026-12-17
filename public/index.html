@@ -394,9 +394,10 @@ tr.memberExact td{background:var(--acc-soft)}
 .bnMsgCount{top:2px;right:calc(50% - 26px)}
 .msgComposer{border-top:1px dashed var(--line);margin-top:10px;padding-top:10px}
 /* 追跡番号のカメラ読み取り（店舗管理・注文カード） */
-/* 映像エリアは固定比率で確保する（Quaggaが自前videoを入れる前に高さが潰れると
-   映像が細い帯になってバーコードが見えなくなるため）。videoはエリア全面に敷き、
-   object-fit:containでフレーム全体が見えるようにする（coverだと端が切れる） */
+/* 映像エリアは固定比率で確保する（高さが潰れると映像が細い帯になって
+   バーコードが見えなくなるため）。映像は自前getUserMediaを自分のvideoに表示する
+   （Quagga2のLiveStream自前videoはiPhoneで真っ黒になったため使わない）。
+   videoはエリア全面に敷き、object-fit:containでフレーム全体が見えるようにする */
 .trackScanGuide{position:relative;margin:10px 0;width:100%;aspect-ratio:4/3;max-height:55dvh;background:#000;border-radius:10px;overflow:hidden}
 .trackScanGuide video{position:absolute;inset:0;width:100%!important;height:100%!important;object-fit:contain;background:#000;display:block;z-index:1}
 .trackScanGuide canvas{position:absolute;inset:0;width:100%;height:100%;background:transparent;pointer-events:none;z-index:2}
@@ -447,6 +448,7 @@ tr.memberExact td{background:var(--acc-soft)}
     <button data-t="aSecNotices">お知らせ</button>
     <button data-t="aSecInquiries">お問い合わせ・メッセージ <span id="adminInquiryBadge"></span></button>
     <button data-t="aSecOrders">注文一覧</button>
+    <button data-t="aSecAddCharges">追加請求 <span id="adminAddChargeBadge"></span></button>
     <button data-t="aSecHistory">履歴</button>
     <button data-t="aSecMembers">お客様一覧</button>
     <button data-t="aSecSettings">店舗情報・送料設定</button>
@@ -897,7 +899,7 @@ tr.memberExact td{background:var(--acc-soft)}
       </div>
       <div id="aSecReceipts">
         <h3>レシート保管</h3>
-        <p class="mut">仕入レシートは「この商品を買って、ここで販売している」証明として商品に紐付けて保管できます。備品レシート（スリーブ・プリンター等の購入分）と送料レシート（発送時に払った運賃の控え。メモに注文番号を書くと後で探しやすくなります）は商品に紐付けず、品目・用途を書いて保管できます。いずれもレシート番号だけでも、画像だけでも、両方でも保存できます。店舗管理だけに表示され、お客様画面・公開APIには出ません。仕入レシートは買取連携の下書き商品にも紐付けられます。</p>
+        <p class="mut">仕入レシートは「この商品を買って、ここで販売している」証明として商品に紐付けて保管できます。備品レシート（スリーブ・プリンター等の購入分）は商品に紐付けず品目・用途を書いて保管でき、送料レシート（発送時に払った運賃の控え）は注文に紐付けて保管できます（1枚で複数注文分・1注文に複数枚も可）。いずれもレシート番号だけでも、画像だけでも、両方でも保存できます。店舗管理だけに表示され、お客様画面・公開APIには出ません。仕入レシートは買取連携の下書き商品にも紐付けられます。</p>
         <div class="card">
           <h4 id="rFormTitle" style="margin-top:0">レシートを登録</h4>
           <label>区分</label><select id="rCategory"><option value="purchase">仕入</option><option value="supplies">備品</option><option value="shipping">送料</option></select>
@@ -914,6 +916,11 @@ tr.memberExact td{background:var(--acc-soft)}
           <input id="rProductSearch" placeholder="商品名で絞り込み">
           <div class="receiptPicker" id="rProductPicker"></div>
           </div>
+          <div id="rOrderWrap" class="hidden">
+          <label>紐付ける注文（複数選択可・発送済み／新しい注文が上）</label>
+          <input id="rOrderSearch" placeholder="注文番号・お客様名・追跡番号で絞り込み">
+          <div class="receiptPicker" id="rOrderPicker"></div>
+          </div>
           <div class="row"><button class="btn primary" id="rSave">レシートを保存</button><button class="btn hidden" id="rCancelEdit">編集をキャンセル</button></div>
         </div>
         <h3>保管済みレシート</h3>
@@ -925,7 +932,7 @@ tr.memberExact td{background:var(--acc-soft)}
         </div>
         <p class="mut" id="rTotals"></p>
         <div class="searchSortRow">
-          <input id="rSearch" placeholder="レシート番号・店名・商品名・品目で検索">
+          <input id="rSearch" placeholder="レシート番号・店名・商品名・品目・注文番号・お客様名で検索">
           <select id="rSort"><option value="dateDesc">購入日が新しい順</option><option value="dateAsc">購入日が古い順</option><option value="createdDesc">登録が新しい順</option></select>
           <button type="button" class="btn" id="rExportCsv">CSV出力（帳簿用）</button>
         </div>
@@ -1015,6 +1022,13 @@ tr.memberExact td{background:var(--acc-soft)}
       <div id="aSecHistory">
         <h3>履歴（完了した注文）</h3>
         <div id="aHistory"></div>
+      </div>
+      <div id="aSecAddCharges">
+        <h3>追加請求</h3>
+        <p class="mut">注文への追加請求（送料差額など）の一覧です。未払いが上に赤く出ます。作成は注文一覧の注文カード「追加請求を作成」から行えます。お客様は注文詳細から支払えます。</p>
+        <p id="aAddChargeSummary" style="font-weight:700"></p>
+        <input id="aAddChargeSearch" placeholder="注文番号・お客様名・理由で検索">
+        <div id="aAddChargeList" style="margin-top:10px"></div>
       </div>
       <div id="aSecMembers">
         <h3>お客様一覧</h3>
@@ -2378,7 +2392,10 @@ function trackingLineHtml(o){
    iPhone Safari では BarcodeDetector が使えないことが多いため、読み取りボタンを押したときだけ
    読み取りライブラリをCDNから遅延読み込みする。通常ページ表示では読み込まない。
    ヤマト伝票のNW-7(Codabar)はZXingでは実物が読めなかった（2026-12-17実写真で検証）ため、
-   主方式はQuagga2（@ericblade/quagga2。同じ実写真で A510383545361A と読めることを確認済み）。
+   主方式はQuagga2（@ericblade/quagga2。同じ実写真で読めることを確認済み）。
+   ただしQuagga2のLiveStreamが作る自前videoはiPhone Safariで真っ黒になる（読み取り自体は
+   できていた）ため、映像は自前のgetUserMediaを自分の<video>に表示し、canvasに切り取った
+   フレームをQuagga.decodeSingle(dataURL)へ渡して判定する（実写真のdataURLでも読取確認済み）。
    BarcodeDetectorがCodabar対応の環境ではそれを使い、Quagga2が読み込めない場合だけZXingに落とす。
    読み取った番号は欄に入れるだけで保存しない（管理が確認して既存の保存ボタンで保存する）。 */
 function normalizeTrackingScanValue(raw){
@@ -2485,6 +2502,7 @@ function trackingScanDiagUpdate(st){
   if(d.engine)parts.push('方式：'+d.engine);
   if(d.frames!=null)parts.push('判定 '+d.frames+'回');
   if(d.videoSize)parts.push('映像 '+d.videoSize);
+  if(d.preview)parts.push('プレビュー：'+d.preview);
   if(d.lastRaw)parts.push('最終検出：'+d.lastRaw+(d.lastFormat?'（'+d.lastFormat+'）':''));
   if(d.lastError)parts.push('エラー：'+d.lastError);
   el.textContent=parts.join(' ／ ');
@@ -2613,8 +2631,6 @@ function trackingScanSetupZoom(st){
   let caps={};
   try{caps=(track&&track.getCapabilities&&track.getCapabilities())||{};}catch(e){}
   const hw=caps.zoom&&caps.zoom.max>caps.zoom.min?caps.zoom:null;
-  /* Quagga2方式では切り抜きデジタルズームが効かないため、ハードウェアズームが無い端末では出さない */
-  if(st.quagga&&!hw){row.classList.add('hidden');return;}
   st.digitalZoom=1;
   if(hw){
     slider.min=hw.min; slider.max=Math.min(hw.max,hw.min*4); slider.step=hw.step||0.1; slider.value=hw.min;
@@ -2636,8 +2652,12 @@ async function trackingScanStartCamera(st){
     audio:false});
   if(!st.active||trackingScanState!==st){st.stream.getTracks().forEach(t=>t.stop());return false;}
   const video=$('#trackScanVideo');
+  video.setAttribute('playsinline',''); video.setAttribute('muted','');
+  video.muted=true; video.autoplay=true; video.style.display='';
   video.srcObject=st.stream;
-  await video.play();
+  try{await video.play();}catch(e){trackingScanDiagSet(st,{preview:'再生開始失敗（'+(e&&e.name||'')+'）'});}
+  trackingScanDiagSet(st,{preview:(video.paused?'停止中':'再生中')+' readyState='+video.readyState,
+    videoSize:video.videoWidth?video.videoWidth+'×'+video.videoHeight:undefined});
   /* 連続オートフォーカス/露出が使える端末では有効化する（iPhoneでは効かない場合もある） */
   const track=trackingScanVideoTrack(st);
   if(track&&track.applyConstraints){
@@ -2668,7 +2688,8 @@ function trackingScanStartLoop(st,decodeCanvas){
     const video=$('#trackScanVideo');
     if(!video||video.readyState<2)return;
     st.diagFrames=(st.diagFrames||0)+1;
-    trackingScanDiagSet(st,{frames:st.diagFrames,videoSize:video.videoWidth+'×'+video.videoHeight});
+    trackingScanDiagSet(st,{frames:st.diagFrames,videoSize:video.videoWidth+'×'+video.videoHeight,
+      preview:(video.paused?'停止中':'再生中')+' readyState='+video.readyState});
     const mode=modes[tick++%modes.length];
     if(!trackingScanDrawFrame(video,canvas,mode,st.digitalZoom))return;
     busy=true;
@@ -2746,98 +2767,56 @@ async function trackingScanStartZxing(st){
   });
 }
 function loadTrackingScanQuagga(){
-  if(window.Quagga&&window.Quagga.init)return Promise.resolve(window.Quagga);
+  if(window.Quagga&&window.Quagga.decodeSingle)return Promise.resolve(window.Quagga);
   if(trackingScanQuaggaPromise)return trackingScanQuaggaPromise;
   trackingScanQuaggaPromise=trackingScanLoadScript('https://unpkg.com/@ericblade/quagga2@1.14.1/dist/quagga.min.js')
     .then(()=>{
-      if(!window.Quagga||!window.Quagga.init)throw new Error('読み取りライブラリを読み込めませんでした');
+      if(!window.Quagga||!window.Quagga.decodeSingle)throw new Error('読み取りライブラリを読み込めませんでした');
       return window.Quagga;
     })
     .catch(e=>{trackingScanQuaggaPromise=null;throw e;});
   return trackingScanQuaggaPromise;
 }
 async function trackingScanStartQuagga(st){
+  /* Quagga2のLiveStream（自前video）はiPhone Safariでプレビューが真っ黒になるため使わない。
+     映像は自前getUserMedia→自分の<video>に表示し、canvasフレームをdecodeSingleへ渡す */
   trackingScanSetStatus('読み取り機能を準備しています…');
   const Quagga=await loadTrackingScanQuagga();
   if(!st.active||trackingScanState!==st)return;
-  const guide=$('#trackScanGuide');
-  const ownVideo=$('#trackScanVideo');
-  if(ownVideo)ownVideo.style.display='none'; // Quaggaが自前のvideoをguide内に追加する
+  if(typeof Quagga.decodeSingle!=='function')throw new Error('Quagga2 decodeSingle不可');
   st.quagga=Quagga;
-  trackingScanDiagSet(st,{engine:'Quagga2',frames:0});
-  await new Promise((resolve,reject)=>{
-    Quagga.init({
-      inputStream:{
-        name:'Live', type:'LiveStream', target:guide,
-        constraints:{width:{ideal:1280},height:{ideal:720},facingMode:'environment'},
-        area:{top:'10%',right:'0%',left:'0%',bottom:'10%'},
-      },
-      locator:{patchSize:'medium',halfSample:true},
-      numOfWorkers:0, // iOS Safariではワーカー生成で詰まることがあるためメインスレッドで処理
-      frequency:10,
-      decoder:{readers:['codabar_reader','code_128_reader','code_39_reader','ean_reader','ean_8_reader','upc_reader','i2of5_reader']},
-      locate:true,
-    },err=>{
-      if(err){
-        /* カメラ許可拒否等は名前を保って上へ（手入力案内に回す） */
-        const e=new Error(err.message||'カメラを起動できませんでした');
-        e.name=err.name||'';
-        reject(e);
-        return;
-      }
-      resolve();
-    });
-  });
-  if(!st.active||trackingScanState!==st){try{Quagga.stop();}catch(e){}return;}
-  st.diagFrames=0;
+  trackingScanDiagSet(st,{engine:'Quagga2（自前映像）',frames:0});
+  if(!await trackingScanStartCamera(st))return;
   st.pendingCode=''; st.pendingCount=0; st.pendingAt=0;
-  st.quaggaOnProcessed=result=>{
-    if(!st.active||trackingScanState!==st)return;
-    st.diagFrames+=1;
-    const v=guide&&guide.querySelector('video');
-    trackingScanDiagSet(st,{frames:st.diagFrames,
-      videoSize:v&&v.videoWidth?v.videoWidth+'×'+v.videoHeight:undefined});
-    if(!st.hintShown&&Date.now()-(st.startedAt||0)>9000){
-      st.hintShown=true;
-      trackingScanSetStatus('まだ読み取れていません。明るい場所で、バーコードが枠いっぱいになる距離にし、ズームも試してください。伝票を少し傾けると読めることもあります。');
-    }
-  };
-  st.quaggaOnDetected=result=>{
-    if(!st.active||trackingScanState!==st)return;
-    const code=result&&result.codeResult&&result.codeResult.code;
-    if(!code)return;
-    trackingScanDiagSet(st,{lastRaw:String(code).slice(0,40),
-      lastFormat:result.codeResult.format||''});
-    /* 誤読防止に、同じ値が短時間に2回読めたら確定する */
-    const now=Date.now();
-    if(st.pendingCode===code&&now-st.pendingAt<2000)st.pendingCount+=1;
-    else{st.pendingCode=code;st.pendingCount=1;}
-    st.pendingAt=now;
-    if(st.pendingCount>=2)trackingScanHandleValues([code]);
-  };
-  Quagga.onProcessed(st.quaggaOnProcessed);
-  Quagga.onDetected(st.quaggaOnDetected);
-  Quagga.start();
-  /* Quaggaが作ったvideoを確実にインライン再生させる（iPhoneで黒いままにならないように）。
-     映像エリア自体はCSSで固定比率を確保済み */
-  const ensureQuaggaVideoVisible=()=>{
-    const v=guide&&guide.querySelector('video:not(#trackScanVideo)');
-    if(!v)return;
-    v.setAttribute('playsinline',''); v.setAttribute('muted',''); v.muted=true; v.autoplay=true;
-    const pr=v.play&&v.play(); if(pr&&pr.catch)pr.catch(()=>{});
-  };
-  ensureQuaggaVideoVisible();
-  setTimeout(ensureQuaggaVideoVisible,300);
-  st.startedAt=Date.now(); st.hintShown=false;
-  trackingScanSetStatus('読み取り中…伝票のバーコードを枠の中に入れてください。読めない時は、近づけるかズームを上げてください。');
-  /* Quaggaのvideoが入ってからトーチ/ズームを設定する */
-  setTimeout(()=>{
-    if(!st.active||trackingScanState!==st)return;
-    const v=guide&&guide.querySelector('video');
-    if(v){v.setAttribute('playsinline','');v.muted=true;}
-    trackingScanSetupTorch(st);
-    trackingScanSetupZoom(st);
-  },600);
+  const readers=['codabar_reader','code_128_reader','code_39_reader','ean_reader','ean_8_reader','upc_reader','i2of5_reader'];
+  trackingScanStartLoop(st,canvas=>new Promise(resolve=>{
+    let src;
+    try{src=canvas.toDataURL('image/jpeg',0.85);}catch(e){resolve([]);return;}
+    let done=false;
+    const finish=v=>{if(!done){done=true;resolve(v);}};
+    try{
+      Quagga.decodeSingle({
+        src, numOfWorkers:0, // iOS Safariではワーカー生成で詰まることがあるためメインスレッドで処理
+        locate:true,
+        locator:{patchSize:'medium',halfSample:true},
+        decoder:{readers},
+        inputStream:{size:1280},
+      },result=>{
+        if(!st.active||trackingScanState!==st){finish([]);return;}
+        const code=result&&result.codeResult&&result.codeResult.code;
+        if(!code){finish([]);return;}
+        trackingScanDiagSet(st,{lastRaw:String(code).slice(0,40),
+          lastFormat:(result.codeResult&&result.codeResult.format)||''});
+        /* 誤読防止に、同じ値が短時間に2回読めたら確定する */
+        const now=Date.now();
+        if(st.pendingCode===code&&now-st.pendingAt<3000)st.pendingCount+=1;
+        else{st.pendingCode=code;st.pendingCount=1;}
+        st.pendingAt=now;
+        finish(st.pendingCount>=2?[code]:[]);
+      });
+    }catch(e){finish([]);}
+    setTimeout(()=>finish([]),4000); // decodeSingleが返らない場合にループを止めない
+  }));
 }
 window.scanTrackingNumber=async orderId=>{
   trackingScanStop(true);
@@ -2874,7 +2853,9 @@ window.scanTrackingNumber=async orderId=>{
       const guide=$('#trackScanGuide');
       if(guide)guide.querySelectorAll('video:not(#trackScanVideo),canvas').forEach(n=>n.remove());
       const ownVideo=$('#trackScanVideo'); if(ownVideo)ownVideo.style.display='';
-      st.quagga=null;
+      if(st.timer)clearInterval(st.timer);
+      if(st.stream)st.stream.getTracks().forEach(t=>t.stop());
+      st.stream=null; st.quagga=null;
     }
     await trackingScanStartZxing(st);
   }catch(e){
@@ -2933,7 +2914,7 @@ window.startAdditionalChargeCheckout=async(number,phone,chargeId)=>{
 function orderHtml(o,allowPay){
   const items=(o.items||[]).map(it=>`<tr><td>${it.image?`<img class="thumb-s" src="${it.image}" alt="">`:''} ${esc(it.name)}</td><td>${yen(it.unitPrice)}${orderItemTaxExcl(o,it)?'（税別）':''}</td><td>${it.qty}</td><td>${yen(it.unitPrice*it.qty)}${orderItemTaxExcl(o,it)?'（税別）':''}</td></tr>`).join('');
   const payLine=o.status==='キャンセル'?'キャンセルされました'+(o.cancelReason?`（${esc(o.cancelReason)}）`:'')+(o.refundRequired?'／返金手続き中です':o.stripeRefundId||o.refundedAt?'／返金手続き済みです':'')
-    :o.paid?`お支払い済み${o.paidAt?`（${fmtDate(o.paidAt)}）`:''}`
+    :o.paid?`お支払い済み${Number(o.additionalChargesUnpaidTotal||0)>0?'（追加請求のお支払いが残っています）':''}${o.paidAt?`（${fmtDate(o.paidAt)}）`:''}`
     :(pub.stripeEnabled&&o.payMethod==='stripe')?'お支払いが完了していません'
     :'お支払い方法は店舗からの案内をお待ちください';
   const unpaidNote=(!o.paid&&o.status!=='キャンセル'&&o.channel!=='store')
@@ -3436,6 +3417,7 @@ async function loadAdmin(keepSec,focusScan){
   renderAdminProducts();
   renderAdminOrders();
   renderAdminHistory();
+  renderAdminAdditionalCharges();
   renderAdminMembers();
   renderAdminSettings();
   renderRegister();
@@ -3982,7 +3964,7 @@ $('#salesCsvBtn').onclick=async()=>{
 
 /* ---- レシート保管（仕入／備品／送料・店舗管理のみ） ----
    仕入レシートは販売中の商品（下書き・連携商品含む）に紐付けて保管し、
-   備品・送料レシートは品目・用途付きで商品に紐付けずに保管する。
+   備品レシートは品目・用途付きで商品に紐付けずに保管し、送料レシートは注文に紐付けて保管する。
    レシート番号か画像のどちらか（両方可）が必須。画像は管理認証付きAPIから
    取得するため、<img> には直接URLを入れず、認証ヘッダー付きで取得した
    Blob URL を表示する */
@@ -3999,9 +3981,10 @@ function updateReceiptCategoryUi(){
   const cat=$('#rCategory').value;
   const notPurchase=cat!=='purchase';
   $('#rItemWrap').classList.toggle('hidden',!notPurchase);
-  $('#rProductWrap').classList.toggle('hidden',notPurchase);
+  $('#rProductWrap').classList.toggle('hidden',cat!=='purchase');
+  const ow=$('#rOrderWrap'); if(ow)ow.classList.toggle('hidden',cat!=='shipping');
   const item=$('#rItem');
-  if(item)item.placeholder=cat==='shipping'?'例：ヤマト運輸 宅急便60サイズ（メモに注文番号）':'例：スリーブ、プリンター、梱包材';
+  if(item)item.placeholder=cat==='shipping'?'例：ヤマト運輸 宅急便60サイズ':'例：スリーブ、プリンター、梱包材';
 }
 function renderReceiptTabs(){
   const counts=receiptSummary||{all:{count:0},purchase:{count:0},supplies:{count:0},shipping:{count:0}};
@@ -4083,10 +4066,41 @@ function renderReceiptPicker(selectedIds){
   box.innerHTML=products.length?products.map(p=>`<label><input type="checkbox" value="${p.id}" ${selected.has(p.id)?'checked':''}> ${esc(receiptProductLabel(p))}</label>`).join('')
     :'<p class="mut" style="margin:4px 0">選べる商品がありません。</p>';
 }
-function resetReceiptForm(presetProductIds){
+function receiptOrderLabel(o){
+  const name=(o.customer&&o.customer.name)||o.customerName||'';
+  const total=o.total!=null?o.total:0;
+  return o.number+'／'+name+'／'+fmtDate(o.createdAt)+'／'+o.status+'／'+yen(total)+(o.trackingNumber?'／追跡 '+o.trackingNumber:'');
+}
+/* 送料レシートに紐付ける注文の選択（店頭販売は除く。発送済み・完了を先に、新しい順） */
+function renderReceiptOrderPicker(selectedIds){
+  const box=$('#rOrderPicker'); if(!box)return;
+  const selected=new Set(selectedIds||[...box.querySelectorAll('input:checked')].map(cb=>cb.value));
+  const q=($('#rOrderSearch').value||'').trim().toLowerCase();
+  const shippedRank=o=>(o.status==='発送済み'||o.status==='完了')?0:(o.paid?1:2);
+  const orders=(adminData?adminData.orders:[]).filter(o=>o.channel!=='store')
+    .filter(o=>!q||selected.has(o.id)||[o.number,(o.customer&&o.customer.name)||'',o.trackingNumber||'',o.status].some(v=>String(v).toLowerCase().includes(q)))
+    .sort((a,b)=>shippedRank(a)-shippedRank(b)||String(b.createdAt).localeCompare(String(a.createdAt)));
+  const shown=orders.slice(0,100);
+  box.innerHTML=(shown.length?shown.map(o=>`<label><input type="checkbox" value="${o.id}" ${selected.has(o.id)?'checked':''}> ${esc(receiptOrderLabel(o))}</label>`).join('')
+    :'<p class="mut" style="margin:4px 0">選べる注文がありません。</p>')
+    +(orders.length>shown.length?'<p class="mut" style="margin:4px 0">新しい100件だけ表示しています。注文番号・お客様名で絞り込んでください。</p>':'');
+}
+/* レシート一覧の注文番号から注文カードへ飛ぶ */
+window.jumpToAdminOrder=orderId=>{
+  const o=adminData?adminData.orders.find(x=>x.id===orderId):null;
+  if(!o){msg('注文が見つかりません');return;}
+  if(o.status==='完了'){showAdminSec('aSecHistory');renderAdminHistory();}
+  else{
+    const f=$('#aOrderFilter'); if(f)f.value='';
+    showAdminSec('aSecOrders');renderAdminOrders();
+  }
+  const el=document.getElementById((o.status==='完了'?'ahistory-':'aorder-')+orderId);
+  if(el){el.scrollIntoView({block:'start'});el.style.outline='2px solid #c8102e';setTimeout(()=>{el.style.outline='';},2000);}
+};
+function resetReceiptForm(presetProductIds,presetOrderIds){
   editingReceiptId=null;
   $('#rFormTitle').textContent='レシートを登録';
-  $('#rCategory').value=(presetProductIds&&presetProductIds.length)?'purchase':(RECEIPT_CATEGORY_LABELS[receiptTab]?receiptTab:'purchase');
+  $('#rCategory').value=(presetOrderIds&&presetOrderIds.length)?'shipping':((presetProductIds&&presetProductIds.length)?'purchase':(RECEIPT_CATEGORY_LABELS[receiptTab]?receiptTab:'purchase'));
   $('#rItem').value='';
   updateReceiptCategoryUi();
   $('#rNumber').value=''; $('#rStore').value=''; $('#rDate').value=''; $('#rAmount').value=''; $('#rMemo').value='';
@@ -4095,6 +4109,7 @@ function resetReceiptForm(presetProductIds){
   renderReceiptFormImages();
   $('#rCancelEdit').classList.add('hidden');
   renderReceiptPicker(presetProductIds||[]);
+  renderReceiptOrderPicker(presetOrderIds||[]);
 }
 async function loadPurchaseReceipts(){
   const box=$('#rList'); if(!box||!adminToken)return;
@@ -4106,7 +4121,7 @@ async function loadPurchaseReceipts(){
     receiptSummary=r.summary||receiptSummary;
     renderReceiptTabs();
     renderReceiptList();
-    if(!editingReceiptId){renderReceiptPicker();renderReceiptFormImages();}
+    if(!editingReceiptId){renderReceiptPicker();renderReceiptOrderPicker();renderReceiptFormImages();}
   }catch(e){box.innerHTML='<p class="err">レシートを取得できませんでした：'+esc(e.message)+'</p>';}
 }
 function renderReceiptList(){
@@ -4119,7 +4134,8 @@ function renderReceiptList(){
         <span class="badge${r.category!=='purchase'?' newb':''}">${receiptCategoryLabel(r)}</span> <b>${esc(r.number||'（番号なし・画像のみ）')}</b>${r.imageCount?' ／ 画像'+r.imageCount+'枚':''}${r.store?' ／ '+esc(r.store):''}${r.date?' ／ '+esc(r.date):''}${r.amount?' ／ '+yen(r.amount):''}
         ${r.category!=='purchase'&&r.item?'<br>品目・用途：'+esc(r.item):''}
         ${r.memo?'<br>'+esc(r.memo):''}
-        ${r.category!=='purchase'?'':'<br><span class="mut">紐付け商品：'+(r.products.length?r.products.map(p=>esc(receiptProductLabel(p))).join('、'):'なし')+'</span>'}
+        ${r.category==='purchase'?'<br><span class="mut">紐付け商品：'+(r.products.length?r.products.map(p=>esc(receiptProductLabel(p))).join('、'):'なし')+'</span>':''}
+        ${r.category==='shipping'?'<br><span class="mut">紐付け注文：'+((r.orders&&r.orders.length)?r.orders.map(o=>`<button type="button" class="btn" style="padding:2px 8px" onclick="jumpToAdminOrder('${o.id}')">${esc(o.number)}</button>`).join(' '):'なし')+'</span>':''}
       </div>
       <div class="row">
         ${r.hasImage?`<button class="btn" onclick="printReceiptImage('${r.id}')">A4印刷（全${r.imageCount||1}枚）</button>`:''}
@@ -4145,6 +4161,7 @@ window.printReceiptImage=async id=>{
     area.innerHTML=`<div class="receipt"><h1>${receiptCategoryLabel(r)}レシート</h1>
       <p>区分：${receiptCategoryLabel(r)}${r&&r.category!=='purchase'&&r.item?' ／ 品目・用途：'+esc(r.item):''} ／ レシート番号：${esc(r&&r.number?r.number:'―')} ／ 購入店名：${esc(r&&r.store?r.store:'―')} ／ 購入日：${esc(r&&r.date?r.date:'―')} ／ 購入金額：${r&&r.amount?yen(r.amount):'―'} ／ 画像：${count}枚</p>
       ${r&&r.category==='purchase'&&r.products&&r.products.length?'<p>紐付け商品：'+r.products.map(p=>esc(p.name)).join('、')+'</p>':''}
+      ${r&&r.category==='shipping'&&r.orders&&r.orders.length?'<p>紐付け注文：'+r.orders.map(o=>esc(o.number)).join('、')+'</p>':''}
       ${r&&r.memo?'<p>メモ：'+esc(r.memo)+'</p>':''}
       ${urls.map((url,i)=>`<div class="receiptPrintPage"><p>画像 ${i+1}／${count}</p><img class="receiptPrintImg" src="${url}" alt="レシート画像${i+1}"></div>`).join('')}</div>`;
     await Promise.all([...area.querySelectorAll('img')].map(img=>new Promise(resolve=>{if(img.complete)resolve();else{img.onload=resolve;img.onerror=resolve;}})));
@@ -4167,18 +4184,19 @@ window.editPurchaseReceipt=id=>{
   renderReceiptFormImages();
   $('#rCancelEdit').classList.remove('hidden');
   renderReceiptPicker(r.productIds||[]);
+  renderReceiptOrderPicker(r.orderIds||[]);
   showAdminSec('aSecReceipts');
   window.scrollTo(0,0);
 };
 window.delPurchaseReceipt=async id=>{
   const r=purchaseReceipts.find(x=>x.id===id);
-  if(!confirm('レシート「'+(r&&(r.number||r.store)||'')+'」を削除しますか？\n画像も削除され、商品との紐付けも外れます。元に戻せません。'))return;
+  if(!confirm('レシート「'+(r&&(r.number||r.store)||'')+'」を削除しますか？\n画像も削除され、商品・注文との紐付けも外れます。元に戻せません。'))return;
   try{
     await api('/api/admin/purchase-receipts/'+encodeURIComponent(id),{method:'DELETE',headers:aHead()});
     clearReceiptBlobCache(id);
     if(editingReceiptId===id)resetReceiptForm();
     msg('レシートを削除しました',1);
-    loadPurchaseReceipts();
+    reloadAdminKeepingPlace();
   }catch(e){msg(e.message);}
 };
 /* レシート写真は全体が読める大きさ（長辺2200pxまで）でJPEG化して送る。切り取りはしない */
@@ -4198,6 +4216,7 @@ $('#rSave').onclick=async()=>{
     number:$('#rNumber').value.trim(), store:$('#rStore').value.trim(), date:$('#rDate').value,
     amount:$('#rAmount').value===''?'':Number($('#rAmount').value), memo:$('#rMemo').value.trim(),
     productIds:category!=='purchase'?[]:[...$('#rProductPicker').querySelectorAll('input:checked')].map(cb=>cb.value),
+    orderIds:category!=='shipping'?[]:[...$('#rOrderPicker').querySelectorAll('input:checked')].map(cb=>cb.value),
   };
   const totalImages=receiptEditImageCount-receiptEditRemoveIdx.size+receiptPendingFiles.length;
   if(totalImages>10){msg('レシート画像は10枚までです');return;}
@@ -4214,7 +4233,7 @@ $('#rSave').onclick=async()=>{
       msg('レシートを保管しました',1);
     }
     resetReceiptForm();
-    loadPurchaseReceipts();
+    reloadAdminKeepingPlace();
   }catch(e){msg(e.message);}
 };
 $('#rImage').addEventListener('change',e=>{
@@ -4236,6 +4255,7 @@ document.querySelectorAll('#rTabs .chip').forEach(b=>b.onclick=()=>{
 $('#rSearch').addEventListener('input',()=>loadPurchaseReceipts());
 $('#rSort').addEventListener('change',()=>loadPurchaseReceipts());
 $('#rProductSearch').addEventListener('input',()=>renderReceiptPicker());
+$('#rOrderSearch').addEventListener('input',()=>renderReceiptOrderPicker());
 $('#rExportCsv').onclick=async()=>{
   try{
     const r=await fetch('/api/admin/purchase-receipts/export.csv',{headers:aHead()});
@@ -4614,7 +4634,10 @@ window.voidRegisterSale=async id=>{
 function adminOrderCardHtml(o,interactive){
   const items=(o.items||[]).map(it=>`<tr><td>${it.image?`<img class="thumb-s" src="${it.image}" alt="">`:''} ${esc(it.name)}</td><td>${yen(it.unitPrice)}${orderItemTaxExcl(o,it)?'（税別）':''}</td><td>${it.qty}</td><td>${yen(it.unitPrice*it.qty)}${orderItemTaxExcl(o,it)?'（税別）':''}</td></tr>`).join('');
   const isStore=o.channel==='store';
-  const payLine=o.paid?`お支払い済み${o.paidAt?`（${fmtDate(o.paidAt)}）`:''}`:(o.payMethod==='stripe'?'未払い（オンライン決済）':'未払い（注文のみ・店舗案内）');
+  const addUnpaid=Number(o.additionalChargesUnpaidTotal||0);
+  const addUnpaidBadge=(!isStore&&addUnpaid>0&&o.status!=='キャンセル')
+    ?` <span class="badge" style="background:#c8102e;color:#fff;margin:0">追加請求未払い ${yen(addUnpaid)}</span>`:'';
+  const payLine=o.paid?`お支払い済み${addUnpaid>0?'（追加請求未払いあり）':''}${o.paidAt?`（${fmtDate(o.paidAt)}）`:''}`:(o.payMethod==='stripe'?'未払い（オンライン決済）':'未払い（注文のみ・店舗案内）');
   const unpaidAdminNote=(!o.paid&&o.status!=='キャンセル'&&!isStore)
     ?`<br><span class="mut">未払いの間は在庫を確保していません${o.paymentDeadlineAt?`／お支払い期限：${fmtDate(o.paymentDeadlineAt)}（過ぎると自動キャンセル）`:''}</span>`:'';
   const cancelAdminNote=(o.status==='キャンセル'&&o.cancelReason)
@@ -4628,7 +4651,7 @@ function adminOrderCardHtml(o,interactive){
     ?`<div class="row" style="margin-top:6px;align-items:center">${o.packedAt?`<span class="badge newb" style="margin:0">梱包済み</span><span class="mut">${fmtDate(o.packedAt)}（管理画面だけに表示）</span>`:'<span class="mut">梱包待ち（管理画面だけに表示）</span>'}${interactive&&packable?`<button type="button" class="btn" onclick="toggleOrderPacked('${o.id}',${o.packedAt?'false':'true'})">${o.packedAt?'梱包済みを取り消す':'梱包済みにする'}</button>`:''}</div>`:'';
 
   return `<div class="card" id="${interactive?'aorder':'ahistory'}-${o.id}" style="margin-bottom:10px">
-    <b>${esc(o.number)}</b> <span class="mut">${fmtDate(o.createdAt)}</span> ／ <b>${esc(o.status)}</b> ／ ${payLine}${isStore?' ／ <b>店頭販売</b>':''}${unpaidAdminNote}${cancelAdminNote}${refundAdminNote}<br>
+    <b>${esc(o.number)}</b> <span class="mut">${fmtDate(o.createdAt)}</span> ／ <b>${esc(o.status)}</b> ／ ${payLine}${addUnpaidBadge}${isStore?' ／ <b>店頭販売</b>':''}${unpaidAdminNote}${cancelAdminNote}${refundAdminNote}<br>
     ${packedLine}
     お客様：${esc(o.customer.name)}${o.customer.phone?`（${esc(o.customer.phone)}${o.customer.email?`／${esc(o.customer.email)}`:''}）`:''}<br>
     ${isStore?`支払い方法：${esc(o.paymentMethod||'現金')}${o.memberNumber?`／会員番号：${esc(o.memberNumber)}`:''}${Number(o.pointsGranted)>0?`／付与ポイント：${Number(o.pointsGranted).toLocaleString('ja-JP')}`:''}${o.status==='キャンセル'&&o.voidedAt?`／取消：${fmtDate(o.voidedAt)}`:''}${o.stripePaymentIntentId?`<br>Stripe決済ID：${esc(o.stripePaymentIntentId)}${o.stripeRefundId?'／返金済み（'+esc(o.stripeRefundId)+'）':''}`:''}`:`配送先：〒${esc(o.customer.postal||'')} ${esc(o.customer.prefecture||'')} ${esc(o.customer.address||'')}<br>
@@ -4654,10 +4677,49 @@ function adminOrderCardHtml(o,interactive){
     </div>
     <p class="mut hidden" id="otrack-note-${o.id}" style="margin:6px 0 0" aria-live="polite"></p>`:`<p class="mut">発送メモ：${esc(o.shipMemo||'―')}${trackingLineHtml(o)}</p>`}
     ${o.paid&&o.status!=='キャンセル'?`<div class="row" style="margin-top:6px"><button class="btn" onclick="printReceipt('${o.id}')">領収書を印刷（A4${(!adminData||!adminData.settings||adminData.settings.receiptStoreCopyEnabled!==false)?'・2枚（店用控え付き）':''}）</button>${cloudPrntEnabled('receipt')?`<button class="btn" onclick="queueOrderPrint('${o.id}','invoice')">領収書をプリンターへ送信${(!adminData||!adminData.settings||adminData.settings.receiptStoreCopyEnabled!==false)?'（2枚）':''}</button>`:''}</div>`:''}
+    ${adminShippingReceiptsHtml(o,interactive)}
     ${adminAdditionalChargesHtml(o)}
     ${(o.memberId||(o.customer&&o.customer.phone))&&!o.memberWithdrawn?`<div class="row" style="margin-top:6px"><button class="btn" onclick="toggleOrderMessageComposer('${o.id}')">この注文のお客様へメッセージ</button></div><div id="ordmsg-${o.id}-wrap" class="hidden">${adminMessageComposerHtml('ordmsg-'+o.id,o.id,o.memberId||'',null)}</div>`:''}
   </div>`;
 }
+/* ---- 管理：注文に紐付いた送料レシート（店舗管理のみ） ---- */
+function adminShippingReceiptsHtml(o,interactive){
+  if(o.channel==='store')return '';
+  const receipts=o.shippingReceipts||[];
+  const total=Number(o.shippingReceiptsTotal||0);
+  const rows=receipts.map(r=>`<div class="row" style="border-top:1px solid #eee;padding:6px 0;align-items:center">
+    ${r.imageCount?receiptThumbStrip(r):'<span class="mut">画像なし</span>'}
+    <span style="flex:1;min-width:180px"><b>送料レシート ${r.amount?yen(r.amount):'金額未入力'}</b>${r.date?'／'+esc(r.date):''}${r.store?'／'+esc(r.store):''}${r.number?'／番号 '+esc(r.number):''}${r.item?'<br>'+esc(r.item):''}${r.memo?'<br>'+esc(r.memo):''}</span>
+    <button type="button" class="btn" onclick="unlinkShippingReceipt('${o.id}','${r.id}',${interactive?'true':'false'})">紐付け解除</button>
+  </div>`).join('');
+  return `<div style="margin-top:8px">
+    ${receipts.length?`<b>送料レシート</b>（合計 ${yen(total)}）${rows}`:''}
+    <div class="row" style="margin-top:6px"><button type="button" class="btn" onclick="newShippingReceiptForOrder('${o.id}')">送料レシートを登録</button></div>
+  </div>`;
+}
+window.unlinkShippingReceipt=async(orderId,receiptId,interactive)=>{
+  if(!confirm('この送料レシートと注文の紐付けを解除しますか？（レシート自体は残ります）'))return;
+  try{
+    await api('/api/admin/orders/'+encodeURIComponent(orderId)+'/shipping-receipts/'+encodeURIComponent(receiptId),{method:'DELETE',headers:aHead()});
+    msg('紐付けを解除しました',1);
+    await reloadAdminKeepingPlace((interactive?'aorder-':'ahistory-')+orderId);
+  }catch(e){msg(e.message);}
+};
+/* 注文カードから送料レシート登録へ（区分＝送料・その注文にチェック済み・店名と日付を初期入力） */
+window.newShippingReceiptForOrder=orderId=>{
+  const o=adminData?adminData.orders.find(x=>x.id===orderId):null;
+  receiptTab='shipping';
+  showAdminSec('aSecReceipts');
+  resetReceiptForm([],[orderId]);
+  $('#rStore').value='ヤマト運輸';
+  $('#rDate').value=new Date(Date.now()+9*60*60*1000).toISOString().slice(0,10);
+  if(o)$('#rItem').value=o.deliveryMethodName||'';
+  if(o)$('#rMemo').value='注文 '+o.number;
+  renderReceiptTabs();
+  loadPurchaseReceipts();
+  window.scrollTo(0,0);
+  msg('送料レシートの登録フォームを開きました。金額と画像（または番号）を入れて保存してください',1);
+};
 /* ---- 管理：追加請求（作成・取消・入金確認） ---- */
 function adminAdditionalChargesHtml(o){
   if(o.channel==='store')return '';
@@ -4796,6 +4858,11 @@ window.printReceipt=id=>{
   window.print();
 };
 window.saveOrderStatus=async id=>{
+  const newStatus=$('#ost-'+id).value;
+  const ord=adminData?adminData.orders.find(o=>o.id===id):null;
+  const addUnpaid=ord?Number(ord.additionalChargesUnpaidTotal||0):0;
+  if((newStatus==='発送済み'||newStatus==='完了')&&addUnpaid>0
+    &&!confirm('この注文には未払いの追加請求 '+yen(addUnpaid)+' があります。\nお支払いが済んでいないまま「'+newStatus+'」にしますか？'))return;
   try{
     await api('/api/admin/orders/'+id+'/status',{method:'POST',headers:aHead(),body:JSON.stringify({status:$('#ost-'+id).value,shipMemo:$('#omemo-'+id).value,trackingNumber:$('#otrack-'+id).value,trackingCarrier:$('#ocarrier-'+id).value})});
     msg('注文ステータスを更新しました',1);
@@ -4819,19 +4886,77 @@ function renderAdminOrders(){
   const isPacked=o=>o.channel!=='store'&&!!o.packedAt&&o.status!=='キャンセル'&&o.status!=='完了';
   const packWaitCount=adminData.orders.filter(isPackWait).length;
   const packedCount=adminData.orders.filter(isPacked).length;
-  fsel.innerHTML='<option value="">すべて</option>'+adminData.statuses.filter(s=>s!=='完了').map(s=>`<option>${s}</option>`).join('')
-    +`<option value="__pack_wait">梱包待ち（${packWaitCount}件）</option><option value="__packed">梱包済み（${packedCount}件）</option>`;
+  const isAddUnpaid=o=>o.channel!=='store'&&o.status!=='キャンセル'&&Number(o.additionalChargesUnpaidTotal||0)>0;
+  const addUnpaidCount=adminData.orders.filter(o=>o.status!=='完了'&&isAddUnpaid(o)).length;
+  /* 追加請求が未払いの注文は「支払い済み」のグループに入れない（分からなくなるため）。
+     「追加請求未払い」絞り込み側だけに出し、支払い・取消で支払い済みに戻る */
+  const paidCleanCount=adminData.orders.filter(o=>o.status==='支払い済み'&&!isAddUnpaid(o)).length;
+  fsel.innerHTML='<option value="">すべて</option>'+adminData.statuses.filter(s=>s!=='完了').map(s=>`<option value="${s}">${s==='支払い済み'?s+'（'+paidCleanCount+'件）':s}</option>`).join('')
+    +`<option value="__pack_wait">梱包待ち（${packWaitCount}件）</option><option value="__packed">梱包済み（${packedCount}件）</option><option value="__add_unpaid">追加請求未払い（${addUnpaidCount}件）</option>`;
   fsel.value=[...fsel.options].some(o=>o.value===cur)?cur:'';
-  let list=adminData.orders.filter(o=>o.status!=='完了'&&(!fsel.value||o.status===fsel.value
-    ||(fsel.value==='__pack_wait'&&isPackWait(o))||(fsel.value==='__packed'&&isPacked(o))));
+  let list=adminData.orders.filter(o=>o.status!=='完了'&&(
+    fsel.value==='支払い済み'?(o.status==='支払い済み'&&!isAddUnpaid(o))
+    :(!fsel.value||o.status===fsel.value
+    ||(fsel.value==='__pack_wait'&&isPackWait(o))||(fsel.value==='__packed'&&isPacked(o))
+    ||(fsel.value==='__add_unpaid'&&isAddUnpaid(o)))));
   // 梱包待ちは支払いが古い順（先に払った人から梱包できるように）
   if(fsel.value==='__pack_wait')list=[...list].sort((a,b)=>String(a.paidAt||a.createdAt).localeCompare(String(b.paidAt||b.createdAt)));
   $('#aOrders').innerHTML=list.length?list.map(o=>adminOrderCardHtml(o,true)).join(''):'<p class="mut">注文はありません。</p>';
+  hydrateReceiptThumbs($('#aOrders')); // 注文カードの送料レシートのサムネイル
 }
 $('#aOrderFilter').onchange=renderAdminOrders;
+/* ---- 管理：追加請求の専用欄（未払いを上に赤く・合計と件数バッジ付き） ---- */
+function renderAdminAdditionalCharges(){
+  const listBox=$('#aAddChargeList'); if(!listBox||!adminData)return;
+  const rows=[];
+  for(const o of adminData.orders){
+    for(const c of (o.additionalCharges||[]))rows.push({c,o});
+  }
+  const unpaid=rows.filter(r=>r.c.status==='unpaid');
+  const unpaidTotal=unpaid.reduce((sum,r)=>sum+Number(r.c.amount||0),0);
+  const badge=$('#adminAddChargeBadge');
+  if(badge)badge.innerHTML=unpaid.length?`<span class="badge" style="background:#c8102e;color:#fff;margin:0">未払い ${unpaid.length}件</span>`:'';
+  const summary=$('#aAddChargeSummary');
+  if(summary)summary.innerHTML=unpaid.length
+    ?`<span style="color:#c8102e">未払い ${unpaid.length}件・合計 ${yen(unpaidTotal)}</span>`
+    :'未払いの追加請求はありません。';
+  const q=($('#aAddChargeSearch').value||'').trim().toLowerCase();
+  const rank=r=>r.c.status==='unpaid'?0:(r.c.status==='paid'?1:2);
+  const shown=rows
+    .filter(r=>!q||[r.o.number,(r.o.customer&&r.o.customer.name)||'',r.c.reason||'',r.c.number||'']
+      .some(v=>String(v).toLowerCase().includes(q)))
+    .sort((a,b)=>rank(a)-rank(b)||String(b.c.createdAt).localeCompare(String(a.c.createdAt)));
+  if(!shown.length){
+    listBox.innerHTML='<p class="mut">'+(rows.length?'検索に合う追加請求がありません。':'追加請求はまだありません。注文一覧の注文カード「追加請求を作成」から作成できます。')+'</p>';
+    return;
+  }
+  listBox.innerHTML=shown.map(({c,o})=>{
+    const isUnpaid=c.status==='unpaid';
+    return `<div class="card" style="margin-bottom:8px;${isUnpaid?'border:2px solid #c8102e':''}">
+      ${isUnpaid?`<span class="badge" style="background:#c8102e;color:#fff;margin:0">未払い</span> `:''}<b>${yen(c.amount)}</b>／${esc(c.reason||'追加分')}／${additionalChargeStatusLabel(c)}${c.number?`／${esc(c.number)}`:''}<br>
+      注文：<button type="button" class="btn" style="padding:2px 8px" onclick="jumpToAdminOrder('${o.id}')">${esc(o.number)}</button>
+      お客様：${esc((o.customer&&o.customer.name)||'')}／注文ステータス：${esc(o.status)}／作成：${fmtDate(c.createdAt)}
+      ${c.status==='paid'&&c.paidAt?`<br>支払い：${fmtDate(c.paidAt)}・${c.payMethod==='stripe'?'Stripe決済':'入金確認（手動）'}`:''}
+      ${c.status==='cancelled'&&c.cancelledAt?`<br>取り消し：${fmtDate(c.cancelledAt)}`:''}
+      <div class="row" style="margin-top:6px">
+        ${isUnpaid?`<button type="button" class="btn primary" onclick="markAdditionalChargePaid('${escAttr(c.id)}')">入金確認（支払い済みにする）</button>
+        <button type="button" class="btn danger" onclick="cancelAdditionalCharge('${escAttr(c.id)}')">追加請求を取り消す</button>`:''}
+        ${(o.memberId||(o.customer&&o.customer.phone))&&!o.memberWithdrawn?`<button type="button" class="btn" onclick="messageCustomerForOrder('${o.id}')">お客様へメッセージ</button>`:''}
+      </div>
+    </div>`;
+  }).join('');
+}
+$('#aAddChargeSearch').addEventListener('input',()=>renderAdminAdditionalCharges());
+/* 追加請求欄から、その注文のお客様へのメッセージ欄を開く */
+window.messageCustomerForOrder=orderId=>{
+  jumpToAdminOrder(orderId);
+  const el=document.getElementById('ordmsg-'+orderId+'-wrap');
+  if(el)el.classList.remove('hidden');
+};
 function renderAdminHistory(){
   const list=adminData.orders.filter(o=>o.status==='完了');
   $('#aHistory').innerHTML=list.length?list.map(o=>adminOrderCardHtml(o,false)).join(''):'<p class="mut">完了した注文はまだありません。</p>';
+  hydrateReceiptThumbs($('#aHistory'));
 }
 /* 会員番号検索の正規化（サーバー側と同じ：空白・ハイフン除去＋大文字化） */
 const normalizeMemberNumberQuery=q=>String(q||'').replace(/[\s-]/g,'').toUpperCase();
