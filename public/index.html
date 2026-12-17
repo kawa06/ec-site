@@ -576,6 +576,7 @@ tr.memberExact td{background:var(--acc-soft)}
       <label>お名前 *</label><input id="iqName" maxlength="100">
       <label>電話番号 *</label><input id="iqPhone" maxlength="30" placeholder="例：090-0000-0000">
       <label>メールアドレス（任意）</label><input id="iqEmail" maxlength="254">
+      <label>注文番号（任意・注文についての連絡はここに入れると注文のやり取りにまとまります）</label><input id="iqOrderNumber" placeholder="例：EC-000001">
       <label>件名（任意）</label><input id="iqSubject" maxlength="100" placeholder="例：配送について">
       <label>お問い合わせ内容 *</label><textarea id="iqBody" rows="5" maxlength="3000"></textarea>
       <button class="btn primary" id="iqSubmit" style="width:100%">お問い合わせを送信する</button>
@@ -3251,7 +3252,7 @@ function renderGuestInquiryThread(t){
   };
 }
 $('#iqSubmit').onclick=async()=>{
-  const body={name:$('#iqName').value.trim(),phone:$('#iqPhone').value.trim(),email:$('#iqEmail').value.trim(),subject:$('#iqSubject').value.trim(),body:$('#iqBody').value.trim()};
+  const body={name:$('#iqName').value.trim(),phone:$('#iqPhone').value.trim(),email:$('#iqEmail').value.trim(),orderNumber:$('#iqOrderNumber').value.trim(),subject:$('#iqSubject').value.trim(),body:$('#iqBody').value.trim()};
   if(!body.name||!body.phone||!body.body){msg('お名前・電話番号・お問い合わせ内容は必須です');return;}
   const btn=$('#iqSubmit'); btn.disabled=true;
   try{
@@ -3259,7 +3260,7 @@ $('#iqSubmit').onclick=async()=>{
     guestInquiryCreds={number:r.number,phone:body.phone};
     $('#iqLkNumber').value=r.number; $('#iqLkPhone').value=body.phone;
     $('#iqResult').innerHTML=`<div class="ok">お問い合わせを受け付けました。受付番号は <b>${esc(r.number)}</b> です。回答はメールではなく、このサイト上に表示されます。受付番号と電話番号を控えて、下の「回答の確認・返信」からご確認ください。${memberToken?'会員の方はマイページの「メッセージ」でも確認できます。':''}</div>`;
-    $('#iqBody').value='';
+    $('#iqBody').value=''; $('#iqOrderNumber').value='';
     renderGuestInquiryThread(r.inquiry);
   }catch(e){msg(e.message);}
   finally{btn.disabled=false;}
