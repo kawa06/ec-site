@@ -881,6 +881,35 @@ tr.memberExact td{background:var(--acc-soft)}
           <div class="row"><button type="button" class="btn" id="cloudPrntRefresh">印刷ジョブを更新</button></div>
           <div id="cloudPrntJobs"><p class="mut">読み込み中…</p></div>
         </div>
+        <h3>サイト連携（買取⇔販売）</h3>
+        <div class="card" id="linkCard">
+          <p class="mut">買取サイトと販売サイトをつなぎます。在庫連携を有効にすると、買取の支払い完了分が販売サイトへ<b>下書き商品（非公開・価格未設定）</b>として自動登録され、販売価格を入力して公開するまでお客様には表示されません。画像は買取側から引き継がず、販売サイトの管理画面で店舗が設定します。会員連携を有効にすると、同じメールアドレスの会員のランク実績とポイント残高が両サイトで合算・共有されます（パスワード・本人確認書類・口座情報は絶対に同期されません）。</p>
+          <p class="mut">設定手順：①どちらか一方で「連携トークンを生成」する ②表示されたトークンをもう一方へ貼り付ける ③両サイトに相手サイトのURLを入力し、在庫連携・会員連携を有効にして保存する ④「接続テスト」で確認する。</p>
+          <div id="linkMsg"></div>
+          <label>相手サイトのURL</label><input id="linkPeerUrl" placeholder="例：https://buyback-site.onrender.com" autocomplete="off">
+          <label>連携トークン（共有秘密。変更する場合のみ入力）</label>
+          <input id="linkSecret" type="password" placeholder="変更する場合のみ入力" autocomplete="off">
+          <p class="mut" id="linkSecretState"></p>
+          <div class="row"><button type="button" class="btn" id="linkGenSecret">連携トークンを生成（このサイトに保存）</button></div>
+          <div id="linkGenerated"></div>
+          <label><input type="checkbox" id="linkInventory" style="width:auto"> 在庫連携を有効にする</label>
+          <label><input type="checkbox" id="linkMember" style="width:auto"> 会員連携（ランク・ポイント）を有効にする</label>
+          <div id="linkEcFields">
+            <label>推奨販売価格の倍率（買取原価×◯%。下書きの推奨価格に使います）</label>
+            <input id="linkMarkup" type="number" min="1" max="10000" step="1">
+          </div>
+          <div id="linkBbFields">
+            <label><input type="checkbox" id="linkBbPoints" style="width:auto"> 買取の支払い完了時にポイントを付与する</label>
+            <div class="row" style="align-items:center"><span>買取金額</span><input id="linkBbEarnAmount" type="number" min="1" step="1" style="width:110px;margin:0"><span>円ごとに</span><input id="linkBbEarnPoints" type="number" min="1" step="1" style="width:90px;margin:0"><span>ポイント付与（端数切り捨て）</span></div>
+          </div>
+          <div class="row">
+            <button type="button" class="btn primary" id="linkSave">連携設定を保存</button>
+            <button type="button" class="btn" id="linkTest">接続テスト</button>
+            <button type="button" class="btn" id="linkRetry">未送信を再送</button>
+          </div>
+          <p class="mut" id="linkStatus">読み込み中…</p>
+          <div id="linkExtra"></div>
+        </div>
       </div>
       <div id="aSecSecurity">
         <h3>管理パスワードの変更</h3>
@@ -2083,6 +2112,7 @@ async function loadAdmin(keepSec,focusScan){
   loadStripeStatus();
   loadTerminalStatus();
   loadCloudPrnt();
+  loadLink();
   loadAdminAuctions();
   loadAdminNotices();
   showAdminSec(keepSec||'aSecProducts');
@@ -2101,7 +2131,7 @@ function showAdminSec(id){
   document.querySelectorAll('#adminNav button[data-t]').forEach(b=>b.classList.toggle('on',b.dataset.t===id));
   /* 店頭レジを開いたら読み取り欄にフォーカスする（続けてスキャンできるように） */
   if(id==='aSecRegister')focusRegisterInput();
-  if(id==='aSecSettings'&&adminToken)loadCloudPrnt();
+  if(id==='aSecSettings'&&adminToken){loadCloudPrnt();loadLink();}
 }
 document.querySelectorAll('#adminNav button[data-t]').forEach(b=>b.onclick=()=>{showAdminSec(b.dataset.t);closeAdminDrawer();window.scrollTo(0,0);});
 $('#adminBack').onclick=()=>{closeAdminDrawer();show('list');};
@@ -3103,6 +3133,121 @@ $('#terminalRegisterReader').onclick=async()=>{
 /* Star CloudPRNT設定・印刷ジョブ（店舗情報セクション）。
    状態は管理画面を開いたときと店舗情報を開いたときに取得し、レジ・注文・商品の
    「プリンターへ送信」ボタンの表示にも使う。トークン入りURLは管理画面だけに出す */
+
+/* ---- サイト連携（買取⇔販売）管理画面 ---- */
+let linkState=null;
+function linkMsg(t,ok){const el=$('#linkMsg');if(el)el.innerHTML=t?`<div class="${ok?'ok':'err'}">${esc(t)}</div>`:'';if(t)msg(t,ok);}
+async function loadLink(){
+  if(!adminToken||!$('#linkCard'))return;
+  try{
+    const r=await api('/api/admin/link',{headers:aHead()});
+    linkState=r.link; renderLink();
+  }catch(e){
+    const el=$('#linkStatus'); if(el)el.textContent='連携設定を取得できませんでした。';
+  }
+}
+function renderLink(){
+  if(!linkState||!$('#linkCard'))return;
+  const L=linkState;
+  $('#linkPeerUrl').value=L.peerUrl||'';
+  $('#linkSecret').value='';
+  $('#linkSecretState').textContent=L.secretSet?`連携トークン設定済み（末尾 ${L.secretLast4}）。画面には再表示されません。`:'連携トークンは未設定です。どちらか一方で生成し、もう一方へ貼り付けてください。';
+  $('#linkInventory').checked=!!L.inventoryEnabled;
+  $('#linkMember').checked=!!L.memberEnabled;
+  const ecF=$('#linkEcFields'),bbF=$('#linkBbFields');
+  if(ecF)ecF.classList.toggle('hidden',L.site!=='ec');
+  if(bbF)bbF.classList.toggle('hidden',L.site!=='buyback');
+  if(L.site==='ec')$('#linkMarkup').value=L.markupPercent;
+  if(L.site==='buyback'){$('#linkBbPoints').checked=!!L.buybackPointsEnabled;$('#linkBbEarnAmount').value=L.buybackPointEarnAmount;$('#linkBbEarnPoints').value=L.buybackPointEarnPoints;}
+  const parts=[];
+  parts.push(L.peerName?`相手サイト：${L.peerName}`:'相手サイト未確認（接続テストで確認できます）');
+  parts.push(L.lastSyncAt?`最終同期：${fmtDate(L.lastSyncAt)}`:'まだ同期していません');
+  parts.push(`未送信：${L.pending||0}件`);
+  if(L.lastError)parts.push(`直近のエラー：${L.lastError}`);
+  $('#linkStatus').textContent=parts.join(' ｜ ');
+  renderLinkExtra();
+}
+async function renderLinkExtra(){
+  const box=$('#linkExtra'); if(!box||!linkState)return;
+  if(linkState.site==='ec'){
+    try{
+      const r=await api('/api/admin/link/products',{headers:aHead()});
+      const list=r.products||[];
+      box.innerHTML='<h4 style="margin:16px 0 6px">連携商品（買取から自動登録）</h4>'+(list.length?list.map(p=>{
+        const draft=p.linkDraft||!p.priceSet;
+        return `<div class="card" style="margin:8px 0"><b>${esc(p.name)}</b> ${draft?'<span class="badge stop">下書き（価格未設定）</span>':(p.active?'<span class="badge">公開中</span>':'<span class="badge stop">非公開</span>')}
+        <br><span class="mut">在庫 ${p.stock}点 ｜ 買取原価 ${yen(p.costPrice)} ｜ 推奨価格 ${yen(p.suggestedPrice)}${p.priceSet?` ｜ 販売価格 ${yen(p.price)}`:''} ｜ 画像 ${p.image?'設定済み':'未設定（商品編集で設定してください）'}${p.linkWarning?`<br>${esc(p.linkWarning)}`:''}</span>
+        <div class="row" style="align-items:center;margin-top:6px"><span>販売価格</span><input id="linkPrice-${p.id}" type="number" min="1" step="1" value="${p.priceSet?p.price:(p.suggestedPrice||'')}" style="width:130px;margin:0"><span>円</span>
+        <button type="button" class="btn primary" onclick="linkPublish('${p.id}')">${draft?'価格を設定して公開する':'価格を変更して公開する'}</button>
+        ${p.active?`<button type="button" class="btn" onclick="linkUnpublish('${p.id}')">非公開に戻す</button>`:''}</div></div>`;
+      }).join(''):'<p class="mut">まだ連携商品はありません。買取の支払いが完了すると、下書きとしてここに登録されます。</p>');
+    }catch(e){box.innerHTML='<p class="err">連携商品を取得できませんでした。</p>';}
+  }else{
+    const rows=linkState.stockMirror||[];
+    box.innerHTML='<h4 style="margin:16px 0 6px">販売サイトの連携在庫</h4>'+(rows.length?
+      '<table><tr><th>商品</th><th>在庫</th><th>状態</th><th>販売価格</th><th>更新</th></tr>'+
+      rows.map(r=>`<tr><td>${esc(r.name||r.linkKey)}</td><td>${r.stock}点</td><td>${r.draft?'下書き（価格未設定）':(r.active?'公開中':'非公開')}</td><td>${r.price==null?'未設定':yen(r.price)}</td><td>${r.updatedAt?fmtDate(r.updatedAt):''}</td></tr>`).join('')+'</table>'
+      :'<p class="mut">まだ在庫情報が届いていません。買取の支払い完了後、販売サイトから自動で送られます。</p>');
+  }
+}
+window.linkPublish=async id=>{
+  const price=Number(($('#linkPrice-'+id)||{}).value);
+  if(!Number.isInteger(price)||price<1){linkMsg('販売価格を1円以上の整数で入力してください');return;}
+  try{
+    await api(`/api/admin/link/products/${id}/publish`,{method:'POST',headers:aHead(),body:JSON.stringify({price})});
+    linkMsg('連携商品を公開しました',1); loadLink(); if(typeof loadPublic==='function')loadPublic();
+  }catch(e){linkMsg(e.message);}
+};
+window.linkUnpublish=async id=>{
+  try{
+    await api(`/api/admin/link/products/${id}/unpublish`,{method:'POST',headers:aHead(),body:'{}'});
+    linkMsg('連携商品を非公開（下書き）に戻しました',1); loadLink(); if(typeof loadPublic==='function')loadPublic();
+  }catch(e){linkMsg(e.message);}
+};
+(function bindLinkUi(){
+  const save=$('#linkSave'); if(!save)return;
+  save.onclick=async()=>{
+    const body={
+      peerUrl:$('#linkPeerUrl').value.trim(),
+      inventoryEnabled:$('#linkInventory').checked,
+      memberEnabled:$('#linkMember').checked,
+    };
+    const secret=$('#linkSecret').value.trim();
+    if(secret)body.secret=secret;
+    if(linkState&&linkState.site==='ec')body.markupPercent=Number($('#linkMarkup').value);
+    if(linkState&&linkState.site==='buyback'){
+      body.buybackPointsEnabled=$('#linkBbPoints').checked;
+      body.buybackPointEarnAmount=Number($('#linkBbEarnAmount').value);
+      body.buybackPointEarnPoints=Number($('#linkBbEarnPoints').value);
+    }
+    try{
+      const r=await api('/api/admin/link',{method:'PUT',headers:aHead(),body:JSON.stringify(body)});
+      linkState=r.link; renderLink(); linkMsg('連携設定を保存しました。相手サイトにも同じトークンとURLを設定して、接続テストをしてください',1);
+    }catch(e){linkMsg(e.message);}
+  };
+  $('#linkGenSecret').onclick=async()=>{
+    if(linkState&&linkState.secretSet&&!confirm('連携トークンを再生成しますか？相手サイトにも新しいトークンを貼り直す必要があります。'))return;
+    try{
+      const r=await api('/api/admin/link/generate-secret',{method:'POST',headers:aHead(),body:'{}'});
+      linkState=r.link; renderLink();
+      $('#linkGenerated').innerHTML=`<p class="mut">生成した連携トークン（この表示は今回だけです。相手サイトの連携設定へ貼り付けてください）：</p><div class="row"><input id="linkGeneratedSecret" readonly value="${escAttr(r.secret)}" style="flex:1;min-width:240px;margin:0"><button type="button" class="btn" id="linkCopySecret">コピー</button></div>`;
+      $('#linkCopySecret').onclick=async()=>{try{await navigator.clipboard.writeText(r.secret);linkMsg('連携トークンをコピーしました',1);}catch{const el=$('#linkGeneratedSecret');el.select();linkMsg('連携トークンを選択しました。コピーしてください',1);}};
+    }catch(e){linkMsg(e.message);}
+  };
+  $('#linkTest').onclick=async()=>{
+    try{
+      const r=await api('/api/admin/link/test',{method:'POST',headers:aHead(),body:'{}'});
+      linkState=r.link; renderLink(); linkMsg(`接続できました（相手サイト：${r.peerName||r.peerSite}）`,1);
+    }catch(e){linkMsg(e.message); loadLink();}
+  };
+  $('#linkRetry').onclick=async()=>{
+    try{
+      const r=await api('/api/admin/link/retry',{method:'POST',headers:aHead(),body:'{}'});
+      linkState=r.link; renderLink(); linkMsg(`再送しました（未送信 ${r.link.pending}件）`,1);
+    }catch(e){linkMsg(e.message);}
+  };
+})();
+
 let cloudPrntState=null;
 const cloudPrntEnabled=role=>!!(cloudPrntState&&cloudPrntState.roles&&cloudPrntState.roles[role]&&cloudPrntState.roles[role].enabled);
 const CLOUDPRNT_ROLE_LABEL={receipt:'レシートプリンター（mC-Print3）',label:'ラベルプリンター（mC-Label3）'};
