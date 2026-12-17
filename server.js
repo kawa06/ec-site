@@ -44,6 +44,39 @@ function stripeClient() {
 const stripeEnabled = () => !!stripeClient();
 
 const ORDER_STATUSES = ['注文受付', '支払い済み', '発送済み', '完了', 'キャンセル'];
+/* 会員ランク：買取サイトと同じ考え方で、購入実績（支払い済み・キャンセル以外の注文の
+   件数と税込合計額）から自動判定する。両方の条件（件数・金額）を満たした最高ランクになる。
+   店頭販売（POS・完了・支払い済み）も実績に含める。未払いの注文受付は含めない。
+   ランク名・条件は管理画面で変更できる（IDは固定で、商品のランク制限はIDで参照する）。
+   一般会員は全会員の初期ランクで、条件は常に0件・0円に固定する */
+const DEFAULT_RANK_TIERS = [
+  { id: 'regular', name: '一般会員', minCount: 0, minAmount: 0 },
+  { id: 'bronze', name: 'ブロンズ', minCount: 3, minAmount: 30000 },
+  { id: 'silver', name: 'シルバー', minCount: 10, minAmount: 150000 },
+  { id: 'gold', name: 'ゴールド', minCount: 25, minAmount: 500000 },
+];
+const RANK_TIER_IDS = DEFAULT_RANK_TIERS.map((t) => t.id);
+function defaultRankTiers() { return JSON.parse(JSON.stringify(DEFAULT_RANK_TIERS)); }
+/* 保存済みランク設定の正規化：IDが固定の4ランクにそろえ、欠けた項目は初期値で補う */
+function normalizeRankTiers(input) {
+  const byId = {};
+  if (Array.isArray(input)) for (const t of input) if (t && RANK_TIER_IDS.includes(t.id)) byId[t.id] = t;
+  return DEFAULT_RANK_TIERS.map((d, i) => {
+    const t = byId[d.id] || {};
+    const name = typeof t.name === 'string' && t.name.trim() ? t.name.trim().slice(0, 20) : d.name;
+    let minCount = Number.isInteger(t.minCount) && t.minCount >= 0 ? t.minCount : d.minCount;
+    let minAmount = Number.isInteger(t.minAmount) && t.minAmount >= 0 ? t.minAmount : d.minAmount;
+    if (i === 0) { minCount = 0; minAmount = 0; }
+    return { id: d.id, name, minCount, minAmount };
+  });
+}
+/* 商品ごとの購入制限：
+   maxQtyPerOrder  = 1回の注文での上限個数（0＝制限なし。ゲストにも適用）
+   maxQtyPerMember = 会員1人あたりの累計上限個数（0＝制限なし。過去のキャンセル以外の
+                     注文＋今回分で判定するため、設定された商品はログイン必須）
+   minRank         = 購入に必要な最低ランク（''＝制限なし／'member'・'regular'＝会員限定／
+                     'bronze'・'silver'・'gold'＝そのランク以上限定。ゲストは購入不可） */
+const PRODUCT_MIN_RANKS = ['', 'member', 'regular', 'bronze', 'silver', 'gold'];
 /* 退会済み会員の匿名化表示名。退会した会員の個人情報はこの名前に置き換えて削除する */
 const WITHDRAWN_NAME = '退会済みのお客様';
 /* 会員番号：M + 6桁の連番（ゼロ埋め）+ チェックデジット1桁。例：連番1 → M0000019。
@@ -233,6 +266,7 @@ function defaultDB() {
          初期値は有効・100円=1ポイント。オンライン注文への付与・使用は行わない。有効期限は無し */
       pointsEnabled: true, pointEarnAmount: 100, pointEarnPoints: 1,
     },
+    rankTiers: defaultRankTiers(), // 会員ランク設定（管理画面で変更可。譲渡用リセットで初期値に戻る）
     products: [], orders: [], members: [], sessions: [], auctions: [], notices: [], pointLedger: [],
   };
 }
@@ -278,6 +312,12 @@ function loadDB() {
     const sessLenBefore = db.sessions.length;
     db.sessions = db.sessions.filter((s) => s.expiresAt > nowMs);
     if (db.sessions.length !== sessLenBefore) migrated = true;
+    // 会員ランク設定は後から追加した項目。旧データは初期値（一般会員／ブロンズ／シルバー／ゴールド）で補完する
+    {
+      const before = JSON.stringify(db.rankTiers);
+      db.rankTiers = normalizeRankTiers(db.rankTiers);
+      if (JSON.stringify(db.rankTiers) !== before) migrated = true;
+    }
     for (const p of db.products) {
       if (p.salePrice === undefined) { p.salePrice = null; migrated = true; }
       if (p.newBadge === undefined) { p.newBadge = false; migrated = true; }
@@ -288,6 +328,10 @@ function loadDB() {
       if (p.noSmallDelivery === undefined) { p.noSmallDelivery = false; migrated = true; }
       // 商品ごとの消費税区分は後から追加した項目。旧データ・不正値は ''（全体設定に従う）にする
       if (!['', 'incl', 'excl'].includes(p.taxMode)) { p.taxMode = ''; migrated = true; }
+      // 個数制限・ランク制限は後から追加した項目。旧データ・不正値は制限なし（0／''）にする
+      if (!Number.isInteger(p.maxQtyPerOrder) || p.maxQtyPerOrder < 0) { p.maxQtyPerOrder = 0; migrated = true; }
+      if (!Number.isInteger(p.maxQtyPerMember) || p.maxQtyPerMember < 0) { p.maxQtyPerMember = 0; migrated = true; }
+      if (!PRODUCT_MIN_RANKS.includes(p.minRank)) { p.minRank = ''; migrated = true; }
       if (p.createdAt === undefined) { p.createdAt = new Date(0).toISOString(); migrated = true; }
     }
     // 配送方法が壊れていたらプリセットに戻す
@@ -593,15 +637,92 @@ function restoreStock(order) {
   order.stockDeducted = false;
 }
 
+/* ---- 会員ランク・購入制限 ----
+   ランク実績は「支払い済み（paid）かつキャンセル以外」の注文で数える（オンライン・店頭POS共通）。
+   金額は実際に支払った税込合計（total）。未払いの注文受付は、支払いが確定するまで実績に入らない */
+function rankTiersView() { return normalizeRankTiers(db.rankTiers); }
+function memberRankStats(memberId) {
+  let count = 0, amount = 0;
+  for (const o of db.orders) {
+    if (o.memberId === memberId && o.paid && o.status !== 'キャンセル') { count++; amount += yen(o.total); }
+  }
+  return { count, amount };
+}
+function rankForMember(memberId) {
+  const tiers = rankTiersView();
+  const st = memberRankStats(memberId);
+  let level = 0;
+  tiers.forEach((t, i) => { if (st.count >= t.minCount && st.amount >= t.minAmount) level = i; });
+  return { tier: tiers[level], level, nextTier: level + 1 < tiers.length ? tiers[level + 1] : null, ...st };
+}
+/* 商品の minRank が要求するランクの段階。制限なしは -1、会員限定（member/regular）は 0 */
+function minRankLevel(minRank) {
+  if (!minRank) return -1;
+  if (minRank === 'member' || minRank === 'regular') return 0;
+  const i = RANK_TIER_IDS.indexOf(minRank);
+  return i >= 0 ? i : -1;
+}
+function rankTierName(tierId) {
+  const t = rankTiersView().find((x) => x.id === tierId);
+  return t ? t.name : '';
+}
+/* 会員の累計購入個数（その商品・キャンセル以外の注文。オンライン・店頭POS共通、未払いも含む） */
+function purchasedQtyOf(memberId, productId) {
+  let qty = 0;
+  for (const o of db.orders) {
+    if (o.memberId !== memberId || o.status === 'キャンセル') continue;
+    for (const it of o.items || []) if (it.productId === productId) qty += parseInt(it.qty, 10) || 0;
+  }
+  return qty;
+}
+/* 個数制限・ランク制限の判定（オンライン注文の確定時にサーバー側で必ず行う）。
+   items は合算済み明細 [{product, qty}]、member はログイン中の会員または null（ゲスト）。
+   オークション落札分（prizeFor）は落札者本人の購入手続きを妨げないため対象外。
+   店頭レジ（POS）は管理者の裁量販売として制限を適用しない（在庫のみ判定） */
+function purchaseLimitError(items, member) {
+  const m = member && !member.withdrawn ? member : null;
+  for (const { product: p, qty } of items) {
+    if (!p || p.prizeFor) continue;
+    const perOrder = Number.isInteger(p.maxQtyPerOrder) ? p.maxQtyPerOrder : 0;
+    if (perOrder > 0 && qty > perOrder) {
+      return `「${p.name}」はお一人様 ${perOrder} 点までです（${qty} 点は注文できません）`;
+    }
+    const needLevel = minRankLevel(p.minRank);
+    if (needLevel >= 0) {
+      const tierName = needLevel > 0 ? rankTierName(p.minRank) : '';
+      if (!m) {
+        return tierName
+          ? `「${p.name}」は${tierName}会員以上限定です。ログインしてからご注文ください`
+          : `「${p.name}」は会員限定です。ログインしてからご注文ください`;
+      }
+      const r = rankForMember(m.id);
+      if (r.level < needLevel) {
+        return `「${p.name}」は${tierName}会員以上限定です（現在のランク：${r.tier.name}）`;
+      }
+    }
+    const perMember = Number.isInteger(p.maxQtyPerMember) ? p.maxQtyPerMember : 0;
+    if (perMember > 0) {
+      if (!m) return `「${p.name}」はお一人様合計 ${perMember} 点までのため、ログインしてからご注文ください`;
+      const past = purchasedQtyOf(m.id, p.id);
+      if (past + qty > perMember) {
+        const remain = Math.max(0, perMember - past);
+        return remain > 0
+          ? `「${p.name}」はお一人様合計 ${perMember} 点までです（購入済み ${past} 点・あと ${remain} 点まで注文できます）`
+          : `「${p.name}」はお一人様合計 ${perMember} 点までのため、これ以上注文できません（購入済み ${past} 点）`;
+      }
+    }
+  }
+  return null;
+}
 /* 会員情報の本人向け表現（パスワードハッシュは含めない）。
    会員番号は本人（ログイン中の会員）と店舗管理にだけ出し、公開APIには決して含めない */
 function memberPublic(m) {
-  return { id: m.id, memberNumber: m.memberNumber || '', pointBalance: pointBalanceOf(m.id), name: m.name, email: m.email, phone: m.phone, postal: m.postal || '', prefecture: m.prefecture || '', address: m.address || '' };
+  return { id: m.id, memberNumber: m.memberNumber || '', pointBalance: pointBalanceOf(m.id), rank: rankForMember(m.id), name: m.name, email: m.email, phone: m.phone, postal: m.postal || '', prefecture: m.prefecture || '', address: m.address || '' };
 }
 /* 店舗管理向けの会員表現（お客様一覧・会員番号検索で共用） */
 function adminMemberView(m) {
   return {
-    id: m.id, memberNumber: m.memberNumber || '', pointBalance: pointBalanceOf(m.id), name: m.name, email: m.email, phone: m.phone,
+    id: m.id, memberNumber: m.memberNumber || '', pointBalance: pointBalanceOf(m.id), rank: rankForMember(m.id), name: m.name, email: m.email, phone: m.phone,
     postal: m.postal || '', prefecture: m.prefecture || '', address: m.address || '',
     createdAt: m.createdAt || '', withdrawn: !!m.withdrawn, withdrawnAt: m.withdrawnAt || '',
     orderCount: db.orders.filter((o) => o.memberId === m.id && o.status !== 'キャンセル').length,
@@ -704,6 +825,7 @@ function finalizeAuction(a) {
       condition: '', description: a.description || '', newBadge: false, noSmallDelivery: false, active: true,
       // 落札時点の全体設定を明示的に固定する（後で全体設定を変えても落札分の商品価格の税区分は変わらない）
       taxMode: taxModeOf(db.settings.taxMode),
+      maxQtyPerOrder: 0, maxQtyPerMember: 0, minRank: '', // 落札分の購入手続きに個数・ランク制限は付けない
       image: a.image || '', createdAt: new Date().toISOString(),
       barcode: nextProductBarcode(), // 商品バーコードは落札分の非公開商品にも発行する（番号の一意性を保つため）
       prizeFor: a.id, prizeWinnerId: top.memberId, // 落札者専用の非公開商品（通常の商品一覧には出さない）
@@ -788,6 +910,7 @@ route('GET', '/api/public', async (req, res) => {
     prefectures: PREFECTURES,
     areas: AREAS,
     stripeEnabled: stripeEnabled(),
+    rankTiers: rankTiersView(), // ランク名・条件（商品のランク制限バッジ表示とマイページ表示用）
     // 落札者専用の非公開商品（prizeFor 付き）は通常の商品一覧・カテゴリに出さない
     products: db.products.filter((p) => p.active && !p.prizeFor).map(publicProduct),
     categories: [...new Set(db.products.filter((p) => !p.prizeFor).map((p) => p.category).filter(Boolean))],
@@ -998,22 +1121,37 @@ route('POST', '/api/orders', async (req, res) => {
   // 配送方法：有効な方法から選ばれていること
   const method = deliveryMethodById(b.deliveryMethodId);
   if (!method || !method.active) return send(res, 400, { ok: false, error: '配送方法を選択してください' });
-  const err = validateOrderItems(b.items || []);
+  const rawErr = validateOrderItems(b.items || []);
+  if (rawErr) return send(res, 400, { ok: false, error: rawErr });
+  // 同じ商品が複数行に分かれている場合は合算してから在庫・個数制限・ランク制限を判定する
+  // （行を分けて上限をすり抜けられないようにする）
+  const mergedMap = new Map();
+  for (const it of b.items || []) {
+    const cur = mergedMap.get(it.productId) || { productId: it.productId, qty: 0 };
+    cur.qty += parseInt(it.qty, 10) || 0;
+    mergedMap.set(it.productId, cur);
+  }
+  const mergedItems = [...mergedMap.values()];
+  const err = validateOrderItems(mergedItems);
   if (err) return send(res, 400, { ok: false, error: err });
   // オークション落札者専用の非公開商品は、落札した会員本人（ログイン中）だけが注文できる
-  for (const it of b.items || []) {
+  for (const it of mergedItems) {
     const p = db.products.find((x) => x.id === it.productId);
     if (p && p.prizeFor && (!m || m.id !== p.prizeWinnerId)) {
       return send(res, 400, { ok: false, error: 'この商品はオークション落札者専用のため購入できません' });
     }
   }
+  // 個数制限・ランク制限（サーバー側で必ず判定。落札分は対象外）
+  const limitErr = purchaseLimitError(
+    mergedItems.map((it) => ({ product: db.products.find((x) => x.id === it.productId), qty: it.qty })), m);
+  if (limitErr) return send(res, 400, { ok: false, error: limitErr });
   // 小型配送不可の商品が含まれる注文では、小型扱いの配送方法は選べない
   if (method.small) {
-    const hasNoSmall = b.items.some((it) => { const p = db.products.find((x) => x.id === it.productId); return p && p.noSmallDelivery; });
+    const hasNoSmall = mergedItems.some((it) => { const p = db.products.find((x) => x.id === it.productId); return p && p.noSmallDelivery; });
     if (hasNoSmall) return send(res, 400, { ok: false, error: `「${method.name}」は、小型配送できない商品が含まれているため選べません` });
   }
   const siteTaxMode = taxModeOf(db.settings.taxMode);
-  const items = b.items.map((it) => {
+  const items = mergedItems.map((it) => {
     const p = db.products.find((x) => x.id === it.productId);
     // 明細ごとに注文時点の有効区分（商品設定優先・無ければ全体設定）をスナップショットする
     return { productId: p.id, name: p.name, qty: parseInt(it.qty, 10), unitPrice: effectivePrice(p), image: p.image || '', taxMode: effectiveTaxMode(p, siteTaxMode) };
@@ -1186,6 +1324,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.settings.taxMode = 'incl'; // 価格表示もデフォルト（消費税込み）に戻す
   // ポイント設定も店舗ポリシーとして初期値に戻す（データ保持時は残高・履歴はそのまま残る）
   db.settings.pointsEnabled = true; db.settings.pointEarnAmount = 100; db.settings.pointEarnPoints = 1;
+  db.rankTiers = defaultRankTiers(); // 会員ランク設定も初期値に戻す（商品ごとの制限はデータ保持時はそのまま）
   if (wipe) {
     db.products = []; db.orders = []; db.members = []; db.pointLedger = [];
     db.auctions = []; db.notices = [];
@@ -1217,6 +1356,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
       pointEarnAmount: pointSettingsView().earnAmount,
       pointEarnPoints: pointSettingsView().earnPoints,
     },
+    rankTiers: rankTiersView(),
     deliveryMethods: (s.deliveryMethods || []).map(deliveryMethodPublic),
     areas: AREA_NAMES, prefectures: PREFECTURES,
     statuses: ORDER_STATUSES, stripeEnabled: stripeEnabled(),
@@ -1313,6 +1453,8 @@ const STORE_PAYMENT_METHODS = ['現金', 'カード', '電子マネー', 'QRコ�
    価格・税区分はサーバー側の現在の商品情報で確定する（画面側の表示価格は使わない）。
    在庫不足の明細が1つでもあれば、一切変更せずに理由を返して会計を止める。
    公開停止中の商品も、店頭に実物がある前提で販売できる（オンライン公開とは独立）。
+   個数制限・ランク制限は管理者の裁量販売として店頭レジでは適用しない（在庫のみ判定）。
+   ただし店頭販売分も会員の累計購入個数・ランク実績には数える。
    オークション落札分の非公開商品は店頭レジでは販売できない */
 route('POST', '/api/admin/register/sale', async (req, res) => {
   if (!needAdmin(req, res)) return;
@@ -1429,17 +1571,34 @@ function productFromBody(b, base) {
   if (b.newBadge !== undefined) p.newBadge = !!b.newBadge;
   if (b.noSmallDelivery !== undefined) p.noSmallDelivery = !!b.noSmallDelivery;
   if (b.taxMode !== undefined) p.taxMode = productTaxModeOf(b.taxMode);
+  if (b.maxQtyPerOrder !== undefined) p.maxQtyPerOrder = (b.maxQtyPerOrder === '' || b.maxQtyPerOrder === null) ? 0 : Number(b.maxQtyPerOrder);
+  if (b.maxQtyPerMember !== undefined) p.maxQtyPerMember = (b.maxQtyPerMember === '' || b.maxQtyPerMember === null) ? 0 : Number(b.maxQtyPerMember);
+  if (b.minRank !== undefined) p.minRank = PRODUCT_MIN_RANKS.includes(b.minRank) ? b.minRank : '';
   if (b.active !== undefined) p.active = !!b.active;
   return p;
+}
+/* 個数制限・ランク制限の入力検証（不正値は保存前に400で弾く） */
+function validateProductLimits(b) {
+  for (const k of ['maxQtyPerOrder', 'maxQtyPerMember']) {
+    if (b[k] !== undefined && b[k] !== '' && b[k] !== null) {
+      const v = Number(b[k]);
+      if (!Number.isInteger(v) || v < 0 || v > 9999) return '個数制限は0〜9,999の整数で入力してください（0＝制限なし）';
+    }
+  }
+  if (b.minRank !== undefined && !PRODUCT_MIN_RANKS.includes(b.minRank)) return 'ランク制限の設定が不正です';
+  return null;
 }
 route('POST', '/api/admin/products', async (req, res) => {
   if (!needAdmin(req, res)) return;
   const b = await readBody(req);
   if (!b.name || !String(b.name).trim()) return send(res, 400, { ok: false, error: '商品名が必要です' });
   if (b.taxMode !== undefined && !PRODUCT_TAX_MODES.includes(b.taxMode)) return send(res, 400, { ok: false, error: '消費税の区分が不正です' });
+  const limitErr = validateProductLimits(b);
+  if (limitErr) return send(res, 400, { ok: false, error: limitErr });
   const p = productFromBody(b, {
     id: uid(), name: '', category: '', price: 0, salePrice: null, stock: 0,
-    condition: '', description: '', newBadge: false, noSmallDelivery: false, taxMode: '', active: true, image: imageUrlOrEmpty(b.image),
+    condition: '', description: '', newBadge: false, noSmallDelivery: false, taxMode: '',
+    maxQtyPerOrder: 0, maxQtyPerMember: 0, minRank: '', active: true, image: imageUrlOrEmpty(b.image),
     createdAt: new Date().toISOString(),
   });
   // 画像URLが指定された場合は、その画像を取得して商品画像として設定する（ファイルアップロードより優先）
@@ -1459,6 +1618,8 @@ route('PUT', '/api/admin/products/:id', async (req, res, p) => {
   const b = await readBody(req);
   if (b.name !== undefined && !String(b.name).trim()) return send(res, 400, { ok: false, error: '商品名が必要です' });
   if (b.taxMode !== undefined && !PRODUCT_TAX_MODES.includes(b.taxMode)) return send(res, 400, { ok: false, error: '消費税の区分が不正です' });
+  const limitErr = validateProductLimits(b);
+  if (limitErr) return send(res, 400, { ok: false, error: limitErr });
   productFromBody(b, prod);
   // 商品バーコードは発行後に固定（編集リクエストに含まれていても変更しない）。
   // 万一バーコードが無い商品（移行漏れ）だけ、ここで発行して補う
@@ -1595,6 +1756,37 @@ route('PUT', '/api/admin/settings', async (req, res) => {
   }
   saveDB();
   send(res, 200, { ok: true });
+});
+/* 会員ランク設定の更新（店舗管理のみ）。ランクは固定の4段階で、名前と条件（件数・金額）を
+   変更できる。一般会員の条件は0に固定し、上のランクほど条件が緩くならないよう単調性を検証する。
+   変更は判定に即時反映され、過去の注文記録自体は変わらない */
+route('PUT', '/api/admin/rank-tiers', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  if (!Array.isArray(b.tiers)) return send(res, 400, { ok: false, error: 'ランク設定が必要です' });
+  const byId = {};
+  for (const t of b.tiers) if (t && RANK_TIER_IDS.includes(t.id)) byId[t.id] = t;
+  const tiers = [];
+  for (let i = 0; i < RANK_TIER_IDS.length; i++) {
+    const id = RANK_TIER_IDS[i];
+    const t = byId[id];
+    if (!t) return send(res, 400, { ok: false, error: 'ランク設定が不足しています' });
+    const name = typeof t.name === 'string' ? t.name.trim() : '';
+    if (!name || name.length > 20) return send(res, 400, { ok: false, error: 'ランク名は1〜20文字で入力してください' });
+    const minCount = Number(t.minCount);
+    const minAmount = Number(t.minAmount);
+    if (!Number.isInteger(minCount) || minCount < 0 || minCount > 100000) return send(res, 400, { ok: false, error: 'ランク条件の購入回数は0〜100,000の整数で入力してください' });
+    if (!Number.isInteger(minAmount) || minAmount < 0 || minAmount > 100000000) return send(res, 400, { ok: false, error: 'ランク条件の累計金額は0〜100,000,000の整数で入力してください' });
+    tiers.push({ id, name, minCount: i === 0 ? 0 : minCount, minAmount: i === 0 ? 0 : minAmount });
+  }
+  for (let i = 1; i < tiers.length; i++) {
+    if (tiers[i].minCount < tiers[i - 1].minCount || tiers[i].minAmount < tiers[i - 1].minAmount) {
+      return send(res, 400, { ok: false, error: '上のランクの条件は、下のランクより緩くできません（購入回数・累計金額とも下のランク以上にしてください）' });
+    }
+  }
+  db.rankTiers = tiers;
+  saveDB();
+  send(res, 200, { ok: true, rankTiers: rankTiersView() });
 });
 /* 発送元に合わせた送料初期値（目安）：管理画面のボタンから呼ばれ、その時だけ編集欄へ反映するための値を返す。
    ここでは保存しない（実際の保存は配送方法の更新で行う） */
