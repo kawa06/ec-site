@@ -4279,9 +4279,15 @@ function adminOrderCardHtml(o,interactive){
     ?`<br><span class="mut">キャンセル理由：${esc(o.cancelReason)}${o.cancelledAt?`（${fmtDate(o.cancelledAt)}）`:''}</span>`:'';
   const refundAdminNote=o.refundRequired
     ?`<br><b style="color:#c8102e">要返金：売り切れで自動キャンセルしましたが、自動返金に失敗しています。Stripeダッシュボード等で返金対応をお願いします${o.refundError?`（${esc(o.refundError)}）`:''}</b>`:'';
+  /* 梱包済み（管理画面だけの作業メモ。お客様画面には出ない）。
+     支払い済みで未発送の注文だけ付け外しでき、発送済み・完了では履歴として表示する */
+  const packable=!isStore&&o.paid&&o.status==='支払い済み';
+  const packedLine=!isStore&&o.status!=='キャンセル'&&(o.packedAt||packable)
+    ?`<div class="row" style="margin-top:6px;align-items:center">${o.packedAt?`<span class="badge newb" style="margin:0">梱包済み</span><span class="mut">${fmtDate(o.packedAt)}（管理画面だけに表示）</span>`:'<span class="mut">梱包待ち（管理画面だけに表示）</span>'}${interactive&&packable?`<button type="button" class="btn" onclick="toggleOrderPacked('${o.id}',${o.packedAt?'false':'true'})">${o.packedAt?'梱包済みを取り消す':'梱包済みにする'}</button>`:''}</div>`:'';
 
   return `<div class="card" style="margin-bottom:10px">
     <b>${esc(o.number)}</b> <span class="mut">${fmtDate(o.createdAt)}</span> ／ <b>${esc(o.status)}</b> ／ ${payLine}${isStore?' ／ <b>店頭販売</b>':''}${unpaidAdminNote}${cancelAdminNote}${refundAdminNote}<br>
+    ${packedLine}
     お客様：${esc(o.customer.name)}${o.customer.phone?`（${esc(o.customer.phone)}${o.customer.email?`／${esc(o.customer.email)}`:''}）`:''}<br>
     ${isStore?`支払い方法：${esc(o.paymentMethod||'現金')}${o.memberNumber?`／会員番号：${esc(o.memberNumber)}`:''}${Number(o.pointsGranted)>0?`／付与ポイント：${Number(o.pointsGranted).toLocaleString('ja-JP')}`:''}${o.status==='キャンセル'&&o.voidedAt?`／取消：${fmtDate(o.voidedAt)}`:''}${o.stripePaymentIntentId?`<br>Stripe決済ID：${esc(o.stripePaymentIntentId)}${o.stripeRefundId?'／返金済み（'+esc(o.stripeRefundId)+'）':''}`:''}`:`配送先：〒${esc(o.customer.postal||'')} ${esc(o.customer.prefecture||'')} ${esc(o.customer.address||'')}<br>
     配送方法：${esc(o.deliveryMethodName||'―')}${o.parcelSize?`／荷物サイズ：${o.parcelSize==='small'?'小型':esc(o.parcelSize)+'サイズ'}`:''}${Number(o.parcelSizeUnits||0)>0&&o.effectiveParcelSize&&o.parcelSize&&o.effectiveParcelSize!==o.parcelSize?`／実効サイズ：${esc(o.effectiveParcelSize)}サイズ（合算 ${Number(o.parcelSizeUnits)} 単位のためサイズアップ）`:''}`}
@@ -4446,12 +4452,30 @@ window.saveOrderStatus=async id=>{
     msg('注文ステータスを更新しました',1); loadAdmin(); loadPublic();
   }catch(e){msg(e.message);}
 };
+/* 梱包済みの付け外し（管理画面だけの作業メモ。お客様には表示されない） */
+window.toggleOrderPacked=async (id,packed)=>{
+  try{
+    await api('/api/admin/orders/'+id+'/packed',{method:'POST',headers:aHead(),body:JSON.stringify({packed})});
+    msg(packed?'梱包済みにしました':'梱包済みを取り消しました',1);
+    loadAdmin(currentAdminSec);
+  }catch(e){msg(e.message);}
+};
 function renderAdminOrders(){
   const fsel=$('#aOrderFilter');
   const cur=fsel.value;
-  fsel.innerHTML='<option value="">すべて</option>'+adminData.statuses.filter(s=>s!=='完了').map(s=>`<option>${s}</option>`).join('');
+  /* 梱包作業の絞り込み（件数付き）：梱包待ち＝支払い済み・未発送・未梱包、
+     梱包済み＝梱包済み日時が付いた注文（発送済み含む。完了は履歴側） */
+  const isPackWait=o=>o.channel!=='store'&&o.paid&&o.status==='支払い済み'&&!o.packedAt;
+  const isPacked=o=>o.channel!=='store'&&!!o.packedAt&&o.status!=='キャンセル'&&o.status!=='完了';
+  const packWaitCount=adminData.orders.filter(isPackWait).length;
+  const packedCount=adminData.orders.filter(isPacked).length;
+  fsel.innerHTML='<option value="">すべて</option>'+adminData.statuses.filter(s=>s!=='完了').map(s=>`<option>${s}</option>`).join('')
+    +`<option value="__pack_wait">梱包待ち（${packWaitCount}件）</option><option value="__packed">梱包済み（${packedCount}件）</option>`;
   fsel.value=[...fsel.options].some(o=>o.value===cur)?cur:'';
-  const list=adminData.orders.filter(o=>o.status!=='完了'&&(!fsel.value||o.status===fsel.value));
+  let list=adminData.orders.filter(o=>o.status!=='完了'&&(!fsel.value||o.status===fsel.value
+    ||(fsel.value==='__pack_wait'&&isPackWait(o))||(fsel.value==='__packed'&&isPacked(o))));
+  // 梱包待ちは支払いが古い順（先に払った人から梱包できるように）
+  if(fsel.value==='__pack_wait')list=[...list].sort((a,b)=>String(a.paidAt||a.createdAt).localeCompare(String(b.paidAt||b.createdAt)));
   $('#aOrders').innerHTML=list.length?list.map(o=>adminOrderCardHtml(o,true)).join(''):'<p class="mut">注文はありません。</p>';
 }
 $('#aOrderFilter').onchange=renderAdminOrders;
