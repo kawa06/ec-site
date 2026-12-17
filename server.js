@@ -605,10 +605,14 @@ function defaultDB() {
       stripeTerminalLocationId: '', // リーダーの所在地ID（tml_…）
       adminPassHash: null, orderSeq: 0, memberSeq: 0, // 会員番号の連番カウンタ（退会しても戻さない）
       productBarcodeSeq: 0, // 商品バーコードの連番カウンタ（商品を削除しても戻さない）
-      /* 店舗限定ポイント：店頭で会員証バーコードを読み取り、購入金額に応じて付与する。
-         付与モデルは「購入金額 pointEarnAmount 円ごとに pointEarnPoints ポイント」（端数切り捨て）。
-         初期値は有効・100円=1ポイント。オンライン注文への付与・使用は行わない。有効期限は無し */
+      /* ポイント：店頭（会員証バーコード）でもオンライン注文でも付与・使用できる。
+         付与モデルは「対象額 pointEarnAmount 円ごとに pointEarnPoints ポイント」（端数切り捨て）。
+         初期値は有効・100円=1ポイント。オンライン付与・オンライン利用はそれぞれ初期値有効。
+         オンライン利用は1ポイント=1円で、最低利用ポイントと商品小計に対する上限%を設定できる。
+         有効期限は無し */
       pointsEnabled: true, pointEarnAmount: 100, pointEarnPoints: 1,
+      onlinePointsEarnEnabled: true, onlinePointsRedeemEnabled: true,
+      pointRedeemMin: 1, pointRedeemMaxPercent: 100,
       /* Star CloudPRNT（mC-Print3＝レシート／mC-Label3＝ラベル）：プリンターが
          /cloudprnt/:role/:token をポーリングして印刷ジョブを取りに来る方式。
          token はURLに含まれる秘密で、公開API・お客様画面には決して出さない。
@@ -620,13 +624,15 @@ function defaultDB() {
       printJobSeq: 0, // 印刷ジョブの連番カウンタ
       link: { peerUrl: '', secret: '', inventoryEnabled: false, memberEnabled: false, markupPercent: 130, buybackPointsEnabled: false, buybackPointEarnAmount: 100, buybackPointEarnPoints: 1, lastSyncAt: null, lastError: '', peerName: '' }, // 買取サイト連携（初期値は無効・未設定）
        label72295: { offsetX: 0, offsetY: 0, start: 1}, inquirySeq: 0, additionalChargeSeq: 0,
- email: null, // メール通知（Resend）設定。normalizeEmailSettings で補完する（APIキーはサーバー側のみ） // 追加請求番号（AC-000001…）の連番 // お問い合わせ受付番号（TO-000001…）の連番 // エーワン72295ラベル調整（ずらしmm・開始位置）
+ email: null, // メール通知（Resend）設定。normalizeEmailSettings で補完する（APIキーはサーバー側のみ）
+ emailVerifyOnRegister: true, // 会員登録時のメール認証（初期値ON。Resend未設定・無効の間は自動バイパス） // 追加請求番号（AC-000001…）の連番 // お問い合わせ受付番号（TO-000001…）の連番 // エーワン72295ラベル調整（ずらしmm・開始位置）
     },
     rankTiers: defaultRankTiers(), // 会員ランク設定（管理画面で変更可。譲渡用リセットで初期値に戻る）
     products: [], orders: [], members: [], sessions: [], auctions: [], notices: [], pointLedger: [], printJobs: [],
     purchaseReceipts: [], inquiries: [], additionalCharges: [], // 追加請求（注文への追加分請求。公開APIには出さない） // お問い合わせ・店舗からのメッセージ（サイト内完結・メール送信なし。公開APIには出さない） // レシート保管（仕入／備品。店舗管理のみ。公開API・お客様画面には出さない）
     labelHistory: [], // ラベル印刷記録の変更履歴（「一つ戻る」用・直近20件。店舗管理のみ）
  emailLog: [], // メール通知の送信ログ（直近20件。店舗管理のみ）
+ pendingRegistrations: [], // 会員登録の仮登録（認証コード待ち。パスワードはハッシュのみ・30分で失効）
     markdownHistory: [], // 一括値下げ・セール解除の変更前スナップショット（直近の取り消し用・直近20件。店舗管理のみ）
     linkOutbox: [], linkInboxIds: [], linkSentIds: [], linkActivity: [], linkStockMirror: [],
   };
@@ -726,6 +732,12 @@ function loadDB() {
         stripeSessionId: typeof c.stripeSessionId === 'string' && c.stripeSessionId ? c.stripeSessionId : null,
         stripePaymentIntentId: typeof c.stripePaymentIntentId === 'string' && c.stripePaymentIntentId ? c.stripePaymentIntentId : null,
         messageThreadId: typeof c.messageThreadId === 'string' && c.messageThreadId ? c.messageThreadId : null,
+        // オンライン追加請求のポイント付与記録（旧請求は対象外として補完する）
+        onlinePointsEligible: c.onlinePointsEligible === true,
+        pointsGranted: Number.isInteger(c.pointsGranted) && c.pointsGranted >= 0 ? c.pointsGranted : 0,
+        pointEntryId: typeof c.pointEntryId === 'string' && c.pointEntryId ? c.pointEntryId : null,
+        pointsGrantRevokedAt: typeof c.pointsGrantRevokedAt === 'string' ? c.pointsGrantRevokedAt : null,
+        pointsEarnSnapshot: (c.pointsEarnSnapshot && typeof c.pointsEarnSnapshot === 'object') ? c.pointsEarnSnapshot : null,
       };
     });
     if (!Array.isArray(db.pointLedger)) db.pointLedger = [];
@@ -764,6 +776,12 @@ function loadDB() {
     if (typeof db.settings.pointsEnabled !== 'boolean') db.settings.pointsEnabled = true;
     if (!Number.isInteger(db.settings.pointEarnAmount) || db.settings.pointEarnAmount < 1) db.settings.pointEarnAmount = 100;
     if (!Number.isInteger(db.settings.pointEarnPoints) || db.settings.pointEarnPoints < 1) db.settings.pointEarnPoints = 1;
+    // オンライン注文のポイント付与・利用は後から追加した項目。旧データは初期値（どちらも有効・最低1pt・上限100%）にする。
+    // 既存会員の残高・履歴（pointLedger）はそのまま保持する
+    if (typeof db.settings.onlinePointsEarnEnabled !== 'boolean') db.settings.onlinePointsEarnEnabled = true;
+    if (typeof db.settings.onlinePointsRedeemEnabled !== 'boolean') db.settings.onlinePointsRedeemEnabled = true;
+    if (!Number.isInteger(db.settings.pointRedeemMin) || db.settings.pointRedeemMin < 1 || db.settings.pointRedeemMin > 1000000) db.settings.pointRedeemMin = 1;
+    if (!Number.isInteger(db.settings.pointRedeemMaxPercent) || db.settings.pointRedeemMaxPercent < 1 || db.settings.pointRedeemMaxPercent > 100) db.settings.pointRedeemMaxPercent = 100;
     // 合計点数による小型配送不可のしきい値は後から追加した項目。旧データ・不正値は0（なし）にする
     if (!Number.isInteger(db.settings.smallDeliveryTotalQtyThreshold) || db.settings.smallDeliveryTotalQtyThreshold < 0) db.settings.smallDeliveryTotalQtyThreshold = 0;
     // 合算サイズアップは後から追加した項目。旧データ・不正値は初期値（有効）にする
@@ -785,6 +803,11 @@ function loadDB() {
     // 領収書・店頭レシートの店用控えは後から追加した項目。旧データ・不正値は初期値（領収書=有効／レシート=無効）にする
     if (typeof db.settings.receiptStoreCopyEnabled !== 'boolean') db.settings.receiptStoreCopyEnabled = true;
     if (typeof db.settings.registerReceiptStoreCopyEnabled !== 'boolean') db.settings.registerReceiptStoreCopyEnabled = false;
+    // 会員登録時のメール認証は後から追加した項目。旧データ・不正値は初期値（有効）にする。
+    // Resend未設定・無効の間は自動バイパスされるため、既存サイトの登録は止まらない
+    if (typeof db.settings.emailVerifyOnRegister !== 'boolean') db.settings.emailVerifyOnRegister = true;
+    ensurePendingRegistrations(); // 仮登録（認証コード待ち）の正規化・期限切れ破棄
+    for (const m of db.members) if (typeof m.emailVerifiedAt !== 'string') m.emailVerifiedAt = null; // 既存会員は未認証表示（遡って認証は求めない）
     // Stripe Terminal 設定は後から追加した項目。旧データ・不正値は無効・未登録にする
     if (typeof db.settings.stripeTerminalEnabled !== 'boolean') db.settings.stripeTerminalEnabled = false;
     if (typeof db.settings.stripeTerminalReaderId !== 'string' || (db.settings.stripeTerminalReaderId && !/^tmr_[A-Za-z0-9]+$/.test(db.settings.stripeTerminalReaderId))) db.settings.stripeTerminalReaderId = '';
@@ -928,6 +951,18 @@ function loadDB() {
       if (o.refundedAt === undefined) { o.refundedAt = null; migrated = true; }
       // 梱包済み（管理画面だけの作業メモ。お客様には一切出さない）は後から追加した項目
       if (o.packedAt !== null && typeof o.packedAt !== 'string') { o.packedAt = null; migrated = true; }
+      // オンライン注文のポイント利用・付与記録は後から追加した項目。
+      // 既存注文は利用0・付与対象外として補完し、金額・残高は変えない（遡って付与しない）
+      if (!Number.isInteger(o.pointsUsed) || o.pointsUsed < 0) { o.pointsUsed = 0; migrated = true; }
+      if (!Number.isInteger(o.pointsDiscount) || o.pointsDiscount < 0) { o.pointsDiscount = o.pointsUsed; migrated = true; }
+      if (typeof o.onlinePointsEligible !== 'boolean') { o.onlinePointsEligible = false; migrated = true; }
+      if (!Number.isInteger(o.pointsEarnBase) || o.pointsEarnBase < 0) { o.pointsEarnBase = 0; migrated = true; }
+      if (!Number.isInteger(o.pointsGranted) || o.pointsGranted < 0) { o.pointsGranted = 0; migrated = true; }
+      if (o.pointEntryId === undefined) { o.pointEntryId = null; migrated = true; }
+      if (o.pointsUsedEntryId === undefined) { o.pointsUsedEntryId = null; migrated = true; }
+      if (o.pointsUsedRestoredAt === undefined) { o.pointsUsedRestoredAt = null; migrated = true; }
+      if (o.pointsGrantRevokedAt === undefined) { o.pointsGrantRevokedAt = null; migrated = true; }
+      if (o.pointsEarnSnapshot === undefined) { o.pointsEarnSnapshot = null; migrated = true; }
     }
     /* 在庫ルール移行（未払い注文は在庫を抑えない方式へ）：
        旧方式では注文のみモードの未払い注文が注文確定時点で在庫を減らしていたため、
@@ -1380,6 +1415,7 @@ function expireOrderStripeSessionQuiet(order) {
 function forceCancelUnpaidOrder(order, kind) {
   if (!isUnpaidOnlineOrder(order) || isAuctionOrder(order)) return false;
   restoreStock(order); // 未払いの間は通常減らしていないため、通常は何もしない（二重に戻さない）
+  restoreOrderPointsUsed(order, '注文キャンセル'); // 未払い注文で確保していた利用ポイントを返す
   order.status = 'キャンセル';
   order.autoCancelled = true;
   order.cancelledAt = new Date().toISOString();
@@ -1551,7 +1587,7 @@ function purchaseLimitError(items, member) {
 /* 会員情報の本人向け表現（パスワードハッシュは含めない）。
    会員番号は本人（ログイン中の会員）と店舗管理にだけ出し、公開APIには決して含めない */
 function memberPublic(m) {
-  return { id: m.id, memberNumber: m.memberNumber || '', pointBalance: pointBalanceOf(m.id), rank: rankForMember(m.id), name: m.name, email: m.email, phone: m.phone, postal: m.postal || '', prefecture: m.prefecture || '', address: m.address || '' };
+  return { id: m.id, memberNumber: m.memberNumber || '', pointBalance: pointBalanceOf(m.id), rank: rankForMember(m.id), name: m.name, email: m.email, phone: m.phone, postal: m.postal || '', prefecture: m.prefecture || '', address: m.address || '', emailVerified: !!m.emailVerifiedAt, emailVerifiedAt: m.emailVerifiedAt || null };
 }
 /* 店舗管理向けの会員表現（お客様一覧・会員番号検索で共用） */
 function adminMemberView(m) {
@@ -1559,21 +1595,37 @@ function adminMemberView(m) {
     id: m.id, memberNumber: m.memberNumber || '', pointBalance: pointBalanceOf(m.id), rank: rankForMember(m.id), name: m.name, email: m.email, phone: m.phone,
     postal: m.postal || '', prefecture: m.prefecture || '', address: m.address || '',
     createdAt: m.createdAt || '', withdrawn: !!m.withdrawn, withdrawnAt: m.withdrawnAt || '',
+    emailVerified: !!m.emailVerifiedAt, emailVerifiedAt: m.emailVerifiedAt || null,
     orderCount: db.orders.filter((o) => o.memberId === m.id && o.status !== 'キャンセル').length,
   };
 }
-/* ---- 店舗限定ポイント ----
+/* ---- ポイント（店頭・オンライン共通） ----
    台帳（pointLedger）が正で、残高はその会員の entries の points 合計。
-   type: grant=付与（店頭購入）/ use=使用 / adjust=手動調整（理由必須）/ void=退会による失効。
+   type: grant=付与 / use=使用 / adjust=調整（手動・返還・付与取消）/ void=退会による失効。
    points は符号付き（付与・増加調整は正、使用・減少調整・失効は負）。
-   付与時の購入金額と適用レート（earnAmount/earnPoints）を記録に残すため、
-   後から設定を変えても過去の付与は変わらない。オンライン注文では付与も使用もしない */
+   付与時の対象額と適用レート（earnAmount/earnPoints）を記録に残すため、
+   後から設定を変えても過去の付与は変わらない。
+   オンライン注文：会員のみ。利用は注文確定時に差し引いて確保し（二重使用防止）、
+   キャンセル・強制キャンセルで返還する。付与は支払い確定時（Stripe検証済み／
+   店舗の入金確認）に、ポイント利用後の商品代金（税込換算・送料／梱包料金を除く）を
+   対象として1回だけ行う。追加請求も支払い確定時に請求額を対象に付与する。
+   支払い済み注文のキャンセル・返金では付与を取り消し（残高がマイナスになる場合も
+   台帳に残して管理画面で分かるようにする）、利用分は返還する */
 function pointSettingsView() {
   return {
     enabled: db.settings.pointsEnabled !== false,
     earnAmount: Math.max(1, parseInt(db.settings.pointEarnAmount, 10) || 100),
     earnPoints: Math.max(1, parseInt(db.settings.pointEarnPoints, 10) || 1),
+    onlineEarnEnabled: db.settings.onlinePointsEarnEnabled !== false,
+    onlineRedeemEnabled: db.settings.onlinePointsRedeemEnabled !== false,
+    redeemMin: Math.min(1000000, Math.max(1, parseInt(db.settings.pointRedeemMin, 10) || 1)),
+    redeemMaxPercent: Math.min(100, Math.max(1, parseInt(db.settings.pointRedeemMaxPercent, 10) || 100)),
+    redeemYenPerPoint: 1,
   };
+}
+function pointsEarnSnapshot() {
+  const st = pointSettingsView();
+  return { enabled: st.enabled && st.onlineEarnEnabled, earnAmount: st.earnAmount, earnPoints: st.earnPoints };
 }
 function pointBalanceOf(memberId) {
   const member = db.members.find((m) => m.id === memberId);
@@ -1611,6 +1663,102 @@ function addPointEntry(member, type, points, purchaseAmount, memo, rate) {
     memo: entry.memo, source: 'ec', refEventId: entry.id,
   }, 'ec-points-' + entry.id);
   return entry;
+}
+const orderPointsUsed = (o) => Math.max(0, parseInt(o && o.pointsUsed, 10) || 0);
+function orderMember(o) {
+  if (!o || !o.memberId) return null;
+  const m = db.members.find((x) => x.id === o.memberId);
+  return m && !m.withdrawn ? m : null;
+}
+/* オンライン注文で確保した利用ポイントを返還する（冪等）。
+   退会済み会員には返さない（退会時に残高は失効済みのため） */
+function restoreOrderPointsUsed(order, reason) {
+  const used = orderPointsUsed(order);
+  if (!used || order.pointsUsedRestoredAt) return 0;
+  const member = orderMember(order);
+  order.pointsUsedRestoredAt = new Date().toISOString();
+  if (!member) return 0;
+  addPointEntry(member, 'adjust', used, null,
+    `ポイント返還（${reason || '注文キャンセル'}） ${order.number || ''}`.trim(), null);
+  return used;
+}
+/* キャンセルから戻した注文で、返還済みの利用ポイントを再度確保する。
+   残高が足りなければ false（呼び出し側で復帰を止める） */
+function redeductOrderPointsUsed(order) {
+  const used = orderPointsUsed(order);
+  if (!used || !order.pointsUsedRestoredAt) return true;
+  const member = orderMember(order);
+  if (!member || pointBalanceOf(member.id) < used) return false;
+  const entry = addPointEntry(member, 'use', -used, null,
+    `オンライン注文で利用 ${order.number || ''}`.trim(), null);
+  order.pointsUsedEntryId = entry.id;
+  order.pointsUsedRestoredAt = null;
+  return true;
+}
+/* オンライン注文のポイント付与（支払い確定時に1回だけ・冪等）。
+   対象額は注文確定時にスナップショットした pointsEarnBase（利用後の商品代金・税込換算） */
+function grantOnlineOrderPoints(order) {
+  if (!order || order.channel === 'store' || !order.onlinePointsEligible) return 0;
+  if (!order.paid || order.status === 'キャンセル') return 0;
+  if (Number(order.pointsGranted) > 0 && !order.pointsGrantRevokedAt) return Number(order.pointsGranted);
+  const member = orderMember(order);
+  if (!member) return 0;
+  const snap = order.pointsEarnSnapshot || pointsEarnSnapshot();
+  if (!snap.enabled) return 0;
+  const base = Math.max(0, parseInt(order.pointsEarnBase, 10) || 0);
+  const earned = Math.floor(base / Math.max(1, snap.earnAmount || 100)) * Math.max(1, snap.earnPoints || 1);
+  if (earned < 1) { order.pointsGranted = 0; return 0; }
+  const entry = addPointEntry(member, 'grant', earned, base,
+    `オンライン注文 ${order.number || ''}`.trim(), snap);
+  order.pointsGranted = earned;
+  order.pointEntryId = entry.id;
+  order.pointsGrantRevokedAt = null;
+  return earned;
+}
+/* 追加請求のポイント付与（支払い確定時に1回だけ・冪等。対象額＝請求額） */
+function grantAdditionalChargePoints(charge, order) {
+  if (!charge || !charge.onlinePointsEligible || charge.status !== 'paid') return 0;
+  if (Number(charge.pointsGranted) > 0 && !charge.pointsGrantRevokedAt) return Number(charge.pointsGranted);
+  if (!order || order.status === 'キャンセル') return 0;
+  const member = orderMember(order);
+  if (!member) return 0;
+  const snap = charge.pointsEarnSnapshot || pointsEarnSnapshot();
+  if (!snap.enabled) return 0;
+  const base = Math.max(0, yen(charge.amount));
+  const earned = Math.floor(base / Math.max(1, snap.earnAmount || 100)) * Math.max(1, snap.earnPoints || 1);
+  if (earned < 1) { charge.pointsGranted = 0; return 0; }
+  const entry = addPointEntry(member, 'grant', earned, base,
+    `追加請求 ${charge.number || ''}（注文 ${order.number || ''}）`, snap);
+  charge.pointsGranted = earned;
+  charge.pointEntryId = entry.id;
+  charge.pointsGrantRevokedAt = null;
+  return earned;
+}
+/* オンライン注文（＋追加請求）の付与取消。残高がマイナスになる場合も
+   台帳にそのまま残す（不足分が管理画面・履歴で分かる） */
+function revokeOnlineOrderPoints(order, reason) {
+  if (!order || order.channel === 'store') return 0;
+  const member = orderMember(order);
+  let revoked = 0;
+  if (Number(order.pointsGranted) > 0 && !order.pointsGrantRevokedAt) {
+    order.pointsGrantRevokedAt = new Date().toISOString();
+    if (member) {
+      addPointEntry(member, 'adjust', -Number(order.pointsGranted), null,
+        `ポイント付与取消（${reason || '注文キャンセル'}） ${order.number || ''}`.trim(), null);
+      revoked += Number(order.pointsGranted);
+    }
+  }
+  for (const c of additionalChargesOfOrder(order.id)) {
+    if (Number(c.pointsGranted) > 0 && !c.pointsGrantRevokedAt) {
+      c.pointsGrantRevokedAt = new Date().toISOString();
+      if (member) {
+        addPointEntry(member, 'adjust', -Number(c.pointsGranted), null,
+          `ポイント付与取消（${reason || '注文キャンセル'}） ${c.number || ''}（注文 ${order.number || ''}）`, null);
+        revoked += Number(c.pointsGranted);
+      }
+    }
+  }
+  return revoked;
 }
 function needMember(req, res) {
   const s = getSession(req, 'member');
@@ -1837,6 +1985,7 @@ function additionalChargeCustomerView(c) {
     amount: yen(c.amount), reason: c.reason || '', status: c.status,
     createdAt: c.createdAt, paidAt: c.paidAt || null, cancelledAt: c.cancelledAt || null,
     payMethod: c.payMethod || null,
+    pointsGranted: Number(c.pointsGranted) > 0 && !c.pointsGrantRevokedAt ? Number(c.pointsGranted) : 0,
   };
 }
 /* 店舗管理向け表現：Stripeの決済IDを含む（管理APIでのみ使う） */
@@ -1917,6 +2066,7 @@ function orderPublic(o) {
   delete c.stripeRefundId;
   delete c.refundError; // 返金失敗の詳細は店舗管理向け（お客様には要返金の有無だけ出す）
   delete c.packedAt; // 梱包済みは管理画面だけの作業メモ（マイページ・注文照会・公開APIには出さない）
+  delete c.pointEntryId; delete c.pointsUsedEntryId; // ポイント台帳の内部IDはお客様に出さない
   delete c.shippingReceipts; delete c.shippingReceiptsTotal; // 送料レシートも管理画面だけ
   c.paymentDeadlineAt = paymentDeadlineAt(o); // 未払い注文の支払い期限（対象外は null）
   return attachAdditionalCharges(c, o, false);
@@ -2490,6 +2640,7 @@ function formatJstDateTime(iso) {
 }
 function orderPaymentLabel(o) {
   if (o.channel === 'store') return o.paymentMethod || '現金';
+  if (o.payMethod === 'points') return 'ポイント払い';
   return o.payMethod === 'stripe' ? 'クレジットカード払い' : '銀行振込等';
 }
 function orderMemberNumberOf(o) {
@@ -2523,6 +2674,7 @@ function buildOrderReceipt(order, opts) {
   b.amount('小計', starYen(o.subtotal));
   if (yen(o.shippingFee) > 0) b.amount('送料' + (o.deliveryMethodName ? '（' + o.deliveryMethodName + '）' : ''), starYen(o.shippingFee));
   if (yen(o.packingFee) > 0) b.amount('梱包料金', starYen(o.packingFee));
+  if (orderPointsUsed(o) > 0) b.amount(`ポイント利用（${orderPointsUsed(o).toLocaleString('ja-JP')}ポイント）`, '-' + starYen(orderPointsUsed(o)));
   // 支払い済みの追加請求（送料差額等）も明細と合計に含める
   const paidChargesR = additionalChargesOfOrder(o.id).filter((c) => c.status === 'paid');
   for (const c of paidChargesR) b.amount('追加請求（' + (c.reason || '追加分') + '）', starYen(c.amount));
@@ -2541,8 +2693,9 @@ function buildOrderReceipt(order, opts) {
   if (memberNumber) {
     b.rule();
     b.line('会員番号：' + memberNumber);
-    if (granted > 0) b.line('付与ポイント：' + granted.toLocaleString('ja-JP') + 'ポイント');
-    if (balance != null && (o.channel === 'store' || granted > 0)) {
+    if (orderPointsUsed(o) > 0) b.line('利用ポイント：' + orderPointsUsed(o).toLocaleString('ja-JP') + 'ポイント');
+    if (granted > 0 && !o.pointsGrantRevokedAt) b.line('付与ポイント：' + granted.toLocaleString('ja-JP') + 'ポイント');
+    if (balance != null && (o.channel === 'store' || granted > 0 || orderPointsUsed(o) > 0)) {
       b.line('ポイント残高：' + yen(balance).toLocaleString('ja-JP') + 'ポイント');
     }
   }
@@ -2578,6 +2731,7 @@ function buildOrderInvoice(order, opts) {
   }
   if (yen(o.shippingFee) > 0) b.amount('送料' + (o.deliveryMethodName ? '（' + o.deliveryMethodName + '）' : ''), starYen(o.shippingFee));
   if (yen(o.packingFee) > 0) b.amount('梱包料金', starYen(o.packingFee));
+  if (orderPointsUsed(o) > 0) b.amount(`ポイント利用（${orderPointsUsed(o).toLocaleString('ja-JP')}ポイント）`, '-' + starYen(orderPointsUsed(o)));
   // 支払い済みの追加請求（送料差額等）も明細と合計に含める（金額は税込として扱う）
   const paidChargesI = additionalChargesOfOrder(o.id).filter((c) => c.status === 'paid');
   for (const c of paidChargesI) b.amount('追加請求（' + (c.reason || '追加分') + '）', starYen(c.amount));
@@ -2690,12 +2844,18 @@ adminEmail: s.adminEmail, siteUrl: s.siteUrl,
 events: {...s.events},
 eventDefs: EMAIL_EVENTS,
 log: (db.emailLog || []).slice(0, 20),
+registerVerifyEnabled: regVerifySettingEnabled(), // 会員登録時のメール認証の設定
+registerVerifyActive: regVerifyActive(), // 実際に認証コードを送る状態か
+registerVerifyBypassed: regVerifyBypassed(), // ONだがメール未設定で認証なし登録になっている状態
 };
 }
 function resetEmailSettings() {
 db.settings.email = defaultEmailSettings();
 db.emailLog = [];
 emailQueue.length = 0;
+// 会員登録の仮登録と認証設定も所有者に紐付くため、譲渡用リセットで消去・初期値に戻す
+db.pendingRegistrations = [];
+db.settings.emailVerifyOnRegister = true;
 }
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const emailAddrOk = (v) => typeof v === 'string' && v.length <= 254 && EMAIL_RE.test(v.trim());
@@ -2828,6 +2988,224 @@ const s = normalizeEmailSettings();
 if (!s.adminEmail) return false;
 return queueEmail({ event, to: s.adminEmail, subject: '\u3010\u5e97\u8217\u901a\u77e5\u3011' + subject, text});
 }
+
+/* ---- 会員登録時のメール認証コード ----
+登録フォーム送信時に6桁コードをメールで送り、正しいコード入力で初めて会員を作成する。
+設定「会員登録時のメール認証」（settings.emailVerifyOnRegister、初期値ON）がONでも、
+Resendが未設定／無効／送信元未設定の間は自動でバイパスし、従来どおり認証なしで
+登録できる（複製先でメール設定が無いまま登録が止まらないため）。その状態は管理画面の
+メール通知カードに注意表示する。ログイン時のコード（2段階認証）は従来どおり無し。
+コードはハッシュのみ保存し、メール本文・送信ログ・公開API・管理画面には出さない。
+仮登録（pendingRegistrations）はパスワードをハッシュ化した状態で30分だけ保持する */
+function regVerifySettingEnabled() {
+return!(db && db.settings) || db.settings.emailVerifyOnRegister!== false;
+}
+function regVerifyActive() {
+if (!regVerifySettingEnabled()) return false;
+const s = normalizeEmailSettings();
+return!!(s.enabled && s.apiKey && s.fromAddress);
+}
+function regVerifyBypassed() {
+return regVerifySettingEnabled() &&!regVerifyActive();
+}
+function regVerifyCodeTtlMs() {
+const v = Number(process.env.REG_VERIFY_CODE_TTL_MS);
+return Number.isFinite(v) && v > 0? v: 10 * 60 * 1000; // コード有効期限10分（環境変数はテスト用）
+}
+function regVerifyPendingTtlMs() {
+const v = Number(process.env.REG_VERIFY_PENDING_TTL_MS);
+return Number.isFinite(v) && v > 0? v: 30 * 60 * 1000; // 仮登録の保持30分（環境変数はテスト用）
+}
+function regVerifyResendCooldownMs() {
+const v = Number(process.env.REG_VERIFY_RESEND_COOLDOWN_MS);
+return Number.isFinite(v) && v >= 0 && process.env.REG_VERIFY_RESEND_COOLDOWN_MS!== undefined? v: 60 * 1000; // 再送は60秒間隔（環境変数はテスト用）
+}
+const REG_VERIFY_MAX_ATTEMPTS = 5; // コード入力は5回まで
+const REG_VERIFY_MAX_SENDS = 5; // 1つの仮登録への送信は5通まで
+function ensurePendingRegistrations() {
+if (!Array.isArray(db.pendingRegistrations)) db.pendingRegistrations = [];
+const now = Date.now();
+db.pendingRegistrations = db.pendingRegistrations.filter((p) =>
+p && typeof p === 'object' && typeof p.id === 'string' && typeof p.email === 'string'
+&& p.profile && typeof p.profile === 'object' && typeof p.profile.passHash === 'string'
+&& typeof p.codeHash === 'string' && Number(p.expiresAt) > now);
+return db.pendingRegistrations;
+}
+function regVerifyCodeHash(pendingId, code) {
+return crypto.createHash('sha256').update(String(pendingId) + ':' + String(code)).digest('hex');
+}
+/* コード送信のレート制限（メールアドレスごと1時間5通／IPごと1時間20通）。
+記録はメモリ上のみで、コード自体は記録しない */
+const regVerifySendLog = new Map();
+function regVerifyRateLimited(req, email) {
+const now = Date.now();
+const fwd = String((req && req.headers && req.headers['x-forwarded-for']) || '').split(',')[0].trim();
+const ip = fwd || String((req && req.socket && req.socket.remoteAddress) || 'unknown');
+const keys = [['mail:' + String(email).toLowerCase(), 5], ['ip:' + ip, 20]];
+for (const [key, limit] of keys) {
+const arr = (regVerifySendLog.get(key) || []).filter((t) => now - t < 60 * 60 * 1000);
+regVerifySendLog.set(key, arr);
+if (arr.length >= limit) return true;
+}
+for (const [key] of keys) regVerifySendLog.get(key).push(now);
+return false;
+}
+/* 認証コードを1通送る。結果をその場で返し、失敗したら登録を進めない。
+送信ログには宛先・件名・成否だけを残し、コードは絶対に入れない */
+async function sendRegisterVerifyCode(email, code) {
+const s = normalizeEmailSettings();
+const shop = (db.settings && db.settings.shopName) || 'カードショップ';
+const fromName = (s.fromName || shop).replace(/[<>"\r\n]/g, '').trim() || shop;
+const minutes = Math.max(1, Math.round(regVerifyCodeTtlMs() / 60000));
+const subject = '会員登録の認証コード';
+const text = shop + ' の会員登録ありがとうございます。\n\n'
++ '認証コード：' + code + '\n\n'
++ 'サイトの登録画面にこの6桁のコードを入力してください。\n'
++ 'コードの有効期限は' + minutes + '分です。期限を過ぎた場合は、登録画面の「コードを再送する」から新しいコードを受け取ってください。\n\n'
++ '※このメールに心当たりがない場合は、無視してください。登録は完了しません。\n'
++ '※認証コードを他の人に教えないでください。\n\n――\n' + shop + '\n※このメールは送信専用です。\n';
+const html = '<div style="font-family:sans-serif;line-height:1.7;color:#222">'
++ emailEsc(text).replace(/\n/g, '<br>') + '</div>';
+try {
+const r = await resendSendOnce({
+from: fromName + ' <' + s.fromAddress.trim() + '>', to: [email], subject, text, html,
+});
+emailLogPush({ at: new Date().toISOString(), event: 'registerVerify', to: email, subject, ok: true, id: r.id || '', error: ''});
+return { ok: true};
+} catch (e) {
+const error = String((e && e.message) || e);
+emailLogPush({ at: new Date().toISOString(), event: 'registerVerify', to: email, subject, ok: false, id: '', error});
+return { ok: false, error};
+}
+}
+/* 仮登録へ新しいコードを発行して送る。送信できたときだけコード・送信回数を確定する */
+async function issueRegisterVerifyCode(req, pending) {
+if (regVerifyRateLimited(req, pending.email)) {
+return { ok: false, status: 429, error: '認証コードの送信回数が上限に達しました。時間をおいて再度お試しください'};
+}
+const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+const sent = await sendRegisterVerifyCode(pending.email, code);
+if (!sent.ok) {
+return { ok: false, status: 502, error: '認証コードの送信に失敗しました。メールアドレスをご確認のうえ、再度お試しください'};
+}
+pending.codeHash = regVerifyCodeHash(pending.id, code);
+pending.codeExpiresAt = Date.now() + regVerifyCodeTtlMs();
+pending.lastSentAt = Date.now();
+pending.sendCount = (Number(pending.sendCount) || 0) + 1;
+pending.attempts = 0;
+return { ok: true};
+}
+function regVerifyWaitSeconds(pending) {
+const wait = Math.ceil((Number(pending.lastSentAt || 0) + regVerifyResendCooldownMs() - Date.now()) / 1000);
+return wait > 0? wait: 0;
+}
+/* 登録の開始：認証が有効なら仮登録を作ってコードを送り、無効・バイパス時はその場で登録する */
+async function startRegistration(req, res, profile) {
+if (!regVerifyActive()) {
+const m = completeRegistration(profile, null);
+return send(res, 200, { ok: true, token: createSession('member', m.id), member: memberPublic(m)});
+}
+if (!emailAddrOk(profile.email)) {
+return send(res, 400, { ok: false, error: 'メールアドレスの形式が正しくありません'});
+}
+const pendings = ensurePendingRegistrations();
+let pending = pendings.find((p) => p.email === profile.email) || null;
+if (pending) {
+const wait = regVerifyWaitSeconds(pending);
+if (wait > 0) {
+return send(res, 429, { ok: false, error: '認証コードを送信済みです。' + wait + '秒ほど待ってから再送してください', verificationRequired: true, email: profile.email, retryAfterSeconds: wait});
+}
+if ((Number(pending.sendCount) || 0) >= REG_VERIFY_MAX_SENDS) {
+return send(res, 429, { ok: false, error: '認証コードの送信回数が上限に達しました。時間をおいて最初から登録し直してください'});
+}
+pending.profile = profile; // 入力し直した内容で仮登録を更新する
+pending.expiresAt = Date.now() + regVerifyPendingTtlMs();
+} else {
+pending = {
+id: uid(), email: profile.email, profile, codeHash: '', codeExpiresAt: 0,
+attempts: 0, sendCount: 0, lastSentAt: 0,
+createdAt: new Date().toISOString(), expiresAt: Date.now() + regVerifyPendingTtlMs(),
+};
+pendings.push(pending);
+}
+const issued = await issueRegisterVerifyCode(req, pending);
+if (!issued.ok) {
+// 送れなかった仮登録は残さない（再送で使える既存の仮登録は、旧コードのまま残す）
+if (!pending.sendCount) db.pendingRegistrations = pendings.filter((p) => p!== pending);
+saveDB();
+return send(res, issued.status, { ok: false, error: issued.error});
+}
+saveDB();
+return send(res, 200, {
+ok: true, verificationRequired: true, email: profile.email,
+codeExpiresInMinutes: Math.max(1, Math.round(regVerifyCodeTtlMs() / 60000)),
+resendAfterSeconds: Math.round(regVerifyResendCooldownMs() / 1000),
+});
+}
+route('POST', '/api/member/register/verify', async (req, res) => {
+const b = await readBody(req);
+const email = String(b.email || '').trim();
+const code = String(b.code || '').trim();
+const pendings = ensurePendingRegistrations();
+const pending = pendings.find((p) => p.email === email) || null;
+if (!pending) {
+saveDB();
+return send(res, 400, { ok: false, error: '登録手続きが見つかりません（有効期限切れの可能性があります）。最初から登録し直してください'});
+}
+if (!/^\d{6}$/.test(code)) return send(res, 400, { ok: false, error: '6桁の認証コードを入力してください'});
+if (Date.now() > Number(pending.codeExpiresAt || 0)) {
+return send(res, 400, { ok: false, error: '認証コードの有効期限が切れています。「コードを再送する」から新しいコードを受け取ってください'});
+}
+const expected = Buffer.from(pending.codeHash, 'hex');
+const actual = Buffer.from(regVerifyCodeHash(pending.id, code), 'hex');
+const match = expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+if (!match) {
+pending.attempts = (Number(pending.attempts) || 0) + 1;
+if (pending.attempts >= REG_VERIFY_MAX_ATTEMPTS) {
+db.pendingRegistrations = pendings.filter((p) => p!== pending);
+saveDB();
+return send(res, 400, { ok: false, error: '認証コードの入力回数が上限に達しました。最初から登録し直してください'});
+}
+saveDB();
+return send(res, 400, { ok: false, error: '認証コードが違います。あと' + (REG_VERIFY_MAX_ATTEMPTS - pending.attempts) + '回入力できます'});
+}
+if (memberEmailTaken(pending.email)) {
+db.pendingRegistrations = pendings.filter((p) => p!== pending);
+saveDB();
+return send(res, 400, { ok: false, error: 'そのメールアドレスは登録済みです'});
+}
+const profile = pending.profile;
+db.pendingRegistrations = pendings.filter((p) => p!== pending); // コードは1回だけ使える
+const m = completeRegistration(profile, new Date().toISOString());
+send(res, 200, { ok: true, token: createSession('member', m.id), member: memberPublic(m)});
+});
+route('POST', '/api/member/register/resend', async (req, res) => {
+const b = await readBody(req);
+const email = String(b.email || '').trim();
+const pendings = ensurePendingRegistrations();
+const pending = pendings.find((p) => p.email === email) || null;
+if (!pending) {
+saveDB();
+return send(res, 400, { ok: false, error: '登録手続きが見つかりません（有効期限切れの可能性があります）。最初から登録し直してください'});
+}
+const wait = regVerifyWaitSeconds(pending);
+if (wait > 0) {
+return send(res, 429, { ok: false, error: '再送は' + wait + '秒後にできます', retryAfterSeconds: wait});
+}
+if ((Number(pending.sendCount) || 0) >= REG_VERIFY_MAX_SENDS) {
+return send(res, 429, { ok: false, error: '認証コードの送信回数が上限に達しました。時間をおいて最初から登録し直してください'});
+}
+pending.expiresAt = Date.now() + regVerifyPendingTtlMs();
+const issued = await issueRegisterVerifyCode(req, pending);
+if (!issued.ok) { saveDB(); return send(res, issued.status, { ok: false, error: issued.error});}
+saveDB();
+send(res, 200, {
+ok: true, verificationRequired: true, email,
+codeExpiresInMinutes: Math.max(1, Math.round(regVerifyCodeTtlMs() / 60000)),
+resendAfterSeconds: Math.round(regVerifyResendCooldownMs() / 1000),
+});
+});
+
 const emailYen = (n) => '¥' + yen(n).toLocaleString('ja-JP');
 
 /* メール通知設定 API（店舗管理のみ）。キーは再表示しない */
@@ -2846,6 +3224,7 @@ if (!/^re_[A-Za-z0-9_-]+$/.test(key)) return send(res, 400, { ok: false, error: 
 s.apiKey = key;
 }
 if (b.enabled!== undefined) s.enabled =!!b.enabled;
+if (b.registerVerifyEnabled!== undefined) db.settings.emailVerifyOnRegister =!!b.registerVerifyEnabled; // 会員登録時のメール認証
 if (b.fromName!== undefined) s.fromName = String(b.fromName).replace(/[<>"\r\n]/g, '').trim().slice(0, 60);
 if (b.fromAddress!== undefined) {
 const v = String(b.fromAddress).trim();
@@ -3442,6 +3821,8 @@ route('GET', '/api/public', async (req, res) => {
     prefectures: PREFECTURES,
     areas: AREAS,
     stripeEnabled: stripeEnabled(),
+    points: pointSettingsView(), // ポイント設定のみ（残高は含めない。獲得予定・利用条件の表示用）
+    memberRegisterEmailVerify: regVerifyActive(), // 会員登録時に認証コードを送るか（登録画面の案内表示用）
     rankTiers: rankTiersView(), // ランク名・条件（商品のランク制限バッジ表示とマイページ表示用）
     // 落札者専用の非公開商品（prizeFor 付き）は通常の商品一覧・カテゴリに出さない
     products: db.products.filter((p) => p.active && !p.prizeFor).map(publicProduct),
@@ -3451,23 +3832,39 @@ route('GET', '/api/public', async (req, res) => {
       .map((n) => ({ id: n.id, title: n.title, body: n.body, createdAt: n.createdAt, updatedAt: n.updatedAt })),
   });
 });
+function memberEmailTaken(email) {
+  return db.members.some((m) => !m.withdrawn && m.email === email);
+}
+/* 会員レコードを作成する（認証コード確認後、または認証バイパス時の登録確定）。
+   emailVerifiedAt は認証コードを確認できた場合のみ入り、それ以外は null（未認証） */
+function completeRegistration(profile, emailVerifiedAt) {
+  const m = {
+    id: uid(), memberNumber: nextMemberNumber(), name: profile.name, email: profile.email, phone: profile.phone,
+    postal: profile.postal || '', prefecture: profile.prefecture || '', address: profile.address || '',
+    passHash: profile.passHash, createdAt: new Date().toISOString(), agreedAt: profile.agreedAt || new Date().toISOString(),
+    emailVerifiedAt: emailVerifiedAt || null,
+    withdrawn: false, withdrawnAt: null,
+  };
+  db.members.push(m); saveDB();
+  linkEnqueueProfile(m);
+  return m;
+}
 route('POST', '/api/member/register', async (req, res) => {
   const b = await readBody(req);
   if (!b.name || !b.email || !b.phone || !b.password || String(b.password).length < 4) return send(res, 400, { ok: false, error: '名前・メール・電話・4文字以上のパスワードが必要です' });
   // 利用規約・プライバシーポリシーへの同意は必須（サーバー側でも検証する）
   if (b.agreed !== true) return send(res, 400, { ok: false, error: '利用規約とプライバシーポリシーへの同意が必要です' });
-  if (db.members.some((m) => !m.withdrawn && m.email === b.email)) return send(res, 400, { ok: false, error: 'そのメールアドレスは登録済みです' });
-  const m = {
-    id: uid(), memberNumber: nextMemberNumber(), name: b.name, email: b.email, phone: b.phone,
+  const email = String(b.email).trim();
+  if (memberEmailTaken(email)) return send(res, 400, { ok: false, error: 'そのメールアドレスは登録済みです' });
+  // パスワードは仮登録の時点ですぐハッシュ化し、平文は保持・送信・記録しない
+  const profile = {
+    name: b.name, email, phone: b.phone,
     postal: typeof b.postal === 'string' ? b.postal.trim() : '',
     prefecture: PREFECTURES.includes(b.prefecture) ? b.prefecture : '',
     address: typeof b.address === 'string' ? b.address.trim() : '',
-    passHash: hashPassword(b.password), createdAt: new Date().toISOString(), agreedAt: new Date().toISOString(),
-    withdrawn: false, withdrawnAt: null,
+    passHash: hashPassword(b.password), agreedAt: new Date().toISOString(),
   };
-  db.members.push(m); saveDB();
-  linkEnqueueProfile(m);
-  send(res, 200, { ok: true, token: createSession('member', m.id), member: memberPublic(m) });
+  await startRegistration(req, res, profile);
 });
 route('POST', '/api/member/login', async (req, res) => {
   const b = await readBody(req);
@@ -3554,6 +3951,7 @@ route('POST', '/api/member/withdraw', async (req, res) => {
   // 会員番号は「退会済み」として記録に残して廃止扱いにし、カウンタを戻さないため再利用されない
   m.name = WITHDRAWN_NAME;
   m.email = ''; m.phone = ''; m.postal = ''; m.prefecture = ''; m.address = '';
+  m.emailVerifiedAt = null;
   m.passHash = null;
   m.withdrawn = true; m.withdrawnAt = new Date().toISOString();
   // この会員のセッションをすべて無効化する（即時ログアウト）
@@ -4010,9 +4408,63 @@ route('POST', '/api/orders', async (req, res) => {
   // 送料無料の条件を満たしても梱包料金は請求する。内訳もスナップショット保存する
   const { packingFee, breakdown: packingBreakdown } = packingForOrder(method,
     mergedItems.map((it) => ({ product: db.products.find((x) => x.id === it.productId), qty: it.qty })));
-  // 消費税：税別明細の合計＋（全体設定が税別なら送料＋梱包料金）を課税対象として10%（切り捨て）を1回だけ加える。
+  /* ポイント利用（会員のみ・1ポイント=1円）：商品小計に対する上限%まで。
+     送料・梱包料金には使えない。値引きは税別／税込明細へ金額比で按分し、
+     税別分だけ課税対象額を減らして消費税を計算し直す。
+     利用分は注文確定時に台帳から差し引いて確保する（二重使用防止） */
+  const pointSettings = pointSettingsView();
+  let pointsUsed = 0;
+  if (b.pointsUsed !== undefined && b.pointsUsed !== null && b.pointsUsed !== '') {
+    const v = Number(b.pointsUsed);
+    if (!Number.isInteger(v) || v < 0) return send(res, 400, { ok: false, error: '使用ポイントは0以上の整数で入力してください' });
+    pointsUsed = v;
+  }
+  if (pointsUsed > 0) {
+    if (!m || m.withdrawn) return send(res, 400, { ok: false, error: 'ポイントを使うにはログインが必要です' });
+    if (!pointSettings.enabled || !pointSettings.onlineRedeemEnabled) {
+      return send(res, 400, { ok: false, error: 'オンライン注文でのポイント利用は現在停止中です' });
+    }
+    if (pointsUsed < pointSettings.redeemMin) {
+      return send(res, 400, { ok: false, error: `ポイントは${pointSettings.redeemMin.toLocaleString('ja-JP')}ポイントから使えます` });
+    }
+    const maxByPercent = Math.floor(subtotal * pointSettings.redeemMaxPercent / 100);
+    if (pointsUsed > maxByPercent) {
+      return send(res, 400, { ok: false, error: `この注文で使えるポイントは商品小計の${pointSettings.redeemMaxPercent}%まで（最大 ${maxByPercent.toLocaleString('ja-JP')} ポイント）です` });
+    }
+    const balance = pointBalanceOf(m.id);
+    if (pointsUsed > balance) {
+      return send(res, 400, { ok: false, error: `ポイント残高が不足しています（残高 ${balance.toLocaleString('ja-JP')} ポイント）` });
+    }
+  }
+  const exclItemBase = items.reduce((sum, it) => sum + (it.taxMode === 'excl' ? it.unitPrice * it.qty : 0), 0);
+  const inclItemBase = subtotal - exclItemBase;
+  const pointsOnExcl = subtotal > 0 ? Math.round(pointsUsed * exclItemBase / subtotal) : 0;
+  const discountedExclBase = Math.max(0, exclItemBase - pointsOnExcl);
+  const discountedInclBase = Math.max(0, inclItemBase - (pointsUsed - pointsOnExcl));
+  // 消費税：ポイント利用後の税別明細＋（全体設定が税別なら送料＋梱包料金）を課税対象として10%（切り捨て）を1回だけ加える。
   // 区分サマリー・課税対象額・税額をスナップショットとして保存し、後から設定を変えても過去の注文は変わらない
-  const { taxMode, taxableBase, taxAmount } = orderTaxCalc(items, shippingFee, siteTaxMode, packingFee);
+  const discountedItems = items.map((it) => ({ ...it }));
+  const { taxMode, taxableBase, taxAmount } = (() => {
+    const fees = Math.max(0, shippingFee) + Math.max(0, packingFee);
+    const base = discountedExclBase + (siteTaxMode === 'excl' ? fees : 0);
+    const hasExcl = discountedItems.some((it) => it.taxMode === 'excl');
+    const hasIncl = discountedItems.some((it) => it.taxMode !== 'excl');
+    const taxed = hasExcl || (siteTaxMode === 'excl' && fees > 0);
+    const untaxed = hasIncl || (siteTaxMode === 'incl' && fees > 0);
+    return {
+      taxMode: !taxed ? 'incl' : (!untaxed ? 'excl' : 'mixed'),
+      taxableBase: base,
+      taxAmount: Math.floor(Math.max(0, base) / 10),
+    };
+  })();
+  /* ポイント付与の対象額：ポイント利用後の商品代金（税込換算）。
+     税込明細はそのまま、税別明細は利用後の額＋その分の消費税（切り捨て）。
+     送料・梱包料金は対象に含めない */
+  const pointsEarnBase = discountedInclBase + discountedExclBase + Math.floor(discountedExclBase / 10);
+  const orderTotal = subtotal - pointsUsed + shippingFee + packingFee + taxAmount;
+  if (pointsUsed > 0 && stripeEnabled() && orderTotal > 0 && orderTotal < 50) {
+    return send(res, 400, { ok: false, error: 'カード決済は50円からです。使用ポイントを減らして合計を50円以上にするか、ポイントで全額（送料・梱包料金含む）をお支払いください' });
+  }
   db.settings.orderSeq += 1;
   const order = {
     id: uid(), number: 'EC-' + String(db.settings.orderSeq).padStart(6, '0'),
@@ -4024,9 +4476,13 @@ route('POST', '/api/orders', async (req, res) => {
     parcelSize, shippingSize,
     parcelTotalQty: sizeUp.totalQty, parcelSizeUnits: sizeUp.units, parcelSmallQty: sizeUp.smallQty, parcelSmallUnits: sizeUp.smallUnits, effectiveParcelSize: sizeUp.effectiveSize,
     subtotal, shippingFee, packingFee, packingBreakdown, taxMode, taxableBase, taxAmount,
-    total: subtotal + shippingFee + packingFee + taxAmount,
+    pointsUsed, pointsDiscount: pointsUsed, pointsEarnBase,
+    onlinePointsEligible: !!m, pointsEarnSnapshot: pointsEarnSnapshot(),
+    pointsGranted: 0, pointEntryId: null, pointsUsedEntryId: null,
+    pointsUsedRestoredAt: null, pointsGrantRevokedAt: null,
+    total: orderTotal,
     status: '注文受付',
-    payMethod: stripeEnabled() ? 'stripe' : 'order-only',
+    payMethod: (orderTotal === 0 && pointsUsed > 0) ? 'points' : (stripeEnabled() ? 'stripe' : 'order-only'),
     paid: false, paidAt: null, stripeSessionId: null, stockDeducted: false,
     cancelReason: '', cancelledAt: null, autoCancelled: false,
     refundRequired: false, refundError: '', refundedAt: null,
@@ -4035,8 +4491,26 @@ route('POST', '/api/orders', async (req, res) => {
   };
   // 在庫は支払いが確定するまで減らさない（未払いの間は確保しない）。
   // 注文のみモードでも同じで、店舗が入金確認して支払い済みにした時点で減る
-   db.orders.push(order); saveDB();
- emailOrderReceived(order); // メール通知（失敗しても注文は成立する）
+  db.orders.push(order);
+  // 利用ポイントは注文確定時に差し引いて確保する（未払いの間も二重に使えない）
+  if (pointsUsed > 0 && m) {
+    const entry = addPointEntry(m, 'use', -pointsUsed, null,
+      `オンライン注文で利用（未払い） ${order.number}`, null);
+    order.pointsUsedEntryId = entry.id;
+  }
+  /* 合計0円（ポイントで商品代金・送料・梱包料金・消費税まで全額支払い）の注文は
+     Stripeを通さず、その場で支払い済みにして在庫を減らし、ポイントも付与する */
+  const zeroTotalPaid = order.total === 0 && pointsUsed > 0;
+  if (zeroTotalPaid) {
+    order.paid = true;
+    order.paidAt = new Date().toISOString();
+    order.status = '支払い済み';
+    deductStock(order);
+    grantOnlineOrderPoints(order);
+  }
+  saveDB();
+  emailOrderReceived(order); // メール通知（失敗しても注文は成立する）
+  if (zeroTotalPaid) { emailOrderPaid(order); linkOrderPaid(order); cancelUnfulfillableUnpaidOrders(order.id); }
  linkPushOrderStock(order); // 連携在庫の状況を買取サイトへ送る
   // オークション落札分の注文なら、オークション側に注文IDを記録して「手続き完了」にする
   for (const it of items) {
@@ -4051,7 +4525,7 @@ route('POST', '/api/orders', async (req, res) => {
   // （画面側はこのURLへ自動で遷移し、お客様がボタンを押す必要はない）。
   // セッション作成に失敗しても注文自体は残し、理由（checkoutError）を返して、
   // 完了画面の「支払いに進む」ボタンから後で支払えるようにする
-  const stripe = stripeClient();
+  const stripe = order.total > 0 ? stripeClient() : null;
   if (stripe) {
     try {
       const session = await createCheckoutSession(stripe, reqOrigin(req), order);
@@ -4083,10 +4557,38 @@ route('POST', '/api/orders/lookup', async (req, res) => {
    注文確定時の自動遷移（POST /api/orders）と、完了画面・注文状況確認からの
    手動の支払い開始（POST /api/orders/checkout）で共用する */
 async function createCheckoutSession(stripe, origin, o) {
-  const lineItems = o.items.map((it) => ({
-    price_data: { currency: 'jpy', product_data: { name: it.name }, unit_amount: it.unitPrice },
-    quantity: it.qty,
-  }));
+  /* ポイント利用時は値引きを明細へ金額比で按分する（Stripeはマイナス明細不可のため）。
+     按分の端数は最後の明細で調整し、明細合計が「商品小計−ポイント利用」と
+     1円単位で一致するようにする。利用なしは従来どおり単価×数量 */
+  const used = orderPointsUsed(o);
+  let lineItems;
+  if (used > 0) {
+    const subtotal = Math.max(0, yen(o.subtotal));
+    let allocated = 0;
+    lineItems = o.items.map((it, idx) => {
+      const lineTotal = yen(it.unitPrice) * yen(it.qty);
+      const discount = idx === o.items.length - 1
+        ? used - allocated
+        : (subtotal > 0 ? Math.round(used * lineTotal / subtotal) : 0);
+      allocated += discount;
+      return {
+        price_data: {
+          currency: 'jpy',
+          product_data: { name: (it.name + (yen(it.qty) > 1 ? ` ×${yen(it.qty)}` : '')).slice(0, 120) },
+          unit_amount: Math.max(0, lineTotal - discount),
+        },
+        quantity: 1,
+      };
+    }).filter((li) => li.price_data.unit_amount > 0);
+    if (!lineItems.length) {
+      lineItems = [{ price_data: { currency: 'jpy', product_data: { name: '商品代金（ポイント利用後）' }, unit_amount: 0 }, quantity: 1 }];
+    }
+  } else {
+    lineItems = o.items.map((it) => ({
+      price_data: { currency: 'jpy', product_data: { name: it.name }, unit_amount: it.unitPrice },
+      quantity: it.qty,
+    }));
+  }
   if (o.shippingFee > 0) lineItems.push({
     price_data: { currency: 'jpy', product_data: { name: '送料' }, unit_amount: o.shippingFee },
     quantity: 1,
@@ -4140,6 +4642,8 @@ async function settlePaidOrderSession(stripe, o, session) {
       refundError = '決済IDが取得できませんでした';
     }
     restoreStock(o); // 在庫を減らしていた場合だけ戻す（通常は未払いのため減らしていない）
+    restoreOrderPointsUsed(o, '売り切れキャンセル'); // 確保していた利用ポイントを返す
+    revokeOnlineOrderPoints(o, '売り切れキャンセル');
     o.paid = false;
     o.status = 'キャンセル';
     o.autoCancelled = true;
@@ -4172,6 +4676,7 @@ completeOrderMessageThreads(o);
 o.paidAt = o.paidAt || new Date().toISOString();
 if (o.status === '注文受付') o.status = '支払い済み';
 deductStock(o); // 在庫は支払いが確定したこの時点で減らす
+grantOnlineOrderPoints(o); // オンライン注文のポイント付与（1回だけ）
 emailOrderPaid(o); // メール通知（支払い完了）
   linkOrderPaid(o); linkPushOrderStock(o);
   // この支払いで売り切れて満たせなくなった他の未払い注文は強制キャンセルする
@@ -4189,6 +4694,9 @@ route('POST', '/api/orders/checkout', async (req, res) => {
   const o = findCustomerOrder(req, b.number, b.phone);
   if (!o) return send(res, 404, { ok: false, error: '注文が見つかりません' });
   if (o.paid && o.status !== 'キャンセル') return send(res, 400, { ok: false, error: 'この注文はお支払い済みです' });
+  if (yen(o.total) === 0 && orderPointsUsed(o) > 0 && o.status !== 'キャンセル') {
+    return send(res, 400, { ok: false, error: 'この注文はポイントでお支払い済みです', order: orderPublic(o) });
+  }
   // 既に開いているセッションがあれば再利用する（二重の決済リンクで二重に払わせない）。
   // 既に支払われていた場合はここで確定処理に倒す（売り切れなら返金＋キャンセル）
   if (o.stripeSessionId) {
@@ -4311,6 +4819,8 @@ route('POST', '/api/admin/orders/:id/additional-charges', async (req, res, p) =>
     amount, reason, status: 'unpaid',
     createdAt: new Date().toISOString(), paidAt: null, cancelledAt: null,
     payMethod: null, stripeSessionId: null, stripePaymentIntentId: null, messageThreadId: null,
+    onlinePointsEligible: !!order.memberId, pointsGranted: 0, pointEntryId: null,
+    pointsGrantRevokedAt: null, pointsEarnSnapshot: pointsEarnSnapshot(),
   };
   db.additionalCharges.push(charge);
   if (b.sendMessage !== false) {
@@ -4357,6 +4867,7 @@ route('POST', '/api/admin/additional-charges/:id/mark-paid', async (req, res, p)
   charge.paidAt = new Date().toISOString();
   charge.payMethod = 'manual';
   const order = db.orders.find((o) => o.id === charge.orderId);
+  if (order) grantAdditionalChargePoints(charge, order);
   if (order) {
     sendOrderShopMessage(order, `追加請求のお支払い確認（注文番号 ${order.number}）`,
       `注文番号 ${order.number} の追加請求（${charge.reason}・${yen(charge.amount).toLocaleString('ja-JP')}円）のお支払いを確認いたしました。ありがとうございました。`);
@@ -4390,6 +4901,7 @@ route('POST', '/api/orders/additional-charges/checkout', async (req, res) => {
         charge.paidAt = charge.paidAt || new Date().toISOString();
         charge.payMethod = 'stripe';
         charge.stripePaymentIntentId = typeof existing.payment_intent === 'string' ? existing.payment_intent : charge.stripePaymentIntentId;
+        grantAdditionalChargePoints(charge, order);
         saveDB();
         return send(res, 400, { ok: false, error: 'この追加請求はお支払い済みです' });
       }
@@ -4439,6 +4951,7 @@ route('POST', '/api/orders/additional-charges/verify', async (req, res) => {
       charge.paidAt = new Date().toISOString();
       charge.payMethod = 'stripe';
       charge.stripePaymentIntentId = typeof session.payment_intent === 'string' ? session.payment_intent : null;
+      grantAdditionalChargePoints(charge, order);
       saveDB();
       return send(res, 200, { ok: true, paid: true, charge: additionalChargeCustomerView(charge), order: orderPublic(order) });
     }
@@ -4513,6 +5026,8 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.settings.taxMode = 'incl'; // 価格表示もデフォルト（消費税込み）に戻す
   // ポイント設定も店舗ポリシーとして初期値に戻す（データ保持時は残高・履歴はそのまま残る）
   db.settings.pointsEnabled = true; db.settings.pointEarnAmount = 100; db.settings.pointEarnPoints = 1;
+  db.settings.onlinePointsEarnEnabled = true; db.settings.onlinePointsRedeemEnabled = true;
+  db.settings.pointRedeemMin = 1; db.settings.pointRedeemMaxPercent = 100;
   for (const t of normalizeRankTiers(db.rankTiers)) deleteUploadFile(t.icon); // ランクアイコン画像も消去する
   db.rankTiers = defaultRankTiers(); // 会員ランク設定も初期値に戻す（商品ごとの制限はデータ保持時はそのまま）
   // CloudPRNT のトークンは所有者に紐付く秘密のため、データ保持モードでも必ず無効化・消去する。
@@ -4568,6 +5083,10 @@ route('GET', '/api/admin/overview', async (req, res) => {
       pointsEnabled: pointSettingsView().enabled,
       pointEarnAmount: pointSettingsView().earnAmount,
       pointEarnPoints: pointSettingsView().earnPoints,
+      onlinePointsEarnEnabled: pointSettingsView().onlineEarnEnabled,
+      onlinePointsRedeemEnabled: pointSettingsView().onlineRedeemEnabled,
+      pointRedeemMin: pointSettingsView().redeemMin,
+      pointRedeemMaxPercent: pointSettingsView().redeemMaxPercent,
       label72295: normalizeLabel72295(s.label72295),
     },
     rankTiers: rankTiersView(),
@@ -5592,9 +6111,20 @@ route('POST', '/api/admin/orders/:id/status', async (req, res, p) => {
    const wasPaid =!!o.paid;
 const wasCancelled = o.status === 'キャンセル';
 const prevStatus = o.status;
+  // キャンセルから戻す場合、返還済みの利用ポイントを再度確保できるか先に確認する
+  if (wasCancelled && b.status !== 'キャンセル' && orderPointsUsed(o) > 0 && o.pointsUsedRestoredAt) {
+    const member = orderMember(o);
+    if (!member || pointBalanceOf(member.id) < orderPointsUsed(o)) {
+      return send(res, 400, { ok: false, error: '返還済みの利用ポイントを再度確保できる残高がないため、この注文をキャンセルから戻せません' });
+    }
+  }
 o.status = b.status;
   if (b.status === 'キャンセル') {
     restoreStock(o); // 在庫を減らしていた注文（支払い済み）だけキャンセルで戻す
+    if (!wasCancelled) {
+      restoreOrderPointsUsed(o, '注文キャンセル'); // 利用分を返還
+      revokeOnlineOrderPoints(o, '注文キャンセル'); // 付与分を取り消し（マイナス残高も台帳に残す）
+    }
     if (!wasCancelled) {
       o.cancelledAt = o.cancelledAt || new Date().toISOString();
       if (!o.cancelReason) o.cancelReason = '店舗によるキャンセル';
@@ -5608,10 +6138,14 @@ o.status = b.status;
       o.paid = true;
       if (!o.paidAt) o.paidAt = new Date().toISOString();
     }
-    if (wasCancelled) { o.cancelledAt = null; o.cancelReason = ''; }
+    if (wasCancelled) {
+      o.cancelledAt = null; o.cancelReason = '';
+      redeductOrderPointsUsed(o); // 返還済みの利用ポイントを再度確保する
+    }
     // 在庫を減らすのは支払いが確定している注文だけ（注文のみモードの未払いは減らさない）。
     // キャンセルから支払い済みへ戻した場合もここで引き当てる（deductStock は二重に減らさない）
     if (o.paid) deductStock(o);
+    if (o.paid) grantOnlineOrderPoints(o); // 入金確認・キャンセルからの復帰で付与（冪等）
     if (o.paid) linkOrderPaid(o);
     linkPushOrderStock(o);
      // この入金確認で売り切れて満たせなくなった他の未払い注文は強制キャンセルする
@@ -5720,8 +6254,27 @@ route('PUT', '/api/admin/settings', async (req, res) => {
     if (!TAX_MODES.includes(b.taxMode)) return send(res, 400, { ok: false, error: '価格表示（消費税）の設定が不正です' });
     db.settings.taxMode = b.taxMode;
   }
-  // 店舗限定ポイント設定（有効／無効・付与レート）。変更は今後の付与にだけ効き、過去の台帳は変わらない
+  // ポイント設定（有効／無効・付与レート・オンライン付与／利用・利用条件）。
+  // 変更は今後の注文・付与にだけ効き、過去の台帳・注文スナップショットは変わらない
   if (b.pointsEnabled !== undefined) db.settings.pointsEnabled = !!b.pointsEnabled;
+  if (b.onlinePointsEarnEnabled !== undefined) {
+    if (typeof b.onlinePointsEarnEnabled !== 'boolean') return send(res, 400, { ok: false, error: 'オンライン注文のポイント付与の設定が不正です' });
+    db.settings.onlinePointsEarnEnabled = b.onlinePointsEarnEnabled;
+  }
+  if (b.onlinePointsRedeemEnabled !== undefined) {
+    if (typeof b.onlinePointsRedeemEnabled !== 'boolean') return send(res, 400, { ok: false, error: 'オンライン注文のポイント利用の設定が不正です' });
+    db.settings.onlinePointsRedeemEnabled = b.onlinePointsRedeemEnabled;
+  }
+  if (b.pointRedeemMin !== undefined) {
+    const v = Number(b.pointRedeemMin);
+    if (!Number.isInteger(v) || v < 1 || v > 1000000) return send(res, 400, { ok: false, error: '最低利用ポイントは1〜1,000,000の整数で入力してください' });
+    db.settings.pointRedeemMin = v;
+  }
+  if (b.pointRedeemMaxPercent !== undefined) {
+    const v = Number(b.pointRedeemMaxPercent);
+    if (!Number.isInteger(v) || v < 1 || v > 100) return send(res, 400, { ok: false, error: 'ポイント利用の上限は商品小計の1〜100%の整数で入力してください' });
+    db.settings.pointRedeemMaxPercent = v;
+  }
   if (b.pointEarnAmount !== undefined) {
     const v = Number(b.pointEarnAmount);
     if (!Number.isInteger(v) || v < 1 || v > 1000000) return send(res, 400, { ok: false, error: 'ポイント付与の金額（◯円ごと）は1〜1,000,000の整数で入力してください' });
@@ -6715,13 +7268,14 @@ async function salesAnalytics(params, forceGranularity) {
   const inRange = dated.filter((x) => x.date >= range.from && x.date <= range.to);
   const series = analyticsBuckets(range).map((b) => ({ ...b, total: 0, count: 0, store: 0, online: 0, stripeGross: 0, fee: 0, refund: 0, net: 0 }));
   const byKey = new Map(series.map((b) => [b.key, b]));
-  const kpi = { total: 0, count: 0, storeTotal: 0, storeCount: 0, onlineTotal: 0, onlineCount: 0, stripeSiteGross: 0 };
+  const kpi = { total: 0, count: 0, storeTotal: 0, storeCount: 0, onlineTotal: 0, onlineCount: 0, stripeSiteGross: 0, pointsDiscount: 0, pointsDiscountCount: 0 };
   const paymentMap = new Map();
   const categoryMap = new Map();
   const productMap = new Map();
   const productById = new Map(db.products.map((p) => [p.id, p]));
   for (const { o, date } of inRange) {
-    const total = yen(o.total);
+    const total = yen(o.total); // ポイント利用後の実際に受け取る額（利用分は売上から引かれている）
+    if (orderPointsUsed(o) > 0) { kpi.pointsDiscount += orderPointsUsed(o); kpi.pointsDiscountCount += 1; }
     const store = o.channel === 'store';
     kpi.total += total; kpi.count += 1;
     if (store) { kpi.storeTotal += total; kpi.storeCount += 1; }
