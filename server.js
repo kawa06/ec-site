@@ -72,10 +72,10 @@ const ORDER_STATUSES = ['注文受付', '支払い済み', '発送済み', '完�
    ランク名・条件は管理画面で変更できる（IDは固定で、商品のランク制限はIDで参照する）。
    一般会員は全会員の初期ランクで、条件は常に0件・0円に固定する */
 const DEFAULT_RANK_TIERS = [
-  { id: 'regular', name: '一般会員', minCount: 0, minAmount: 0 },
-  { id: 'bronze', name: 'ブロンズ', minCount: 3, minAmount: 30000 },
-  { id: 'silver', name: 'シルバー', minCount: 10, minAmount: 150000 },
-  { id: 'gold', name: 'ゴールド', minCount: 25, minAmount: 500000 },
+  { id: 'regular', name: '一般会員', minCount: 0, minAmount: 0, icon: '' },
+  { id: 'bronze', name: 'ブロンズ', minCount: 3, minAmount: 30000, icon: '' },
+  { id: 'silver', name: 'シルバー', minCount: 10, minAmount: 150000, icon: '' },
+  { id: 'gold', name: 'ゴールド', minCount: 25, minAmount: 500000, icon: '' },
 ];
 const RANK_TIER_IDS = DEFAULT_RANK_TIERS.map((t) => t.id);
 function defaultRankTiers() { return JSON.parse(JSON.stringify(DEFAULT_RANK_TIERS)); }
@@ -89,7 +89,9 @@ function normalizeRankTiers(input) {
     let minCount = Number.isInteger(t.minCount) && t.minCount >= 0 ? t.minCount : d.minCount;
     let minAmount = Number.isInteger(t.minAmount) && t.minAmount >= 0 ? t.minAmount : d.minAmount;
     if (i === 0) { minCount = 0; minAmount = 0; }
-    return { id: d.id, name, minCount, minAmount };
+    // ランクアイコンは後から追加した項目。旧データ・不正値は ''（未設定＝アイコンなし表示）にする
+    const icon = (typeof t.icon === 'string' && t.icon.startsWith('/uploads/')) ? t.icon : '';
+    return { id: d.id, name, minCount, minAmount, icon };
   });
 }
 /* 商品ごとの購入制限：
@@ -1777,6 +1779,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.settings.taxMode = 'incl'; // 価格表示もデフォルト（消費税込み）に戻す
   // ポイント設定も店舗ポリシーとして初期値に戻す（データ保持時は残高・履歴はそのまま残る）
   db.settings.pointsEnabled = true; db.settings.pointEarnAmount = 100; db.settings.pointEarnPoints = 1;
+  for (const t of normalizeRankTiers(db.rankTiers)) deleteUploadFile(t.icon); // ランクアイコン画像も消去する
   db.rankTiers = defaultRankTiers(); // 会員ランク設定も初期値に戻す（商品ごとの制限はデータ保持時はそのまま）
   // CloudPRNT のトークンは所有者に紐付く秘密のため、データ保持モードでも必ず無効化・消去する。
   // 印刷ジョブ（レシート・ラベルの内容を含む）も次の所有者に残さない
@@ -2455,7 +2458,9 @@ route('PUT', '/api/admin/rank-tiers', async (req, res) => {
     const minAmount = Number(t.minAmount);
     if (!Number.isInteger(minCount) || minCount < 0 || minCount > 100000) return send(res, 400, { ok: false, error: 'ランク条件の購入回数は0〜100,000の整数で入力してください' });
     if (!Number.isInteger(minAmount) || minAmount < 0 || minAmount > 100000000) return send(res, 400, { ok: false, error: 'ランク条件の累計金額は0〜100,000,000の整数で入力してください' });
-    tiers.push({ id, name, minCount: i === 0 ? 0 : minCount, minAmount: i === 0 ? 0 : minAmount });
+    // アイコンは専用APIでのみ変更する。名前・条件の保存では既存アイコンを引き継ぐ
+    const curIcon = (normalizeRankTiers(db.rankTiers).find((x) => x.id === id) || {}).icon || '';
+    tiers.push({ id, name, minCount: i === 0 ? 0 : minCount, minAmount: i === 0 ? 0 : minAmount, icon: curIcon });
   }
   for (let i = 1; i < tiers.length; i++) {
     if (tiers[i].minCount < tiers[i - 1].minCount || tiers[i].minAmount < tiers[i - 1].minAmount) {
@@ -2465,6 +2470,36 @@ route('PUT', '/api/admin/rank-tiers', async (req, res) => {
   db.rankTiers = tiers;
   saveDB();
   send(res, 200, { ok: true, rankTiers: rankTiersView() });
+});
+/* ランクアイコン（ランク名の横に表示する画像）：ランクごとに設定・差し替え・削除できる。
+   未設定（空文字）のときはランク名のみの従来表示。店舗アイコンと同じ保存方式 */
+route('POST', '/api/admin/rank-tiers/:id/icon', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  if (!RANK_TIER_IDS.includes(p.id)) return send(res, 404, { ok: false, error: 'ランクが見つかりません' });
+  const b = await readBody(req);
+  const m = /^data:image\/(jpeg|png);base64,(.+)$/.exec(b.data || '');
+  if (!m) return send(res, 400, { ok: false, error: 'JPEG/PNG画像が必要です' });
+  const buf = Buffer.from(m[2], 'base64');
+  if (!buf.length || buf.length > 5 * 1024 * 1024) return send(res, 400, { ok: false, error: '画像サイズが大きすぎます（5MBまで）' });
+  const ext = m[1] === 'jpeg' ? 'jpg' : 'png';
+  const fname = `rank-icon-${p.id}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${ext}`;
+  fs.writeFileSync(path.join(UPLOAD_DIR, fname), buf);
+  db.rankTiers = normalizeRankTiers(db.rankTiers);
+  const tier = db.rankTiers.find((t) => t.id === p.id);
+  deleteUploadFile(tier.icon);
+  tier.icon = '/uploads/' + fname;
+  saveDB();
+  send(res, 200, { ok: true, url: tier.icon, rankTiers: rankTiersView() });
+});
+route('DELETE', '/api/admin/rank-tiers/:id/icon', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  if (!RANK_TIER_IDS.includes(p.id)) return send(res, 404, { ok: false, error: 'ランクが見つかりません' });
+  db.rankTiers = normalizeRankTiers(db.rankTiers);
+  const tier = db.rankTiers.find((t) => t.id === p.id);
+  deleteUploadFile(tier.icon);
+  tier.icon = '';
+  saveDB();
+  send(res, 200, { ok: true, url: '', rankTiers: rankTiersView() });
 });
 /* 発送元に合わせた送料初期値（目安）：管理画面のボタンから呼ばれ、その時だけ編集欄へ反映するための値を返す。
    ここでは保存しない（実際の保存は配送方法の更新で行う） */
