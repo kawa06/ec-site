@@ -578,7 +578,7 @@ tr.memberExact td{background:var(--acc-soft)}
       <p>3. 商品代金のほか、送料・梱包料金がかかる場合は注文確認画面に表示する金額が請求金額となります。</p>
       <h3>第6条（配送）</h3>
       <p>1. 商品は、お支払いの確認後、当店の発送元住所から、ご注文時にご入力いただいた住所へ発送します。発送方法・配送業者は当店が指定します。</p>
-      <p>2. 送料は配送方法・届け先・荷物サイズ（カート内で一番大きい商品のサイズを基準に、複数商品の合算でサイズが上がる場合があります）により変わります。送料・梱包料金は注文画面に表示します。一定金額以上のご注文で送料無料となる場合、その条件も注文画面に表示します（送料無料の場合でも、梱包料金がかかる場合は別途請求します）。商品によっては発送できる配送方法が限られる場合があり、その場合は商品ページと注文画面に表示します。</p>
+      <p>2. 送料は配送方法・届け先・荷物サイズ（カート内で一番大きい商品のサイズを基準に、複数商品の合算でサイズが上がる場合があります。小型商品のみのご注文でも、3個以上で60サイズ扱いになる場合があります）により変わります。送料・梱包料金は注文画面に表示します。一定金額以上のご注文で送料無料となる場合、その条件も注文画面に表示します（送料無料の場合でも、梱包料金がかかる場合は別途請求します）。商品によっては発送できる配送方法が限られる場合があり、その場合は商品ページと注文画面に表示します。</p>
       <p>3. 配送先住所の誤り等により商品がお客様に届かなかった場合、当店はその責任を負いかねます。再送に要する費用はお客様のご負担となる場合があります。</p>
       <p>4. 天候・交通事情・配送業者の都合等により、お届けが遅れる場合があります。</p>
       <h3>第7条（キャンセル・返品・交換）</h3>
@@ -713,7 +713,7 @@ tr.memberExact td{background:var(--acc-soft)}
           <label>説明（任意）</label><textarea id="aDesc" rows="3"></textarea>
           <label><input type="checkbox" id="aNewBadge" style="width:auto"> 新着バッジを付ける</label>
           <label>荷物サイズ</label><select id="aParcelSize"><option value="small">小型（ネコポス等）</option><option value="60">60サイズ（3辺合計60cm・2kgまで）</option><option value="80">80サイズ（3辺合計80cm・5kgまで）</option><option value="100">100サイズ（3辺合計100cm・10kgまで）</option><option value="120">120サイズ（3辺合計120cm・15kgまで）</option><option value="140">140サイズ（3辺合計140cm・20kgまで）</option><option value="160">160サイズ（3辺合計160cm・25kgまで）</option></select>
-<p class="mut">荷物サイズは宅急便等のサイズ区分です。60サイズ以上を選ぶと小型配送（ネコポス等）は選べなくなります。注文の送料は、60サイズ以上の商品を合算して決まります（60サイズが2個で80サイズ扱い、80サイズが2個で100サイズ扱い。「店舗情報・送料設定」で合算を止めることもできます）。サイズ別送料は「店舗情報・送料設定＞配送方法」で設定できます。</p>
+<p class="mut">荷物サイズは宅急便等のサイズ区分です。60サイズ以上を選ぶと小型配送（ネコポス等）は選べなくなります。注文の送料は、60サイズ以上の商品を合算して決まります（60サイズが2個で80サイズ扱い、80サイズが2個で100サイズ扱い。小型のみの注文は3個で60サイズ扱い、6個で80サイズ扱い。「店舗情報・送料設定」で合算を止めることもできます）。サイズ別送料は「店舗情報・送料設定＞配送方法」で設定できます。</p>
           <label><input type="checkbox" id="aNoSmall" style="width:auto"> 小型配送不可（ネコポス等の小型配送を選べなくします）</label>
           <label>発送できる配送方法</label>
           <div id="aAllowedMethods"></div>
@@ -775,7 +775,7 @@ tr.memberExact td{background:var(--acc-soft)}
             <label>説明（任意）</label><textarea id="eDesc" rows="3"></textarea>
             <label><input type="checkbox" id="eNewBadge" style="width:auto"> 新着バッジを付ける</label>
             <label>荷物サイズ</label><select id="eParcelSize"><option value="small">小型（ネコポス等）</option><option value="60">60サイズ（3辺合計60cm・2kgまで）</option><option value="80">80サイズ（3辺合計80cm・5kgまで）</option><option value="100">100サイズ（3辺合計100cm・10kgまで）</option><option value="120">120サイズ（3辺合計120cm・15kgまで）</option><option value="140">140サイズ（3辺合計140cm・20kgまで）</option><option value="160">160サイズ（3辺合計160cm・25kgまで）</option></select>
-<p class="mut">荷物サイズは宅急便等のサイズ区分です。60サイズ以上を選ぶと小型配送（ネコポス等）は選べなくなります。注文の送料は、60サイズ以上の商品を合算して決まります（60サイズが2個で80サイズ扱い、80サイズが2個で100サイズ扱い。「店舗情報・送料設定」で合算を止めることもできます）。サイズ別送料は「店舗情報・送料設定＞配送方法」で設定できます。</p>
+<p class="mut">荷物サイズは宅急便等のサイズ区分です。60サイズ以上を選ぶと小型配送（ネコポス等）は選べなくなります。注文の送料は、60サイズ以上の商品を合算して決まります（60サイズが2個で80サイズ扱い、80サイズが2個で100サイズ扱い。小型のみの注文は3個で60サイズ扱い、6個で80サイズ扱い。「店舗情報・送料設定」で合算を止めることもできます）。サイズ別送料は「店舗情報・送料設定＞配送方法」で設定できます。</p>
             <label><input type="checkbox" id="eNoSmall" style="width:auto"> 小型配送不可（ネコポス等の小型配送を選べなくします）</label>
           <label>発送できる配送方法</label>
           <div id="eAllowedMethods"></div>
@@ -952,11 +952,11 @@ tr.memberExact td{background:var(--acc-soft)}
           <label>送料無料になる購入金額（円・0=なし。全配送方法共通。梱包料金は送料無料でも請求されます）</label><input id="sFreeTh" type="number" min="0">
           <label>合計何点以上で小型配送不可（注文の合計点数・0=なし）</label><input id="sSmallTotalTh" type="number" min="0" max="9999" step="1">
           <label><input type="checkbox" id="sSizeUpEnabled" style="width:auto"> 合算でサイズアップする（初期値は有効）</label>
-          <p class="mut">60サイズ以上の商品を体積で合算して送料のサイズを決めます。60サイズ＝1単位、80＝2単位、100＝4単位、120＝8単位、140＝16単位、160＝32単位で、合計1単位＝60サイズ、2〜3単位＝80、4〜7単位＝100、8〜15単位＝120、16〜31単位＝140、32単位以上＝160サイズ扱いです。例えば60サイズが2個で80サイズ、80サイズが2個で100サイズ、60サイズが4個で100サイズ、60＋80（1＋2＝3単位）で80サイズ扱いになります。小型商品は、60サイズ以上の商品と一緒の場合だけ5個で1単位として数えます（60サイズ＋小型5個＝2単位で80サイズ扱い、60サイズ＋小型15個＝4単位で100サイズ扱い。小型のみの注文は従来どおり）。チェックを外すと、カート内で一番大きい商品のサイズだけで送料を決めます。</p>
+          <p class="mut">60サイズ以上の商品を体積で合算して送料のサイズを決めます。60サイズ＝1単位、80＝2単位、100＝4単位、120＝8単位、140＝16単位、160＝32単位で、合計1単位＝60サイズ、2〜3単位＝80、4〜7単位＝100、8〜15単位＝120、16〜31単位＝140、32単位以上＝160サイズ扱いです。例えば60サイズが2個で80サイズ、80サイズが2個で100サイズ、60サイズが4個で100サイズ、60＋80（1＋2＝3単位）で80サイズ扱いになります。小型商品は、60サイズ以上の商品と一緒の場合は5個で1単位として数えます（60サイズ＋小型5個＝2単位で80サイズ扱い、60サイズ＋小型15個＝4単位で100サイズ扱い）。小型のみの注文は3個で1単位として数えます（小型のみ1〜2個は小型のまま、3〜5個で60サイズ扱い、6〜11個で80サイズ扱い、12〜23個で100サイズ扱い。3個以上は小型配送も選べません）。チェックを外すと、カート内で一番大きい商品のサイズだけで送料を決め、小型のみの注文もサイズアップしません。</p>
           <button class="btn primary" id="sSave">設定を保存</button>
         </div>
         <h3>配送方法</h3>
-        <p class="mut">配送方法ごとに「地域別（エリア別送料表）／全国一律／無料」と有効／無効、梱包料金（1注文につき1回。初期値は小型配送50円・大型配送160円・店頭受取0円）を設定できます。地域別の送料は、発送元に合わせた初期値をボタンで一括入力できます（初期値は目安です。実際の送料に合わせて変更してください）。商品ごとに梱包料金の追加・指定もできます（商品の登録・編集欄）。宅配便・ゆうパック等の地域別方法では「サイズ別送料」を有効にすると、荷物サイズ（60〜160）×エリアで送料を設定できます。宅配便の初期値はヤマト宅急便（関西発・キャッシュレス決済・税込）の公式運賃です（2026-12-17確認。東北は北東北運賃、東海は中部運賃。持込割引100円・同一県内運賃は未反映）。発送元が関西以外の場合や契約料金がある場合は表を編集してください。ゆうパックの初期値は日本郵便「ゆうパック基本運賃表（兵庫）」の公式運賃です（2026-12-17確認。関西エリアは兵庫県を含むため、兵庫宛のみの安い運賃ではなく近畿（兵庫除く）の運賃を使っています）。その他の地域別方法の初期値は現在のエリア別送料を全サイズにコピーしたものなので、実際の料金に合わせて確認・変更してください（要確認）。注文の荷物サイズは、60サイズ以上の商品を体積単位（60＝1、80＝2、100＝4、120＝8、140＝16、160＝32）で合算して決まります（上の「合算でサイズアップ」設定。初期値は有効、最大160サイズ）。小型商品は60サイズ以上の商品と一緒の場合だけ5個で1単位として数え、小型のみの注文は60サイズとして計算します。</p>
+        <p class="mut">配送方法ごとに「地域別（エリア別送料表）／全国一律／無料」と有効／無効、梱包料金（1注文につき1回。初期値は小型配送50円・大型配送160円・店頭受取0円）を設定できます。地域別の送料は、発送元に合わせた初期値をボタンで一括入力できます（初期値は目安です。実際の送料に合わせて変更してください）。商品ごとに梱包料金の追加・指定もできます（商品の登録・編集欄）。宅配便・ゆうパック等の地域別方法では「サイズ別送料」を有効にすると、荷物サイズ（60〜160）×エリアで送料を設定できます。宅配便の初期値はヤマト宅急便（関西発・キャッシュレス決済・税込）の公式運賃です（2026-12-17確認。東北は北東北運賃、東海は中部運賃。持込割引100円・同一県内運賃は未反映）。発送元が関西以外の場合や契約料金がある場合は表を編集してください。ゆうパックの初期値は日本郵便「ゆうパック基本運賃表（兵庫）」の公式運賃です（2026-12-17確認。関西エリアは兵庫県を含むため、兵庫宛のみの安い運賃ではなく近畿（兵庫除く）の運賃を使っています）。その他の地域別方法の初期値は現在のエリア別送料を全サイズにコピーしたものなので、実際の料金に合わせて確認・変更してください（要確認）。注文の荷物サイズは、60サイズ以上の商品を体積単位（60＝1、80＝2、100＝4、120＝8、140＝16、160＝32）で合算して決まります（上の「合算でサイズアップ」設定。初期値は有効、最大160サイズ）。小型商品は60サイズ以上の商品と一緒なら5個で1単位、小型のみなら3個で1単位として数えます（小型のみ3〜5個で60サイズ扱い、6個で80サイズ扱い）。</p>
         <div id="dmList"></div>
         <div class="card">
           <h4 style="margin:0 0 6px">配送方法を追加</h4>
@@ -1165,7 +1165,8 @@ function clientPackingFee(method,entries){
    商品ごとの parcelSize（small/60/80/100/120/140/160）。注文の荷物サイズは
    60サイズ以上の商品を体積単位で合算して決まる
    （60=1単位、80=2、100=4、120=8、140=16、160=32。小型は60以上と一緒なら
-   5個で1単位。pub.sizeUpEnabled が false のときはカート内の最大サイズのみ） */
+   5個で1単位、小型のみなら3個で1単位。pub.sizeUpEnabled が false のときは
+   カート内の最大サイズのみで、小型のみもサイズアップしない） */
 const PARCEL_SIZES_CLIENT=['small','60','80','100','120','140','160'];
 const PARCEL_SIZE_TIERS_CLIENT=['60','80','100','120','140','160'];
 const parcelSizeOfProduct=p=>PARCEL_SIZES_CLIENT.includes(p&&p.parcelSize)?p.parcelSize:(p&&p.noSmallDelivery?'60':'small');
@@ -1179,7 +1180,9 @@ const methodHasSizeTable=d=>!!(d&&d.type==='regional'&&d.sizeTable&&typeof d.siz
 const effectiveParcelSizeClient=(d,parcelSize)=>methodHasSizeTable(d)?(!parcelSize||parcelSize==='small'?'60':parcelSize):(parcelSize||'small');
 /* 合算によるサイズアップ計算（サーバー側 cartSizeUp と同じ規則）。
    60サイズ以上の体積単位（60=1、80=2、100=4、120=8、140=16、160=32）を
-   数量分合計し、1単位=60、2〜3=80、4〜7=100、8〜15=120、16〜31=140、32以上=160 */
+   数量分合計し、1単位=60、2〜3=80、4〜7=100、8〜15=120、16〜31=140、32以上=160。
+   小型は60以上と一緒なら5個で1単位、小型のみなら3個で1単位
+   （小型のみ1〜2個は小型のまま、3〜5個で60、6〜11個で80、12〜23個で100） */
 const PARCEL_SIZE_UNITS_CLIENT={'60':1,'80':2,'100':4,'120':8,'140':16,'160':32};
 function cartSizeUpClient(entries){
   const baseSize=cartParcelSizeClient(entries);
@@ -1187,13 +1190,16 @@ function cartSizeUpClient(entries){
   let units=0,smallQty=0;
   for(const e of entries||[]){const u=PARCEL_SIZE_UNITS_CLIENT[parcelSizeOfProduct(e.product)];
     if(u)units+=u*(parseInt(e.qty,10)||0);else smallQty+=parseInt(e.qty,10)||0;}
-  const smallUnits=units>0?Math.floor(smallQty/5):0;
+  const enabled=!pub||pub.sizeUpEnabled!==false;
+  const smallOnly=units===0&&smallQty>0;
+  const smallUnits=units>0?Math.floor(smallQty/5):(smallOnly&&enabled?Math.floor(smallQty/3):0);
   units+=smallUnits;
   const baseIdx=baseSize==='small'?0:Math.max(0,PARCEL_SIZE_TIERS_CLIENT.indexOf(baseSize));
   let effIdx=baseIdx;
-  if((!pub||pub.sizeUpEnabled!==false)&&units>0)
+  if(enabled&&units>0)
     effIdx=Math.min(PARCEL_SIZE_TIERS_CLIENT.length-1,Math.floor(Math.log2(units)));
-  return {baseSize,totalQty,units,smallQty,smallUnits,effectiveSize:PARCEL_SIZE_TIERS_CLIENT[effIdx],sizedUp:effIdx>baseIdx};
+  const sizedUp=effIdx>baseIdx||(smallOnly&&enabled&&smallQty>=3);
+  return {baseSize,totalQty,units,smallQty,smallUnits,smallOnly,effectiveSize:PARCEL_SIZE_TIERS_CLIENT[effIdx],sizedUp};
 }
 /* parcelSize にはサイズ文字列か cartSizeUpClient の結果を渡せる */
 const sizeUpInfoOf=(v)=>v&&typeof v==='object'?v:null;
@@ -1974,12 +1980,14 @@ function smallDeliveryBlockReason(entries){
     if(sz!=='small')return '荷物サイズ'+sz+'の商品「'+e.product.name+'」が含まれているため選べません';
     if(e.product.noSmallDelivery)return '小型配送できない商品「'+e.product.name+'」が含まれているため選べません';
   }
+  const sizeUp=cartSizeUpClient(entries);
+  if(sizeUp.sizedUp)return sizeUp.smallOnly
+    ?'小型商品3個以上のため'+sizeUp.effectiveSize+'サイズ扱いです（小型商品 '+sizeUp.smallQty+' 個）'
+    :'合算で'+sizeUp.effectiveSize+'サイズ扱いのため選べません';
   for(const e of entries){
     const th=Number(e.product.smallDeliveryQtyThreshold||0);
     if(th>0&&e.qty>=th)return '「'+e.product.name+'」が '+th+' 点以上のため小型配送は選べません（'+e.qty+' 点）';
   }
-  const sizeUp=cartSizeUpClient(entries);
-  if(sizeUp.sizedUp)return '合算で'+sizeUp.effectiveSize+'サイズ扱いのため選べません';
   const totalTh=Number(pub&&pub.smallDeliveryTotalQtyThreshold||0);
   const totalQty=entries.reduce((s,e)=>s+e.qty,0);
   if(totalTh>0&&totalQty>=totalTh)return '合計 '+totalTh+' 点以上のため小型配送は選べません（合計 '+totalQty+' 点）';
@@ -2039,7 +2047,7 @@ function updateOrderSummary(){
   const anyExcl=entries.some(e=>itemTaxExcl(e.product)), anyIncl=entries.some(e=>!itemTaxExcl(e.product));
   const taxKnown=ship!==null||!taxExcl();
   const tax=taxAmountForBase(exclBase+(taxExcl()?(ship!==null?ship:0)+packing:0));
-  box.innerHTML=`<div class="card" style="background:#faf8f3">商品小計：${yen(subtotal)}${anyExcl?(anyIncl?'（一部税別）':'（税別）'):''}<br>荷物サイズ：${cartSize.effectiveSize}サイズ${cartSize.sizedUp?`<span class="mut">（合算 ${cartSize.units} 単位${cartSize.smallUnits>0?`・小型${cartSize.smallQty}個分を含む`:''}のため、最大の${cartSize.baseSize}サイズからサイズアップ）</span>`:`<span class="mut">（カート内で一番大きい商品のサイズ${cartSize.baseSize==='small'?'・小型は60サイズ基準':''}）</span>`}<br>送料${method?'（'+esc(deliveryMethodDisplayName(method,cartSize))+'）':''}：${shipText}${taxExcl()&&ship!==null&&ship>0?'（税別）':''}<br>梱包料金：${yen(packing)}${taxExcl()&&packing>0?'（税別）':''}<br>${taxKnown&&tax>0?`消費税（10%）：${yen(tax)}<br>`:''}<b>総合計：${ship===null?'―':yen(subtotal+ship+packing+tax)}</b></div>`;
+  box.innerHTML=`<div class="card" style="background:#faf8f3">商品小計：${yen(subtotal)}${anyExcl?(anyIncl?'（一部税別）':'（税別）'):''}<br>荷物サイズ：${cartSize.effectiveSize}サイズ${cartSize.sizedUp?`<span class="mut">（${cartSize.smallOnly?`小型商品${cartSize.smallQty}個の合算（${cartSize.units} 単位）のため`:`合算 ${cartSize.units} 単位${cartSize.smallUnits>0?`・小型${cartSize.smallQty}個分を含む`:''}のため、最大の${cartSize.baseSize}サイズから`}サイズアップ）</span>`:`<span class="mut">（カート内で一番大きい商品のサイズ${cartSize.baseSize==='small'?'・小型は60サイズ基準':''}）</span>`}<br>送料${method?'（'+esc(deliveryMethodDisplayName(method,cartSize))+'）':''}：${shipText}${taxExcl()&&ship!==null&&ship>0?'（税別）':''}<br>梱包料金：${yen(packing)}${taxExcl()&&packing>0?'（税別）':''}<br>${taxKnown&&tax>0?`消費税（10%）：${yen(tax)}<br>`:''}<b>総合計：${ship===null?'―':yen(subtotal+ship+packing+tax)}</b></div>`;
 }
 function renderCart(){
   const area=$('#cartArea');
@@ -3845,7 +3853,7 @@ function renderDmList(){
       <span class="mut">※押した時だけ上の表に目安の初期値が入ります。保存するまで反映されません。</span>
       <label style="margin-top:8px"><input type="checkbox" id="dmuse-size-${d.id}" style="width:auto" ${d.sizeTable?'checked':''}> サイズ別送料を使う（宅急便60〜160サイズ×エリア）</label>
       <div id="dmsizetable-${d.id}" class="${d.sizeTable?'':'hidden'}">
-        <p class="mut">荷物サイズ（商品ごとに登録。注文では60サイズ以上の商品を合算してサイズが決まる）ごとに送料を設定します。小型商品だけの注文は60サイズを基準に計算します。チェックを外して保存すると、従来のエリア別送料が全サイズに適用されます。</p>
+        <p class="mut">荷物サイズ（商品ごとに登録。注文では60サイズ以上の商品を合算してサイズが決まる）ごとに送料を設定します。小型商品だけの注文は、合算が有効なら3個で60サイズ扱い、6個で80サイズ扱いになります（1〜2個は60サイズ基準）。チェックを外して保存すると、従来のエリア別送料が全サイズに適用されます。</p>
         <button class="btn" onclick="applyYamatoPreset('${d.id}')">ヤマト宅急便（関西発・キャッシュレス税込）の公式運賃を適用</button>
         <button class="btn" onclick="applyYuPackPreset('${d.id}')">ゆうパック（兵庫発・基本運賃）の公式運賃を適用</button>
         <span class="mut">※日本郵便公式「ゆうパック基本運賃表（兵庫）」2026-12-17確認。関西エリアは兵庫県を含むため、兵庫宛のみの安い運賃ではなく近畿（兵庫除く）の運賃を使っています（安全側）。発送元が兵庫以外・契約料金の場合は適用後に表を編集してください。押すと下のサイズ別表が上書きされ、すぐに保存されます。</span>
