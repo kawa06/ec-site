@@ -104,12 +104,17 @@ label{font-size:13px;font-weight:700}
 table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid var(--line);padding:8px;text-align:left;font-size:14px;vertical-align:top}
 .err{background:#fdecec;border:1px solid #e5a3a3;padding:10px;border-radius:8px;margin:10px 0}
 .ok{background:#e7f6ec;border:1px solid #9fd3ae;padding:10px;border-radius:8px;margin:10px 0}
+/* 管理画面の保存完了トースト（スクロール位置を動かさずに知らせる） */
+.toast{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 12px);z-index:95;max-width:min(92vw,520px);padding:12px 16px;border-radius:10px;font-weight:700;box-shadow:0 6px 24px rgba(0,0,0,.25);cursor:pointer;text-align:center}
+.toast.ok{background:#e7f6ec;border:1px solid #9fd3ae;color:#14532d}
+.toast.err{background:#fdecec;border:1px solid #e5a3a3;color:#7f1d1d}
+.toast.hidden{display:none}
 img.photo{width:84px;height:84px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
 img.thumb{width:100%;aspect-ratio:63/88;object-fit:cover;border-radius:10px;border:1px solid var(--line);margin-bottom:8px;background:#eee;cursor:pointer}
 img.detail{width:100%;aspect-ratio:63/88;object-fit:cover;border-radius:10px;border:1px solid var(--line);margin-bottom:10px;background:#eee}
 .cropWrap{position:fixed;inset:0;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;z-index:60;padding:12px}
 .cropWrap.hidden{display:none}
-.cropPanel{background:#fff;border-radius:14px;padding:16px;max-width:560px;width:100%;max-height:94vh;overflow:auto}
+.cropPanel{background:#fff;border-radius:14px;padding:16px;max-width:560px;width:100%;max-height:94dvh;overflow:auto;-webkit-overflow-scrolling:touch}
 .cropFrame{position:relative;width:100%;overflow:hidden;background:#eee;border:1px solid var(--line);border-radius:10px;margin:10px auto;touch-action:none;cursor:grab}
 .cropFrame:active{cursor:grabbing}
 .cropFrame img{position:absolute;max-width:none;user-select:none;-webkit-user-drag:none;pointer-events:none}
@@ -389,12 +394,15 @@ tr.memberExact td{background:var(--acc-soft)}
 .bnMsgCount{top:2px;right:calc(50% - 26px)}
 .msgComposer{border-top:1px dashed var(--line);margin-top:10px;padding-top:10px}
 /* 追跡番号のカメラ読み取り（店舗管理・注文カード） */
-.trackScanVideo{width:100%;max-height:55dvh;object-fit:cover;border-radius:10px;background:#000}
-.trackScanGuide{position:relative;margin:10px 0}
-.trackScanGuide video{width:100%;max-height:55dvh;object-fit:cover;border-radius:10px;background:#000;display:block}
+/* 映像エリアは固定比率で確保する（Quaggaが自前videoを入れる前に高さが潰れると
+   映像が細い帯になってバーコードが見えなくなるため）。videoはエリア全面に敷き、
+   object-fit:containでフレーム全体が見えるようにする（coverだと端が切れる） */
+.trackScanGuide{position:relative;margin:10px 0;width:100%;aspect-ratio:4/3;max-height:55dvh;background:#000;border-radius:10px;overflow:hidden}
+.trackScanGuide video{position:absolute;inset:0;width:100%!important;height:100%!important;object-fit:contain;background:#000;display:block;z-index:1}
+.trackScanGuide canvas{position:absolute;inset:0;width:100%;height:100%;background:transparent;pointer-events:none;z-index:2}
 .trackScanGuide canvas.drawingBuffer{display:none}
 .trackScanDiag{font-size:12px;color:var(--mut);word-break:break-all;margin:2px 0}
-.trackScanGuide::after{content:"";position:absolute;left:8%;right:8%;top:38%;height:24%;border:2px solid #fff;border-radius:8px;box-shadow:0 0 0 999px rgba(0,0,0,.25);pointer-events:none}
+.trackScanGuide::after{content:"";position:absolute;left:8%;right:8%;top:38%;height:24%;border:2px solid #fff;border-radius:8px;box-shadow:0 0 0 999px rgba(0,0,0,.25);pointer-events:none;z-index:3}
 .trackScanCandidates{display:flex;flex-direction:column;gap:8px;margin:10px 0}
 .trackScanCandidates .btn{text-align:left;word-break:break-all}
 .trackScanZoom{display:flex;align-items:center;gap:10px;margin:10px 0}
@@ -449,6 +457,7 @@ tr.memberExact td{background:var(--acc-soft)}
 </aside>
 <main>
   <div id="msg"></div>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <!-- 商品リスト -->
   <section id="view-list">
@@ -1195,6 +1204,7 @@ tr.memberExact td{background:var(--acc-soft)}
     <div id="trackScanZoomRow" class="trackScanZoom hidden"><label for="trackScanZoom">ズーム</label><input type="range" id="trackScanZoom" min="1" max="3" step="0.1" value="1"></div>
     <p id="trackScanStatus" class="mut" aria-live="polite">カメラを起動しています…</p>
     <p id="trackScanDiag" class="trackScanDiag"></p>
+    <p class="mut" style="margin:4px 0">映像が見えない場合は、カメラの許可を確認して一度キャンセルし、もう一度「カメラで読み取る」を押してください。</p>
     <div id="trackScanCandidates" class="trackScanCandidates"></div>
     <div class="row">
       <button type="button" class="btn hidden" id="trackScanTorch">ライトを付ける</button>
@@ -1428,7 +1438,24 @@ function renderMinRankOptions(){
   }
 }
 /* PURCHASE_LIMIT_END */
-function msg(t,ok){$('#msg').innerHTML=t?`<div class="${ok?'ok':'err'}">${t}</div>`:'';window.scrollTo(0,0);}
+/* 管理画面では保存のたびに最上部へ戻らないよう、トーストで知らせてスクロール位置を保つ。
+   お客様画面は従来どおり上部のメッセージ欄＋最上部へスクロール */
+let toastTimer=null;
+function toast(t,ok){
+  const el=$('#toast'); if(!el)return;
+  el.textContent=t;
+  el.className='toast '+(ok?'ok':'err');
+  el.onclick=()=>el.classList.add('hidden');
+  if(toastTimer)clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>el.classList.add('hidden'),ok?3500:6000);
+}
+function msg(t,ok){
+  if(!t){$('#msg').innerHTML='';return;}
+  const adminView=$('#view-admin');
+  if(adminView&&!adminView.classList.contains('hidden')){toast(t,ok);return;}
+  $('#msg').innerHTML=`<div class="${ok?'ok':'err'}">${t}</div>`;
+  window.scrollTo(0,0);
+}
 async function api(path,opts={}){const r=await fetch(path,{headers:{'Content-Type':'application/json',...(opts.headers||{})},...opts});const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(j.error||('HTTP '+r.status));e.status=r.status;throw e;}return j;}
 const mHead=()=>({Authorization:'Bearer '+memberToken});
 const aHead=()=>({Authorization:'Bearer '+adminToken});
@@ -2791,6 +2818,16 @@ async function trackingScanStartQuagga(st){
   Quagga.onProcessed(st.quaggaOnProcessed);
   Quagga.onDetected(st.quaggaOnDetected);
   Quagga.start();
+  /* Quaggaが作ったvideoを確実にインライン再生させる（iPhoneで黒いままにならないように）。
+     映像エリア自体はCSSで固定比率を確保済み */
+  const ensureQuaggaVideoVisible=()=>{
+    const v=guide&&guide.querySelector('video:not(#trackScanVideo)');
+    if(!v)return;
+    v.setAttribute('playsinline',''); v.setAttribute('muted',''); v.muted=true; v.autoplay=true;
+    const pr=v.play&&v.play(); if(pr&&pr.catch)pr.catch(()=>{});
+  };
+  ensureQuaggaVideoVisible();
+  setTimeout(ensureQuaggaVideoVisible,300);
   st.startedAt=Date.now(); st.hintShown=false;
   trackingScanSetStatus('読み取り中…伝票のバーコードを枠の中に入れてください。読めない時は、近づけるかズームを上げてください。');
   /* Quaggaのvideoが入ってからトーチ/ズームを設定する */
@@ -3250,7 +3287,8 @@ function renderAdminInquiries(){
   </button>`).join('');
   box.querySelectorAll('[data-admin-msg]').forEach(b=>b.onclick=()=>openAdminInquiry(b.dataset.adminMsg));
 }
-async function openAdminInquiry(id){
+async function openAdminInquiry(id,keepScroll){
+  const keepY=keepScroll?window.scrollY:null;
   const box=$('#aInquiryDetail'); if(!box)return;
   try{
     const r=await api('/api/admin/inquiries/'+id,{headers:aHead()});
@@ -3276,18 +3314,19 @@ async function openAdminInquiry(id){
       try{
         await api('/api/admin/inquiries/'+id+'/reply',{method:'POST',headers:aHead(),body:JSON.stringify({body})});
         msg('返信を送信しました（お客様がサイトを見た時に表示されます）',1);
-        await openAdminInquiry(id); loadAdminInquiries();
+        await openAdminInquiry(id,true); loadAdminInquiries();
       }catch(e){msg(e.message);}
     };
     $('#aInquiryStatusBtn').onclick=async()=>{
       try{
         await api('/api/admin/inquiries/'+id+'/status',{method:'POST',headers:aHead(),body:JSON.stringify({status:$('#aInquiryStatusSel').value})});
         msg('ステータスを保存しました',1);
-        await openAdminInquiry(id); loadAdminInquiries();
+        await openAdminInquiry(id,true); loadAdminInquiries();
       }catch(e){msg(e.message);}
     };
     loadAdminInquiries();
-    box.scrollIntoView({behavior:'smooth',block:'start'});
+    if(keepY!=null)window.scrollTo(0,keepY);
+    else box.scrollIntoView({behavior:'smooth',block:'start'});
   }catch(e){box.innerHTML=`<div class="err">${esc(e.message)}</div>`;}
 }
 $('#aInquiryFilter').onchange=renderAdminInquiries;
@@ -3411,6 +3450,21 @@ async function loadAdmin(keepSec,focusScan){
   loadAdminInquiries();
   showAdminSec(keepSec||'aSecProducts');
   if(focusScan)focusScanInput();
+}
+/* 保存後の再読み込み：同じセクション・同じスクロール位置（注文カード指定時はそのカードの
+   画面内位置）に戻す。発送完了などを押すたびに最初の画面・最上部へ戻らないようにする */
+async function reloadAdminKeepingPlace(anchorId){
+  const sec=currentAdminSec;
+  const y=window.scrollY;
+  const before=anchorId?document.getElementById(anchorId):null;
+  const beforeTop=before?before.getBoundingClientRect().top:null;
+  await loadAdmin(sec);
+  const after=anchorId?document.getElementById(anchorId):null;
+  if(after&&beforeTop!=null){
+    window.scrollTo(0,Math.max(0,window.scrollY+after.getBoundingClientRect().top-beforeTop));
+  }else{
+    window.scrollTo(0,y);
+  }
 }
 let currentAdminSec='aSecProducts';
 function showAdminSec(id){
@@ -3731,7 +3785,7 @@ window.editProduct=id=>{
       const url=$('#eImageUrl').value.trim(); if(url)body.imageUrl=url;
       await api('/api/admin/products/'+id,{method:'PUT',headers:aHead(),body:JSON.stringify(body)});
       $('#aProductEdit').classList.add('hidden');
-      msg('商品を更新しました',1); loadAdmin(); loadPublic();
+      msg('商品を更新しました',1); reloadAdminKeepingPlace(); loadPublic();
     }catch(e){msg(e.message);}
   };
   $('#eCancel').onclick=()=>$('#aProductEdit').classList.add('hidden');
@@ -3741,17 +3795,17 @@ window.editProduct=id=>{
 window.delProduct=async id=>{
   const p=adminData.products.find(x=>x.id===id);
   if(!confirm(`「${p?p.name:''}」を削除しますか？\n商品（画像も含む）が削除されます。元に戻せません。`))return;
-  try{await api('/api/admin/products/'+id,{method:'DELETE',headers:aHead()});msg('商品を削除しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}
+  try{await api('/api/admin/products/'+id,{method:'DELETE',headers:aHead()});msg('商品を削除しました',1);reloadAdminKeepingPlace();loadPublic();}catch(e){msg(e.message);}
 };
 async function uploadProductImageData(productId,data){await api(`/api/admin/products/${productId}/image`,{method:'POST',headers:aHead(),body:JSON.stringify({data})});}
 window.setProductImage=async pid=>{
   const inp=$('#pi-'+pid); if(!inp||!inp.files.length){msg('画像ファイルを選んでください');return;}
   const data=await openCropEditor(inp.files[0]);
   if(!data){msg('画像の設定をキャンセルしました');return;}
-  try{await uploadProductImageData(pid,data);msg('画像を設定しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}
+  try{await uploadProductImageData(pid,data);msg('画像を設定しました',1);reloadAdminKeepingPlace();loadPublic();}catch(e){msg(e.message);}
 };
 window.delProductImage=async pid=>{
-  try{await api(`/api/admin/products/${pid}/image`,{method:'DELETE',headers:aHead()});msg('画像を削除しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}
+  try{await api(`/api/admin/products/${pid}/image`,{method:'DELETE',headers:aHead()});msg('画像を削除しました',1);reloadAdminKeepingPlace();loadPublic();}catch(e){msg(e.message);}
 };
 $('#aAddProduct').onclick=async()=>{
   const name=$('#aName').value.trim();
@@ -3768,7 +3822,7 @@ $('#aAddProduct').onclick=async()=>{
       if(data)await uploadProductImageData(r.product.id,data);
     }
     $('#aName').value='';$('#aCat').value='';$('#aPrice').value='';$('#aSalePrice').value='';$('#aStock').value=1;$('#aCondition').value='';$('#aDesc').value='';$('#aNewBadge').checked=false;$('#aNoSmall').checked=false;$('#aParcelSize').value='small';$('#aSmallQtyTh').value=0;$('#aPackingMode').value='';$('#aPackingFee').value=0;$('#aTaxMode').value='';$('#aMaxQty').value=0;$('#aMaxQtyMember').value=0;$('#aMinRank').value='';renderAllowedMethodChecks('a',null);updateProductTaxNotes();$('#aImage').value='';$('#aImageUrl').value='';
-    msg('商品を登録しました（商品バーコード：'+(r.product&&r.product.barcode?r.product.barcode:'―')+'）',1); loadAdmin(); loadPublic();
+    msg('商品を登録しました（商品バーコード：'+(r.product&&r.product.barcode?r.product.barcode:'―')+'）',1); reloadAdminKeepingPlace(); loadPublic();
   }catch(e){msg(e.message);}
 };
 
@@ -4551,7 +4605,7 @@ window.voidRegisterSale=async id=>{
     const r=await api('/api/admin/register/sale/'+id+'/void',{method:'POST',headers:aHead(),body:JSON.stringify({})});
     if(lastRegisterSale&&lastRegisterSale.order.id===id)lastRegisterSale=null;
     msg('店頭販売を取り消しました（在庫を戻しました'+(r.pointsReversed>0?'・ポイント'+Number(r.pointsReversed).toLocaleString('ja-JP')+'を取り消しました':'')+(r.refunded?'・Stripeへ返金しました':'')+'）',1);
-    loadAdmin(currentAdminSec);
+    await reloadAdminKeepingPlace('ahistory-'+id);
     loadPublic();
   }catch(e){msg(e.message);}
 };
@@ -4573,7 +4627,7 @@ function adminOrderCardHtml(o,interactive){
   const packedLine=!isStore&&o.status!=='キャンセル'&&(o.packedAt||packable)
     ?`<div class="row" style="margin-top:6px;align-items:center">${o.packedAt?`<span class="badge newb" style="margin:0">梱包済み</span><span class="mut">${fmtDate(o.packedAt)}（管理画面だけに表示）</span>`:'<span class="mut">梱包待ち（管理画面だけに表示）</span>'}${interactive&&packable?`<button type="button" class="btn" onclick="toggleOrderPacked('${o.id}',${o.packedAt?'false':'true'})">${o.packedAt?'梱包済みを取り消す':'梱包済みにする'}</button>`:''}</div>`:'';
 
-  return `<div class="card" style="margin-bottom:10px">
+  return `<div class="card" id="${interactive?'aorder':'ahistory'}-${o.id}" style="margin-bottom:10px">
     <b>${esc(o.number)}</b> <span class="mut">${fmtDate(o.createdAt)}</span> ／ <b>${esc(o.status)}</b> ／ ${payLine}${isStore?' ／ <b>店頭販売</b>':''}${unpaidAdminNote}${cancelAdminNote}${refundAdminNote}<br>
     ${packedLine}
     お客様：${esc(o.customer.name)}${o.customer.phone?`（${esc(o.customer.phone)}${o.customer.email?`／${esc(o.customer.email)}`:''}）`:''}<br>
@@ -4654,6 +4708,11 @@ window.fillAdditionalChargeDiff=(orderId,silent)=>{
   }
   if(!silent)msg('差額を自動計算できませんでした。金額を手で入力してください');
 };
+function orderIdOfCharge(chargeId){
+  if(!adminData)return null;
+  const o=adminData.orders.find(x=>(x.additionalCharges||[]).some(c=>c.id===chargeId));
+  return o?o.id:null;
+}
 window.createAdditionalCharge=async orderId=>{
   const amount=Number(document.getElementById('addcharge-'+orderId+'-amount').value||0);
   const reason=document.getElementById('addcharge-'+orderId+'-reason').value.trim();
@@ -4663,23 +4722,25 @@ window.createAdditionalCharge=async orderId=>{
   try{
     await api('/api/admin/orders/'+orderId+'/additional-charges',{method:'POST',headers:aHead(),body:JSON.stringify({amount,reason})});
     msg('追加請求を作成し、お客様へメッセージを送りました',1);
-    loadAdmin(currentAdminSec); loadAdminInquiries();
+    await reloadAdminKeepingPlace('aorder-'+orderId); loadAdminInquiries();
   }catch(e){msg(e.message);}
 };
 window.cancelAdditionalCharge=async chargeId=>{
   if(!confirm('この追加請求を取り消しますか？お客様へ取り消しのメッセージが送られます。'))return;
+  const orderId=orderIdOfCharge(chargeId);
   try{
     await api('/api/admin/additional-charges/'+chargeId+'/cancel',{method:'POST',headers:aHead(),body:JSON.stringify({})});
     msg('追加請求を取り消しました',1);
-    loadAdmin(currentAdminSec); loadAdminInquiries();
+    await reloadAdminKeepingPlace(orderId?'aorder-'+orderId:null); loadAdminInquiries();
   }catch(e){msg(e.message);}
 };
 window.markAdditionalChargePaid=async chargeId=>{
   if(!confirm('入金を確認済みとして、この追加請求を支払い済みにしますか？'))return;
+  const orderId=orderIdOfCharge(chargeId);
   try{
     await api('/api/admin/additional-charges/'+chargeId+'/mark-paid',{method:'POST',headers:aHead(),body:JSON.stringify({})});
     msg('追加請求を支払い済みにしました',1);
-    loadAdmin(currentAdminSec); loadAdminInquiries();
+    await reloadAdminKeepingPlace(orderId?'aorder-'+orderId:null); loadAdminInquiries();
   }catch(e){msg(e.message);}
 };
 /* 領収書の印刷：支払い済み以降の注文だけが対象。印刷用エリアに領収書を組み立て、
@@ -4737,7 +4798,8 @@ window.printReceipt=id=>{
 window.saveOrderStatus=async id=>{
   try{
     await api('/api/admin/orders/'+id+'/status',{method:'POST',headers:aHead(),body:JSON.stringify({status:$('#ost-'+id).value,shipMemo:$('#omemo-'+id).value,trackingNumber:$('#otrack-'+id).value,trackingCarrier:$('#ocarrier-'+id).value})});
-    msg('注文ステータスを更新しました',1); loadAdmin(); loadPublic();
+    msg('注文ステータスを更新しました',1);
+    await reloadAdminKeepingPlace('aorder-'+id); loadPublic();
   }catch(e){msg(e.message);}
 };
 /* 梱包済みの付け外し（管理画面だけの作業メモ。お客様には表示されない） */
@@ -4745,7 +4807,7 @@ window.toggleOrderPacked=async (id,packed)=>{
   try{
     await api('/api/admin/orders/'+id+'/packed',{method:'POST',headers:aHead(),body:JSON.stringify({packed})});
     msg(packed?'梱包済みにしました':'梱包済みを取り消しました',1);
-    loadAdmin(currentAdminSec);
+    await reloadAdminKeepingPlace('aorder-'+id);
   }catch(e){msg(e.message);}
 };
 function renderAdminOrders(){
@@ -4969,7 +5031,7 @@ $('#rankTiersSave').onclick=async()=>{
   }));
   try{
     await api('/api/admin/rank-tiers',{method:'PUT',headers:aHead(),body:JSON.stringify({tiers})});
-    msg('ランク設定を保存しました',1); loadAdmin('aSecSettings'); loadPublic();
+    msg('ランク設定を保存しました',1); reloadAdminKeepingPlace(); loadPublic();
   }catch(e){msg(e.message);}
 };
 /* ランクアイコンの設定・削除（店舗アイコンと同じ正方形切り取り256×256）。
@@ -5038,17 +5100,17 @@ $('#sIconSet').onclick=async()=>{
     hintFit:'写真全体を枠（正方形）に収めて表示します。余白の色を選べます。'});
   if(!data){msg('アイコンの設定をキャンセルしました');return;}
   try{await api('/api/admin/shop-icon',{method:'POST',headers:aHead(),body:JSON.stringify({data})});
-    $('#sIconFile').value='';msg('店舗アイコンを設定しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}
+    $('#sIconFile').value='';msg('店舗アイコンを設定しました',1);reloadAdminKeepingPlace();loadPublic();}catch(e){msg(e.message);}
 };
 $('#sIconDel').onclick=async()=>{
   if(!confirm('店舗アイコンを削除しますか？\nお客様画面は店名のみの表示に戻ります。'))return;
   try{await api('/api/admin/shop-icon',{method:'DELETE',headers:aHead()});
-    msg('店舗アイコンを削除しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}
+    msg('店舗アイコンを削除しました',1);reloadAdminKeepingPlace();loadPublic();}catch(e){msg(e.message);}
 };
 $('#sSave').onclick=async()=>{
   try{
     await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddress').value,hours:$('#sHours').value,phone:$('#sPhone').value.trim(),invoiceNumber:$('#sInvoice').value.trim(),legal:$('#sLegal').value,thankYouMessage:$('#sThankYou').value,packingNotice:$('#sPackingNotice').value,receiptStoreCopyEnabled:$('#sReceiptStoreCopy').checked,registerReceiptStoreCopyEnabled:$('#sRegisterReceiptStoreCopy').checked,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0),smallDeliveryTotalQtyThreshold:Number($('#sSmallTotalTh').value||0),sizeUpEnabled:$('#sSizeUpEnabled').checked,unpaidOrderExpiryHours:Number($('#sUnpaidExpiryHours').value||48),stripeFeeRatePercent:Number($('#sStripeFeeRate').value||0),taxMode:$('#sTaxMode').value,pointsEnabled:$('#sPointsEnabled').checked,pointEarnAmount:Number($('#sPointEarnAmount').value||0),pointEarnPoints:Number($('#sPointEarnPoints').value||0)})});
-    msg('設定を保存しました',1); loadAdmin(); loadPublic();
+    msg('設定を保存しました',1); reloadAdminKeepingPlace(); loadPublic();
   }catch(e){msg(e.message);}
 };
 /* 配送方法の編集リスト：地域別はエリア別送料表（11エリア）を持つ */
@@ -5115,7 +5177,7 @@ window.applyYamatoPreset=async id=>{
   if(!confirm(`配送方法「${d?d.name:''}」のサイズ別送料表を、ヤマト宅急便（関西発・キャッシュレス決済・税込）の公式運賃で上書きしますか？\n現在のサイズ別表の内容は置き換わります（エリア別送料表は変わりません）。`))return;
   try{
     await api('/api/admin/delivery-methods/'+id+'/yamato-preset',{method:'POST',headers:aHead(),body:JSON.stringify({})});
-    msg('ヤマト宅急便（関西発）の公式運賃を適用しました',1); loadAdmin(); loadPublic();
+    msg('ヤマト宅急便（関西発）の公式運賃を適用しました',1); reloadAdminKeepingPlace(); loadPublic();
   }catch(e){msg(e.message);}
 };
 window.applyYuPackPreset=async id=>{
@@ -5123,7 +5185,7 @@ window.applyYuPackPreset=async id=>{
   if(!confirm(`配送方法「${d?d.name:''}」のサイズ別送料表を、ゆうパック（兵庫発・基本運賃）の公式運賃で上書きしますか？\n現在のサイズ別表の内容は置き換わります（エリア別送料表は変わりません）。`))return;
   try{
     await api('/api/admin/delivery-methods/'+id+'/yupack-preset',{method:'POST',headers:aHead(),body:JSON.stringify({})});
-    msg('ゆうパック（兵庫発）の公式運賃を適用しました',1); loadAdmin(); loadPublic();
+    msg('ゆうパック（兵庫発）の公式運賃を適用しました',1); reloadAdminKeepingPlace(); loadPublic();
   }catch(e){msg(e.message);}
 };
 window.saveDm=async id=>{
@@ -5146,13 +5208,13 @@ window.saveDm=async id=>{
       }
     }
     await api('/api/admin/delivery-methods/'+id,{method:'PUT',headers:aHead(),body:JSON.stringify(body)});
-    msg('配送方法を保存しました',1); loadAdmin(); loadPublic();
+    msg('配送方法を保存しました',1); reloadAdminKeepingPlace(); loadPublic();
   }catch(e){msg(e.message);}
 };
 window.delDm=async id=>{
   const d=adminData.deliveryMethods.find(x=>x.id===id);
   if(!confirm(`配送方法「${d?d.name:''}」を削除しますか？`))return;
-  try{await api('/api/admin/delivery-methods/'+id,{method:'DELETE',headers:aHead()});msg('配送方法を削除しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}
+  try{await api('/api/admin/delivery-methods/'+id,{method:'DELETE',headers:aHead()});msg('配送方法を削除しました',1);reloadAdminKeepingPlace();loadPublic();}catch(e){msg(e.message);}
 };
 $('#dmAdd').onclick=async()=>{
   const name=$('#dmNewName').value.trim();
@@ -5162,7 +5224,7 @@ $('#dmAdd').onclick=async()=>{
     if($('#dmNewPackingFee').value!=='')newBody.packingFee=Number($('#dmNewPackingFee').value||0);
     await api('/api/admin/delivery-methods',{method:'POST',headers:aHead(),body:JSON.stringify(newBody)});
     $('#dmNewName').value=''; $('#dmNewFee').value=0; $('#dmNewPackingFee').value=''; $('#dmNewSmall').checked=false;
-    msg('配送方法を追加しました',1); loadAdmin(); loadPublic();
+    msg('配送方法を追加しました',1); reloadAdminKeepingPlace(); loadPublic();
   }catch(e){msg(e.message);}
 };
 /* Stripe設定：キーは再表示しない。状態（設定有無・出所・末尾4文字・有効無効）だけを表示する */
@@ -5513,7 +5575,7 @@ async function queueLabels(body,label){
     const r=await api('/api/admin/cloudprnt/print-labels',{method:'POST',headers:aHead(),body:JSON.stringify(body)});
     cloudPrntState=r; renderCloudPrnt();
     msg(label+'をプリンターへ送信しました（'+Number(r.count||0)+'件・印刷待ちに入りました。送信成功時点で印刷済みとして記録されます）',1);
-    loadAdmin();
+    reloadAdminKeepingPlace();
   }catch(e){msg('ラベルをプリンターへ送れませんでした：'+e.message);}
 }
 window.queueProductLabel=id=>queueLabels({productIds:[id]},'ラベル');
