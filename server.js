@@ -567,6 +567,7 @@ function defaultDB() {
       smallDeliveryTotalQtyThreshold: 0, // 注文の合計点数がこの数以上で小型配送不可（0=しきい値なし）
       sizeUpEnabled: true, // 合算サイズアップ（60=1単位・80=2・100=4…の体積合算。初期値は有効）
       unpaidOrderExpiryHours: 48, // 未払い注文の支払い期限（時間）。過ぎたら強制キャンセル（在庫は未払いの間確保しない）
+      stripeFeeRatePercent: 3.6, // 純売上集計でStripe実手数料が取れないときの概算手数料率（%）
       stockRuleV2Migrated: false, // 未払い注文が在庫を抑えていた旧方式からの移行済みフラグ（移行時に一度だけ在庫を戻す）
       thankYouMessage: DEFAULT_THANK_YOU_MESSAGE, // お礼メッセージ（領収書・注文完了・注文詳細・店頭レシートの下部。空=表示しない）
       stripeSecretKey: '',  // 管理画面で保存した Stripe シークレットキー（サーバー側のみ保持）
@@ -728,6 +729,11 @@ function loadDB() {
     if (!Number.isInteger(db.settings.unpaidOrderExpiryHours)
       || db.settings.unpaidOrderExpiryHours < 1 || db.settings.unpaidOrderExpiryHours > 720) {
       db.settings.unpaidOrderExpiryHours = 48;
+    }
+    // 純売上集計の概算手数料率は後から追加した項目。旧データ・不正値は初期値3.6%にする
+    if (typeof db.settings.stripeFeeRatePercent !== 'number' || !Number.isFinite(db.settings.stripeFeeRatePercent)
+      || db.settings.stripeFeeRatePercent < 0 || db.settings.stripeFeeRatePercent > 20) {
+      db.settings.stripeFeeRatePercent = 3.6;
     }
     // お礼メッセージは後から追加した項目。旧データ・不正値は初期文、長すぎる値は500文字で切り詰める（空文字は「表示しない」として保持）
     db.settings.thankYouMessage = normalizeThankYouMessage(db.settings.thankYouMessage);
@@ -3784,6 +3790,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.settings.smallDeliveryTotalQtyThreshold = 0; // 合計点数の小型配送しきい値も初期値（なし）に戻す
   db.settings.sizeUpEnabled = true; // 合算サイズアップも初期値（有効）に戻す
   db.settings.unpaidOrderExpiryHours = 48; // 未払い注文の支払い期限も初期値（48時間）に戻す
+  db.settings.stripeFeeRatePercent = 3.6; // 純売上集計の概算手数料率も初期値に戻す
   db.settings.stockRuleV2Migrated = true; // 在庫ルール移行は済んだものとして扱う（リセット後に旧方式の在庫戻しをしない）
   db.settings.thankYouMessage = DEFAULT_THANK_YOU_MESSAGE; // お礼メッセージも初期文に戻す
   // 配送方法ごとの梱包料金も初期値（小型50円・大型160円・無料0円）に戻す
@@ -3839,6 +3846,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
       smallDeliveryTotalQtyThreshold: Number.isInteger(s.smallDeliveryTotalQtyThreshold) ? s.smallDeliveryTotalQtyThreshold : 0,
       sizeUpEnabled: sizeUpEnabled(),
       unpaidOrderExpiryHours: unpaidOrderExpiryHours(),
+      stripeFeeRatePercent: stripeFeeRatePercent(),
       thankYouMessage: thankYouMessage(),
       pointsEnabled: pointSettingsView().enabled,
       pointEarnAmount: pointSettingsView().earnAmount,
@@ -4711,6 +4719,11 @@ route('PUT', '/api/admin/settings', async (req, res) => {
     if (!Number.isInteger(v) || v < 1 || v > 720) return send(res, 400, { ok: false, error: '未払い注文の支払い期限は1〜720時間の整数で入力してください' });
     db.settings.unpaidOrderExpiryHours = v;
   }
+  if (b.stripeFeeRatePercent !== undefined) {
+    const v = Number(b.stripeFeeRatePercent);
+    if (!Number.isFinite(v) || v < 0 || v > 20) return send(res, 400, { ok: false, error: 'Stripe手数料率（概算）は0〜20%で入力してください' });
+    db.settings.stripeFeeRatePercent = Math.round(v * 100) / 100;
+  }
   if (b.thankYouMessage !== undefined) {
     if (typeof b.thankYouMessage !== 'string' || b.thankYouMessage.replace(/\r\n?/g, '\n').trim().length > THANK_YOU_MESSAGE_MAX) {
       return send(res, 400, { ok: false, error: 'お礼メッセージは' + THANK_YOU_MESSAGE_MAX + '文字以内で入力してください（空欄で表示なし）' });
@@ -5544,7 +5557,8 @@ route('POST', '/api/admin/labels/undo', async (req, res) => {
    日付は支払い日時（paidAt、無い旧注文は注文日時）を日本時間の日付で数える。
    商品別・カテゴリ別は明細金額（単価×数量）の合計で、送料・梱包料金・消費税の加算分は含まない。
    仕入・備品レシートは購入日（date）で集計し、購入日が無いものは全期間のときだけ含める。
-   差引＝売上−仕入−備品は、在庫の増減や未払い分を考えない大まかな目安 */
+   純売上＝総売上−Stripe手数料−返金−紛争（Stripe実額、取れなければ概算手数料率）。
+   差引＝純売上−仕入−備品は、在庫の増減や未払い分を考えない大まかな目安 */
 const ANALYTICS_PERIODS = ['today', 'week', 'month', 'lastMonth', 'year', 'all', 'custom'];
 function analyticsJstToday() {
   return new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -5616,12 +5630,72 @@ function analyticsBuckets(range) {
   return buckets;
 }
 const analyticsBucketKey = (range, dateStr) => (range.granularity === 'month' ? dateStr.slice(0, 7) : dateStr);
+/* 純売上（総売上−Stripe手数料−返金−紛争）。
+   Stripeキーがあれば残高トランザクション（balance transactions）を期間分取得し、
+   Stripeダッシュボードの総売上高／純売上高と同じ考え方で実額を出す
+   （総額＝成功したcharge/paymentの合計、純額＝対象トランザクションのnet合計。
+   手数料は 総額−返金−紛争−純額 で逆算し、手数料の返還分も含めて一致させる）。
+   キーが無い／APIが失敗したときは、サイト内のStripe決済分に概算手数料率を掛けた
+   概算として出し、実額とは表示しない。現金等の店頭売上には手数料を引かない */
+function stripeFeeRatePercent() {
+  const v = db && db.settings ? db.settings.stripeFeeRatePercent : 3.6;
+  return (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 20) ? v : 3.6;
+}
+const stripeNetCache = new Map(); // key: from|to → { at, value }（60秒だけ保持し、集計の連打でAPIを叩きすぎない）
+async function fetchStripeNetByDay(from, to) {
+  const { key } = stripeKeySource();
+  if (!key) return null;
+  const cacheKey = from + '|' + to;
+  const hit = stripeNetCache.get(cacheKey);
+  if (hit && Date.now() - hit.at < 60 * 1000) return hit.value;
+  const stripe = stripeClientForKey(key);
+  if (!stripe || !stripe.balanceTransactions || typeof stripe.balanceTransactions.list !== 'function') {
+    throw new Error('Stripeクライアントを利用できません');
+  }
+  // 日本時間の期間 [from 00:00, to+1日 00:00) をUnix秒にする
+  const gte = Math.floor(Date.parse(from + 'T00:00:00+09:00') / 1000);
+  const lt = Math.floor(Date.parse(analyticsAddDays(to, 1) + 'T00:00:00+09:00') / 1000);
+  const byDay = new Map();
+  const totals = { gross: 0, refunds: 0, disputes: 0, net: 0, count: 0 };
+  let startingAfter = null;
+  for (let page = 0; page < 50; page++) { // 上限 50ページ×100件=5,000件
+    const params = { created: { gte, lt }, limit: 100 };
+    if (startingAfter) params.starting_after = startingAfter;
+    const list = await stripe.balanceTransactions.list(params);
+    const data = (list && list.data) || [];
+    for (const tx of data) {
+      if (!tx || (tx.currency && tx.currency !== 'jpy')) continue;
+      const type = tx.type || '';
+      const isCharge = type === 'charge' || type === 'payment';
+      const isRefund = type === 'refund' || type === 'payment_refund';
+      const isDispute = type === 'dispute' || type === 'dispute_reversal';
+      if (!isCharge && !isRefund && !isDispute) continue;
+      const amount = yen(tx.amount); // JPYは最小単位＝円
+      const net = yen(tx.net);
+      const date = analyticsJstDate(new Date(yen(tx.created) * 1000).toISOString());
+      if (!date || date < from || date > to) continue;
+      const day = byDay.get(date) || { gross: 0, refunds: 0, disputes: 0, net: 0 };
+      if (isCharge && amount > 0) { day.gross += amount; totals.gross += amount; totals.count += 1; }
+      if (isRefund) { day.refunds += -amount; totals.refunds += -amount; }
+      if (isDispute) { day.disputes += -amount; totals.disputes += -amount; }
+      day.net += net; totals.net += net;
+      byDay.set(date, day);
+    }
+    if (!list || !list.has_more || !data.length) break;
+    startingAfter = data[data.length - 1].id;
+    if (!startingAfter) break;
+  }
+  const value = { byDay, totals, fees: (totals.gross - totals.refunds - totals.disputes) - totals.net };
+  stripeNetCache.set(cacheKey, { at: Date.now(), value });
+  if (stripeNetCache.size > 20) stripeNetCache.delete(stripeNetCache.keys().next().value);
+  return value;
+}
 function salesPaymentLabel(o) {
   if (o.channel === 'store') return o.paymentMethod || '現金';
   if (o.payMethod === 'stripe') return 'Stripe（オンライン決済）';
   return '店舗案内（注文のみ）';
 }
-function salesAnalytics(params, forceGranularity) {
+async function salesAnalytics(params, forceGranularity) {
   const eligible = db.orders.filter((o) => o.paid && o.status !== 'キャンセル' && !o.voidedAt && !o.stripeRefundId);
   const dated = eligible
     .map((o) => ({ o, date: analyticsJstDate(o.paidAt || o.createdAt) }))
@@ -5637,9 +5711,9 @@ function salesAnalytics(params, forceGranularity) {
   if (range.error) return range;
   if (forceGranularity) range.granularity = forceGranularity;
   const inRange = dated.filter((x) => x.date >= range.from && x.date <= range.to);
-  const series = analyticsBuckets(range).map((b) => ({ ...b, total: 0, count: 0, store: 0, online: 0 }));
+  const series = analyticsBuckets(range).map((b) => ({ ...b, total: 0, count: 0, store: 0, online: 0, stripeGross: 0, fee: 0, refund: 0, net: 0 }));
   const byKey = new Map(series.map((b) => [b.key, b]));
-  const kpi = { total: 0, count: 0, storeTotal: 0, storeCount: 0, onlineTotal: 0, onlineCount: 0 };
+  const kpi = { total: 0, count: 0, storeTotal: 0, storeCount: 0, onlineTotal: 0, onlineCount: 0, stripeSiteGross: 0 };
   const paymentMap = new Map();
   const categoryMap = new Map();
   const productMap = new Map();
@@ -5650,10 +5724,13 @@ function salesAnalytics(params, forceGranularity) {
     kpi.total += total; kpi.count += 1;
     if (store) { kpi.storeTotal += total; kpi.storeCount += 1; }
     else { kpi.onlineTotal += total; kpi.onlineCount += 1; }
+    const isStripe = o.payMethod === 'stripe' || (store && o.paymentMethod === TERMINAL_PAYMENT_METHOD);
+    if (isStripe) kpi.stripeSiteGross += total;
     const bucket = byKey.get(analyticsBucketKey(range, date));
     if (bucket) {
       bucket.total += total; bucket.count += 1;
       if (store) bucket.store += total; else bucket.online += total;
+      if (isStripe) bucket.stripeGross += total;
     }
     const payLabel = salesPaymentLabel(o);
     const pay = paymentMap.get(payLabel) || { label: payLabel, total: 0, count: 0 };
@@ -5680,8 +5757,9 @@ function salesAnalytics(params, forceGranularity) {
     additionalChargesKpi.total += amount;
     kpi.total += amount;
     kpi.onlineTotal += amount;
+    if (c.payMethod === 'stripe') kpi.stripeSiteGross += amount;
     const bucket = byKey.get(analyticsBucketKey(range, date));
-    if (bucket) { bucket.total += amount; bucket.online += amount; }
+    if (bucket) { bucket.total += amount; bucket.online += amount; if (c.payMethod === 'stripe') bucket.stripeGross += amount; }
     const payLabel = c.payMethod === 'stripe' ? '追加請求（Stripe）' : '追加請求（店舗案内）';
     const pay = paymentMap.get(payLabel) || { label: payLabel, total: 0, count: 0 };
     pay.total += amount; pay.count += 1;
@@ -5695,6 +5773,69 @@ function salesAnalytics(params, forceGranularity) {
     receipts[cat].count += 1;
     receipts[cat].total += yen(r.amount);
   }
+  /* 純売上：サイト総売上のうちStripe決済分を、Stripe側の純額（実額）または
+     概算（手数料率）で置き換える。現金等の店頭分・店舗案内分はそのまま。
+     返金済み注文はサイト総売上に入っていないため、実額ではStripe純額側で
+     返金が引かれ、概算では返金分を二重に引かない */
+  const feeRate = stripeFeeRatePercent();
+  let netInfo = null;
+  try {
+    const api = await fetchStripeNetByDay(range.from, range.to);
+    if (api) {
+      const nonStripeGross = kpi.total - kpi.stripeSiteGross;
+      for (const b of series) {
+        // 日別／月別バケットへStripe側の手数料・返金・純額を寄せる
+        let fee = 0, refund = 0, stripeNet = 0;
+        for (const [date, day] of api.byDay) {
+          if (analyticsBucketKey(range, date) !== b.key) continue;
+          refund += day.refunds;
+          stripeNet += day.net;
+          fee += (day.gross - day.refunds - day.disputes) - day.net;
+        }
+        b.fee = fee; b.refund = refund;
+        b.net = (b.total - b.stripeGross) + stripeNet;
+      }
+      netInfo = {
+        source: 'stripe', feeRatePercent: feeRate, error: '',
+        fees: api.fees, refunds: api.totals.refunds, disputes: api.totals.disputes,
+        stripeGross: api.totals.gross, stripeNet: api.totals.net, stripeCount: api.totals.count,
+        total: nonStripeGross + api.totals.net,
+      };
+    }
+  } catch (e) {
+    netInfo = { source: 'estimate', feeRatePercent: feeRate, error: 'Stripeの実手数料を取得できませんでした（' + String(e && e.message || e) + '）。概算で表示しています' };
+  }
+  if (!netInfo) {
+    netInfo = { source: 'estimate', feeRatePercent: feeRate, error: stripeKeySource().key ? '' : 'Stripeキーが未設定のため概算で表示しています' };
+  }
+  if (netInfo.source === 'estimate') {
+    // サイト内で分かる返金済み注文（総売上には入っていない）の額を返金欄に出す。
+    // 手数料の概算は返金分にも掛かっていたものとして、Stripe決済分＋返金分に率を掛ける
+    const refundedByBucket = new Map();
+    let refundedTotal = 0;
+    for (const o of db.orders) {
+      if (!o.stripeRefundId || o.payMethod !== 'stripe') continue;
+      const date = analyticsJstDate(o.paidAt || o.createdAt);
+      if (!date || date < range.from || date > range.to) continue;
+      refundedTotal += yen(o.total);
+      const bk = analyticsBucketKey(range, date);
+      refundedByBucket.set(bk, (refundedByBucket.get(bk) || 0) + yen(o.total));
+    }
+    let fees = 0;
+    for (const b of series) {
+      const refunded = refundedByBucket.get(b.key) || 0;
+      b.fee = Math.round((b.stripeGross + refunded) * feeRate / 100);
+      b.refund = refunded;
+      b.net = b.total - b.fee;
+      fees += b.fee;
+    }
+    netInfo = {
+      ...netInfo, fees, refunds: refundedTotal, disputes: 0,
+      stripeGross: kpi.stripeSiteGross + refundedTotal,
+      stripeNet: kpi.stripeSiteGross - fees, stripeCount: 0,
+      total: kpi.total - fees,
+    };
+  }
   const byTotalDesc = (a, b) => b.total - a.total;
   return {
     ok: true,
@@ -5704,7 +5845,9 @@ function salesAnalytics(params, forceGranularity) {
       additionalCharges: additionalChargesKpi,
       average: kpi.count ? Math.round(kpi.total / kpi.count) : 0,
       receipts,
-      diff: kpi.total - receipts.purchase.total - receipts.supplies.total,
+      net: netInfo,
+      diff: netInfo.total - receipts.purchase.total - receipts.supplies.total,
+      diffGross: kpi.total - receipts.purchase.total - receipts.supplies.total,
     },
     series,
     byPayment: [...paymentMap.values()].sort(byTotalDesc),
@@ -5714,7 +5857,7 @@ function salesAnalytics(params, forceGranularity) {
 }
 route('GET', '/api/admin/analytics/sales', async (req, res) => {
   if (!needAdmin(req, res)) return;
-  const result = salesAnalytics(new URL(req.url, 'http://localhost').searchParams);
+  const result = await salesAnalytics(new URL(req.url, 'http://localhost').searchParams);
   if (result.error) return send(res, 400, { ok: false, error: result.error });
   send(res, 200, result);
 });
@@ -5722,15 +5865,15 @@ route('GET', '/api/admin/analytics/sales', async (req, res) => {
 route('GET', '/api/admin/analytics/sales.csv', async (req, res) => {
   if (!needAdmin(req, res)) return;
   const params = new URL(req.url, 'http://localhost').searchParams;
-  const result = salesAnalytics(params);
+  const result = await salesAnalytics(params);
   if (result.error) return send(res, 400, { ok: false, error: result.error });
   // 日別で出し直す（月別表示の期間でも、3年以内なら日別CSVにする）
   const days = Math.round((Date.parse(result.to + 'T00:00:00Z') - Date.parse(result.from + 'T00:00:00Z')) / 86400000) + 1;
   const dailyParams = new URLSearchParams({ period: 'custom', from: result.from, to: result.to });
-  const daily = days <= 1096 ? salesAnalytics(dailyParams, 'day') : result;
-  const rows = daily.series.map((b) => [b.key, b.total, b.count, b.store, b.online]);
+  const daily = days <= 1096 ? await salesAnalytics(dailyParams, 'day') : result;
+  const rows = daily.series.map((b) => [b.key, b.total, b.count, b.store, b.online, b.fee || 0, b.refund || 0, b.net != null ? b.net : b.total]);
   const escCsv = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-  const csv = '﻿' + [['日付', '売上合計（税込）', '注文件数', '店頭売上', 'オンライン売上'], ...rows]
+  const csv = '﻿' + [['日付', '総売上（税込）', '注文件数', '店頭売上', 'オンライン売上', 'Stripe手数料', '返金', '純売上'], ...rows]
     .map((r) => r.map(escCsv).join(',')).join('\r\n') + '\r\n';
   res.writeHead(200, {
     'Content-Type': 'text/csv; charset=utf-8',
