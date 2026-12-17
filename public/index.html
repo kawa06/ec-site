@@ -131,11 +131,13 @@ img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px
 @page labelA4{size:A4 portrait;margin:15mm}
 @page labelQL29{size:62mm 29mm;margin:0}
 @page labelQL100{size:62mm 100mm;margin:0}
+@page labelAone72295{size:A4 portrait;margin:0}
 #labelPrint,#registerReceiptPrint{display:none}
 #registerReceiptPrint{page:register80}
 #labelPrint{page:labelA4}
 #labelPrint.ql29{page:labelQL29}
 #labelPrint.ql100{page:labelQL100}
+#labelPrint.aone72295{page:labelAone72295}
 @media print{
   body>*{display:none!important}
   body.print-labels #labelPrint{display:block!important}
@@ -163,6 +165,16 @@ img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px
 .labelSheet.ql100 .blPrice{font-size:20pt;margin:3mm 0}
 .labelSheet.ql100 .barcodeLabel svg{height:24mm}
 .labelSheet.ql100 .blNumber{font-size:13pt;margin-top:2mm}
+
+/* エーワン72295（A4 95面・1片35×12mm）：絶対配置で面付け位置に正確に印字 */
+.aonePage{position:relative;width:210mm;height:297mm;overflow:hidden;page-break-after:always;break-after:page}
+.aonePage:last-child{page-break-after:auto;break-after:auto}
+.aoneCell{position:absolute;width:35mm;height:12mm;overflow:hidden;padding:.5mm 1mm;color:#000;background:#fff;line-height:1.1}
+.aoneCell .aoName{font-size:6.5pt;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:2.6mm}
+.aoneCell svg{display:block;width:33mm;height:5.2mm;background:#fff}
+.aoneCell .aoBottom{display:flex;justify-content:space-between;align-items:baseline;height:3mm;white-space:nowrap;overflow:hidden}
+.aoneCell .aoPrice{font-size:8pt;font-weight:800}
+.aoneCell .aoNumber{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:6pt;letter-spacing:.08em}
 .barcodeLabel .blName{font-size:11pt;font-weight:700;line-height:1.3;min-height:2.6em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .barcodeLabel .blPrice{font-size:14pt;font-weight:800;margin:1mm 0}
 .barcodeLabel .blPrice .blTax{font-size:9pt;font-weight:400}
@@ -691,11 +703,19 @@ tr.memberExact td{background:var(--acc-soft)}
             <option value="a4">A4（3列・複数ラベル）</option>
             <option value="ql29">Brother QL 62×29mm（連続ラベル・1枚ずつ）</option>
             <option value="ql100">Brother QL 62×100mm（連続ラベル・1枚ずつ）</option>
+            <option value="aone72295">エーワン72295（A4 95面 35×12mm）</option>
           </select>
           <button type="button" class="btn" id="aPrintSelectedLabels">選択した商品のバーコードラベルを印刷</button>
           <button type="button" class="btn" id="aPrintAllLabels">全商品のバーコードラベルを印刷</button>
           <button type="button" class="btn hidden" id="aQueueSelectedLabels">選択した商品のラベルをプリンターへ送信</button>
           <button type="button" class="btn hidden" id="aQueueAllLabels">全商品のラベルをプリンターへ送信</button>
+        </div>
+        <div class="row hidden" id="aoneAdjRow" style="align-items:center;margin-bottom:8px;flex-wrap:wrap">
+          <span>エーワン72295調整：</span>
+          <label style="margin:0">左右ずらし(mm)<input id="aoneOffsetX" type="number" step="0.1" min="-10" max="10" value="0" style="width:76px;margin:0 4px"></label>
+          <label style="margin:0">上下ずらし(mm)<input id="aoneOffsetY" type="number" step="0.1" min="-10" max="10" value="0" style="width:76px;margin:0 4px"></label>
+          <label style="margin:0">印刷開始位置(1〜95)<input id="aoneStart" type="number" step="1" min="1" max="95" value="1" style="width:66px;margin:0 4px"></label>
+          <span class="mut">プリンター設定は「実際のサイズ／100%」「余白なし」にしてください。まず普通紙で試し印刷し、ラベルシートに重ねて位置を確認してから、ずれている分だけずらし量を調整してください。使いかけシートは開始位置で使用済みの面を飛ばせます（左上=1、右へ進んで次の段）。</span>
         </div>
         <div class="row" style="align-items:center;margin-bottom:8px" id="aLabelFilter"></div>
         <div class="row" style="align-items:center;margin-bottom:8px">
@@ -2151,6 +2171,7 @@ async function initAdmin(){
    保存・削除などの再読み込みではフォーカスを奪わない） */
 async function loadAdmin(keepSec,focusScan){
   adminData=await api('/api/admin/overview',{headers:aHead()});
+  if(typeof fillAone72295Adj==='function')fillAone72295Adj();
   $('#adminAuth').innerHTML='';
   $('#adminBody').classList.remove('hidden');
   $('#adminMenuBtn').classList.remove('hidden');
@@ -2313,26 +2334,86 @@ function askLabelPrinted(){
 }
 window.addEventListener('afterprint',()=>{setPrintMode('');askLabelPrinted();});
 window.addEventListener('focus',()=>{if(pendingLabelPrint&&Date.now()-pendingLabelPrint.startedAt>800){setPrintMode('');askLabelPrinted();}});
-/* 商品バーコードラベルの印刷（A4・3列グリッド。ブラウザ印刷／PDF保存） */
+
+/* エーワン72295（A4 95面 5列×19段・1片35×12mm）面付け。
+   公式の余白・ピッチ数値は公開情報で確認できなかったため、ラベル間隔2.5mmで
+   中央配置として導出（左余白12.5mm・上余白12mm・横ピッチ37.5mm・縦ピッチ14.5mm）。
+   プリンターごとのずれは上下・左右ずらし設定（±mm）で合わせる */
+const AONE72295={cols:5,rows:19,perPage:95,cellW:35,cellH:12,pitchX:37.5,pitchY:14.5,marginX:12.5,marginY:12};
+function aone72295Pos(index,adj){
+  const a=adj||{offsetX:0,offsetY:0,start:1};
+  const start=Math.min(95,Math.max(1,parseInt(a.start,10)||1));
+  const abs=(start-1)+index, slot=abs%AONE72295.perPage;
+  const col=slot%AONE72295.cols, row=Math.floor(slot/AONE72295.cols);
+  return {page:Math.floor(abs/AONE72295.perPage),col,row,
+    left:+(AONE72295.marginX+col*AONE72295.pitchX+(Number(a.offsetX)||0)).toFixed(2),
+    top:+(AONE72295.marginY+row*AONE72295.pitchY+(Number(a.offsetY)||0)).toFixed(2)};
+}
+function aone72295Adj(){
+  const gx=document.querySelector('#aoneOffsetX'),gy=document.querySelector('#aoneOffsetY'),gs=document.querySelector('#aoneStart');
+  const saved=(typeof adminData!=='undefined'&&adminData&&adminData.settings&&adminData.settings.label72295)||{};
+  const num=(el,v)=>{const n=el?parseFloat(el.value):NaN;return Number.isFinite(n)?Math.max(-10,Math.min(10,Math.round(n*10)/10)):(Number(v)||0);};
+  const st=gs?parseInt(gs.value,10):NaN;
+  return {offsetX:num(gx,saved.offsetX),offsetY:num(gy,saved.offsetY),
+    start:Number.isInteger(st)?Math.min(95,Math.max(1,st)):(Math.min(95,Math.max(1,parseInt(saved.start,10)||1)))};
+}
+function aone72295SheetHtml(cells,adj){
+  const pages=[];
+  cells.forEach((html,i)=>{
+    const pos=aone72295Pos(i,adj);
+    if(!pages[pos.page])pages[pos.page]=[];
+    pages[pos.page].push(`<div class="aoneCell" style="left:${pos.left}mm;top:${pos.top}mm">${html}</div>`);
+  });
+  return pages.map(c=>`<div class="aonePage">${c.join('')}</div>`).join('');
+}
+function bindAone72295Adj(sizeSelectId){
+  const row=document.querySelector('#aoneAdjRow'); if(!row)return;
+  const sel=document.querySelector('#'+sizeSelectId);
+  const sync=()=>{row.classList.toggle('hidden',!(sel&&sel.value==='aone72295'));};
+  if(sel)sel.addEventListener('change',sync); sync();
+  const save=()=>{
+    const adj=aone72295Adj();
+    if(typeof adminData!=='undefined'&&adminData&&adminData.settings)adminData.settings.label72295=adj;
+    if(typeof api==='function'&&typeof aHead==='function')
+      api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({label72295:adj})}).catch(()=>{});
+  };
+  ['#aoneOffsetX','#aoneOffsetY','#aoneStart'].forEach(q=>{const el=document.querySelector(q);if(el)el.addEventListener('change',save);});
+}
+function fillAone72295Adj(){
+  const saved=(typeof adminData!=='undefined'&&adminData&&adminData.settings&&adminData.settings.label72295)||{};
+  const set=(q,v)=>{const el=document.querySelector(q);if(el&&document.activeElement!==el)el.value=v;};
+  set('#aoneOffsetX',Number(saved.offsetX)||0);set('#aoneOffsetY',Number(saved.offsetY)||0);
+  set('#aoneStart',Math.min(95,Math.max(1,parseInt(saved.start,10)||1)));
+}
+
+function aoneLabelHtml(p,siteTaxMode){
+  const price=p.salePrice!=null?Number(p.salePrice):Number(p.price||0);
+  const excl=(p.taxMode==='excl')||((p.taxMode!=='incl')&&siteTaxMode==='excl');
+  const name=String(p.name||'').slice(0,40);
+  return `<div class="aoName">${esc(name)}</div>${code128Svg(p.barcode)}<div class="aoBottom"><span class="aoPrice">${yen(price)}${excl?'（税別）':''}</span><span class="aoNumber">${esc(p.barcode)}</span></div>`;
+}
+/* 商品バーコードラベルの印刷（A4・3列グリッド／QL／エーワン72295。ブラウザ印刷／PDF保存） */
 function printLabels(products){
   const siteTax=adminData&&adminData.settings?adminData.settings.taxMode:'incl';
   /* 同じ商品は1枚だけ（在庫数分は印刷しない）。一度に最大200件 */
   const seen=new Set();
   const list=(products||[]).filter(p=>p&&p.barcode&&!seen.has(p.id||p.barcode)&&seen.add(p.id||p.barcode)).slice(0,200);
-  const labels=list.map(p=>labelHtml(p,siteTax)).filter(Boolean);
-  if(!labels.length){msg('印刷できる商品がありません（商品を選んでください）');return;}
+  if(!list.length){msg('印刷できる商品がありません（商品を選んでください）');return;}
   if((products||[]).length>200)msg('一度に印刷できるラベルは200件までのため、最初の200件だけ印刷します');
-  /* ラベルサイズ（A4 3列／Brother QL 62×29mm／62×100mm）で用紙とレイアウトを切り替える */
+  /* ラベルサイズ（A4 3列／Brother QL 62×29mm／62×100mm／エーワン72295）で用紙とレイアウトを切り替える */
   const sizeEl=$('#aLabelSize');
-  const size=sizeEl&&['ql29','ql100'].includes(sizeEl.value)?sizeEl.value:'a4';
+  const size=sizeEl&&['ql29','ql100','aone72295'].includes(sizeEl.value)?sizeEl.value:'a4';
   const area=$('#labelPrint');
   area.className=size==='a4'?'':size;
-  area.innerHTML=`<div class="labelSheet${size==='a4'?'':' '+size}">${labels.join('')}</div>`;
+  area.innerHTML=size==='aone72295'
+    ? aone72295SheetHtml(list.map(p=>aoneLabelHtml(p,siteTax)),aone72295Adj())
+    : `<div class="labelSheet${size==='a4'?'':' '+size}">${list.map(p=>labelHtml(p,siteTax)).join('')}</div>`;
   setPrintMode('print-labels');
   /* ここでは記録しない。印刷後に確認（askLabelPrinted）でOKのときだけ記録する */
   pendingLabelPrint={items:list.filter(p=>p.id).map(p=>({id:p.id,price:labelPriceOf(p)})),startedAt:Date.now()};
   window.print();
 }
+bindAone72295Adj('aLabelSize');
 window.printProductLabel=id=>{
   const p=adminData?adminData.products.find(x=>x.id===id):null;
   if(p)printLabels([p]);
