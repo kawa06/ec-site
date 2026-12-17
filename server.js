@@ -723,13 +723,13 @@ function loadDB() {
     if (!Array.isArray(db.pointLedger)) db.pointLedger = [];
     // レシート保管は後から追加した項目。旧データは空で補完し、不正な記録・
     // 存在しない商品への紐付け・パスを含む画像ファイル名は取り除く。
-    // 区分（category）が無い旧レシートは仕入として移行し、備品は商品に紐付けない
+    // 区分（category）が無い旧レシートは仕入として移行し、備品・送料は商品に紐付けない
     if (!Array.isArray(db.purchaseReceipts)) db.purchaseReceipts = [];
     {
       const productIds = new Set(db.products.map((p) => p.id));
       db.purchaseReceipts = db.purchaseReceipts.filter((r) => r && typeof r === 'object' && typeof r.id === 'string').map((r) => ({
         id: r.id,
-        category: r.category === 'supplies' ? 'supplies' : 'purchase',
+        category: ['supplies','shipping'].includes(r.category) ? r.category : 'purchase',
         item: typeof r.item === 'string' ? r.item : '',
         number: typeof r.number === 'string' ? r.number : '',
         store: typeof r.store === 'string' ? r.store : '',
@@ -741,7 +741,7 @@ function loadDB() {
           ...(Array.isArray(r.imageFiles) ? r.imageFiles : []),
           ...(typeof r.imageFile === 'string' && r.imageFile ? [r.imageFile] : []),
         ].filter((f) => typeof f === 'string' && /^[A-Za-z0-9._-]+$/.test(f)))].slice(0, RECEIPT_IMAGE_MAX),
-        productIds: r.category === 'supplies' ? [] : (Array.isArray(r.productIds) ? [...new Set(r.productIds.filter((id) => productIds.has(id)))] : []),
+        productIds: ['supplies','shipping'].includes(r.category) ? [] : (Array.isArray(r.productIds) ? [...new Set(r.productIds.filter((id) => productIds.has(id)))] : []),
         createdAt: typeof r.createdAt === 'string' ? r.createdAt : new Date(0).toISOString(),
         updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : (typeof r.createdAt === 'string' ? r.createdAt : new Date(0).toISOString()),
       }));
@@ -1572,10 +1572,10 @@ function needAdmin(req, res) {
   return true;
 }
 
-/* ---- レシート保管（仕入／備品・店舗管理のみ） ----
+/* ---- レシート保管（仕入／備品／送料・店舗管理のみ） ----
    「この商品を買って、ここで販売している」証明として、仕入時のレシート番号・
    画像を商品に紐付けて保管する。備品（スリーブ・プリンター等）のレシートも
-   品目・用途付きで保管でき、備品は商品に紐付けない。
+   品目・用途付きで保管でき、備品・送料は商品に紐付けない。送料レシート（発送時に払った運賃の控え）も同じ場所に区分して保管できる。
    レシート番号か画像のどちらか（両方でも可）が必須。画像は1件に複数枚（最大10枚）貼れる。
    画像は公開フォルダに置かず DATA_DIR/purchase-receipts に保存し、管理認証付き
    エンドポイントでのみ配信する。公開API・お客様画面・連携イベントには一切出さない。
@@ -1592,14 +1592,16 @@ function receiptProductSummary(p) {
     linkDraft: !!p.linkDraft, priceSet: p.priceSet !== false, barcode: p.barcode || '',
   };
 }
+const RECEIPT_CATEGORIES = { purchase: '仕入', supplies: '備品', shipping: '送料' };
+const receiptCategoryOf = (r) => (RECEIPT_CATEGORIES[r && r.category] ? r.category : 'purchase');
 function purchaseReceiptView(r) {
   const products = (r.productIds || [])
     .map((id) => db.products.find((p) => p.id === id))
     .filter(Boolean)
     .map(receiptProductSummary);
   return {
-    id: r.id, category: r.category === 'supplies' ? 'supplies' : 'purchase',
-    categoryLabel: r.category === 'supplies' ? '備品' : '仕入',
+    id: r.id, category: receiptCategoryOf(r),
+    categoryLabel: RECEIPT_CATEGORIES[receiptCategoryOf(r)],
     item: r.item || '',
     number: r.number || '', store: r.store || '', date: r.date || '',
     amount: yen(r.amount), memo: r.memo || '',
@@ -1616,9 +1618,9 @@ function purchaseReceiptView(r) {
 function purchaseReceiptSummary() {
   const month = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 7);
   const blank = () => ({ count: 0, total: 0, monthTotal: 0 });
-  const summary = { all: blank(), purchase: blank(), supplies: blank(), month };
+  const summary = { all: blank(), purchase: blank(), supplies: blank(), shipping: blank(), month };
   for (const r of ensurePurchaseReceipts()) {
-    const cat = r.category === 'supplies' ? 'supplies' : 'purchase';
+    const cat = receiptCategoryOf(r);
     for (const key of ['all', cat]) {
       summary[key].count += 1;
       summary[key].total += yen(r.amount);
@@ -1683,7 +1685,7 @@ function saveReceiptImages(receiptId, dataList) {
 function parsePurchaseReceiptBody(b, base) {
   const pick = (key, cur) => (b[key] !== undefined ? b[key] : cur);
   const categoryRaw = pick('category', base ? base.category : 'purchase');
-  if (categoryRaw !== 'purchase' && categoryRaw !== 'supplies') return { error: '区分は仕入か備品を選んでください' };
+  if (!RECEIPT_CATEGORIES[categoryRaw]) return { error: '区分は仕入・備品・送料のいずれかを選んでください' };
   const category = categoryRaw;
   const item = String(pick('item', base ? base.item : '') || '').trim();
   const number = String(pick('number', base ? base.number : '') || '').trim();
@@ -1712,8 +1714,8 @@ function parsePurchaseReceiptBody(b, base) {
       if (!db.products.some((p) => p.id === id)) return { error: '紐付ける商品が見つかりません' };
     }
   }
-  // 備品レシートは商品に紐付けない（仕入から備品へ変えた場合も紐付けを外す）
-  if (category === 'supplies') productIds = [];
+  // 備品・送料レシートは商品に紐付けない（仕入から変えた場合も紐付けを外す）
+  if (category !== 'purchase') productIds = [];
   return { fields: { category, item, number, store, date, amount, memo, productIds } };
 }
 /* ---- 追加請求（注文への追加分請求。例：配送方法変更に伴う送料差額720円） ----
@@ -3939,7 +3941,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
     db.settings.productBarcodeSeq = 0; // 商品を全消去したときだけ連番も初期化（データ保持時はバーコード・連番とも保持）
     db.settings.deliveryMethods = defaultDeliveryMethods();
     db.sessions = [];
-    // レシート保管（仕入・備品）は全消去モードでのみ消す（データ保持モードでは店舗の記録として残す）
+    // レシート保管（仕入・備品・送料）は全消去モードでのみ消す（データ保持モードでは店舗の記録として残す）
     db.purchaseReceipts = [];
     for (const f of fs.readdirSync(UPLOAD_DIR)) { try { fs.unlinkSync(path.join(UPLOAD_DIR, f)); } catch {} }
     try { for (const f of fs.readdirSync(RECEIPT_DIR)) { try { fs.unlinkSync(path.join(RECEIPT_DIR, f)); } catch {} } } catch {}
@@ -4558,14 +4560,14 @@ route('DELETE', '/api/admin/products/:id/image', async (req, res, p) => {
   saveDB();
   send(res, 200, { ok: true, product: adminProduct(prod) });
 });
-/* ---- レシート保管 API（仕入／備品・店舗管理のみ） ---- */
+/* ---- レシート保管 API（仕入／備品／送料・店舗管理のみ） ---- */
 route('GET', '/api/admin/purchase-receipts', async (req, res) => {
   if (!needAdmin(req, res)) return;
   const params = new URL(req.url, 'http://localhost').searchParams;
   const q = String(params.get('q') || '').trim().toLowerCase();
   const sort = params.get('sort') || 'dateDesc';
   const category = params.get('category') || 'all';
-  if (!['all', 'purchase', 'supplies'].includes(category)) {
+  if (!['all', 'purchase', 'supplies', 'shipping'].includes(category)) {
     return send(res, 400, { ok: false, error: '区分の指定が不正です' });
   }
   let list = ensurePurchaseReceipts().map(purchaseReceiptView);
@@ -4740,13 +4742,13 @@ route('DELETE', '/api/admin/purchase-receipts/:id/image', async (req, res, p) =>
   saveDB();
   send(res, 200, { ok: true, receipt: purchaseReceiptView(r) });
 });
-/* 商品側から見た仕入レシート（商品編集画面用。備品レシートは出さない） */
+/* 商品側から見た仕入レシート（商品編集画面用。備品・送料レシートは出さない） */
 route('GET', '/api/admin/products/:id/purchase-receipts', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
   const prod = db.products.find((x) => x.id === p.id);
   if (!prod) return send(res, 404, { ok: false, error: '商品が見つかりません' });
   const receipts = ensurePurchaseReceipts()
-    .filter((r) => r.category !== 'supplies' && (r.productIds || []).includes(p.id))
+    .filter((r) => receiptCategoryOf(r) === 'purchase' && (r.productIds || []).includes(p.id))
     .map(purchaseReceiptView)
     .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
   send(res, 200, { ok: true, product: receiptProductSummary(prod), receipts });
@@ -4758,7 +4760,7 @@ route('POST', '/api/admin/products/:id/purchase-receipts', async (req, res, p) =
   const b = await readBody(req);
   const r = ensurePurchaseReceipts().find((x) => x.id === b.receiptId);
   if (!r) return send(res, 404, { ok: false, error: 'レシートが見つかりません' });
-  if (r.category === 'supplies') return send(res, 400, { ok: false, error: '備品レシートは商品に紐付けられません' });
+  if (receiptCategoryOf(r) !== 'purchase') return send(res, 400, { ok: false, error: RECEIPT_CATEGORIES[receiptCategoryOf(r)] + 'レシートは商品に紐付けられません' });
   if (!Array.isArray(r.productIds)) r.productIds = [];
   if (!r.productIds.includes(p.id)) {
     r.productIds.push(p.id);
@@ -5786,9 +5788,9 @@ route('POST', '/api/admin/labels/undo', async (req, res) => {
    支払い済みの追加請求は支払い日のオンライン売上に含める（注文件数には数えず、KPIに内訳を出す）。
    日付は支払い日時（paidAt、無い旧注文は注文日時）を日本時間の日付で数える。
    商品別・カテゴリ別は明細金額（単価×数量）の合計で、送料・梱包料金・消費税の加算分は含まない。
-   仕入・備品レシートは購入日（date）で集計し、購入日が無いものは全期間のときだけ含める。
+   仕入・備品・送料レシートは購入日（date）で集計し、購入日が無いものは全期間のときだけ含める。
    純売上＝総売上−Stripe手数料−返金−紛争（Stripe実額、取れなければ概算手数料率）。
-   差引＝純売上−仕入−備品は、在庫の増減や未払い分を考えない大まかな目安 */
+   差引＝純売上−仕入−備品−送料レシートは、在庫の増減や未払い分を考えない大まかな目安（送料レシートは発送時に払った運賃の実費。注文の送料収入とは別に引く） */
 const ANALYTICS_PERIODS = ['today', 'week', 'month', 'lastMonth', 'year', 'all', 'custom'];
 function analyticsJstToday() {
   return new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -5995,11 +5997,11 @@ async function salesAnalytics(params, forceGranularity) {
     pay.total += amount; pay.count += 1;
     paymentMap.set(payLabel, pay);
   }
-  const receipts = { purchase: { count: 0, total: 0 }, supplies: { count: 0, total: 0 } };
+  const receipts = { purchase: { count: 0, total: 0 }, supplies: { count: 0, total: 0 }, shipping: { count: 0, total: 0 } };
   for (const r of ensurePurchaseReceipts()) {
     const date = analyticsValidDate(r.date) ? r.date : null;
     if (date ? (date < range.from || date > range.to) : range.period !== 'all') continue;
-    const cat = r.category === 'supplies' ? 'supplies' : 'purchase';
+    const cat = receiptCategoryOf(r);
     receipts[cat].count += 1;
     receipts[cat].total += yen(r.amount);
   }
@@ -6076,8 +6078,8 @@ async function salesAnalytics(params, forceGranularity) {
       average: kpi.count ? Math.round(kpi.total / kpi.count) : 0,
       receipts,
       net: netInfo,
-      diff: netInfo.total - receipts.purchase.total - receipts.supplies.total,
-      diffGross: kpi.total - receipts.purchase.total - receipts.supplies.total,
+      diff: netInfo.total - receipts.purchase.total - receipts.supplies.total - receipts.shipping.total,
+      diffGross: kpi.total - receipts.purchase.total - receipts.supplies.total - receipts.shipping.total,
     },
     series,
     byPayment: [...paymentMap.values()].sort(byTotalDesc),
