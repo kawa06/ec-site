@@ -69,40 +69,63 @@ const ORDER_STATUSES = ['注文受付', '支払い済み', '発送済み', '完�
 /* 会員ランク：買取サイトと同じ考え方で、購入実績（支払い済み・キャンセル以外の注文の
    件数と税込合計額）から自動判定する。両方の条件（件数・金額）を満たした最高ランクになる。
    店頭販売（POS・完了・支払い済み）も実績に含める。未払いの注文受付は含めない。
-   ランク名・条件は管理画面で変更できる（IDは固定で、商品のランク制限はIDで参照する）。
-   一般会員は全会員の初期ランクで、条件は常に0件・0円に固定する */
+   ランクは2〜10段階で、管理画面で追加・削除・名前・条件を変更できる
+   （商品のランク制限はIDで参照する。IDは一度決めたら変えない安定した識別子）。
+   先頭が全会員の初期ランクで、削除できず条件は常に0件・0円に固定する。
+   初期値（新規・複製・譲渡用リセット時）は5段階。既存DBの保存済みランクは
+   そのまま保持し、初期値へ寄せたり改名したりしない */
 const DEFAULT_RANK_TIERS = [
-  { id: 'regular', name: '一般会員', minCount: 0, minAmount: 0, icon: '' },
+  { id: 'regular', name: 'ノーマル', minCount: 0, minAmount: 0, icon: '' },
   { id: 'bronze', name: 'ブロンズ', minCount: 3, minAmount: 30000, icon: '' },
   { id: 'silver', name: 'シルバー', minCount: 10, minAmount: 150000, icon: '' },
   { id: 'gold', name: 'ゴールド', minCount: 25, minAmount: 500000, icon: '' },
+  { id: 'secret', name: 'シークレット', minCount: 50, minAmount: 1000000, icon: '' },
 ];
-const RANK_TIER_IDS = DEFAULT_RANK_TIERS.map((t) => t.id);
+const RANK_TIER_MIN = 2;
+const RANK_TIER_MAX = 10;
+const RANK_MIN_COUNT_MAX = 100000;
+const RANK_MIN_AMOUNT_MAX = 100000000;
+/* ランクIDの形式。'member' は商品の「会員限定」を表す予約値なのでランクIDには使えない */
+const RANK_TIER_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+const isValidRankTierId = (id) => typeof id === 'string' && id !== 'member' && RANK_TIER_ID_RE.test(id);
 function defaultRankTiers() { return JSON.parse(JSON.stringify(DEFAULT_RANK_TIERS)); }
-/* 保存済みランク設定の正規化：IDが固定の4ランクにそろえ、欠けた項目は初期値で補う */
+/* 保存済みランク設定の正規化：有効な保存値（2〜10段階・ID重複なし・名前1〜20文字・
+   条件が整数で単調非減少）は名前・条件・アイコン・IDをそのまま保持する。
+   欠落・不正な場合だけ初期値（5段階）に戻す。先頭の条件は0・0に固定し、
+   アイコンは旧データ・不正値を ''（未設定＝アイコンなし表示）にする */
 function normalizeRankTiers(input) {
-  const byId = {};
-  if (Array.isArray(input)) for (const t of input) if (t && RANK_TIER_IDS.includes(t.id)) byId[t.id] = t;
-  return DEFAULT_RANK_TIERS.map((d, i) => {
-    const t = byId[d.id] || {};
-    const name = typeof t.name === 'string' && t.name.trim() ? t.name.trim().slice(0, 20) : d.name;
-    let minCount = Number.isInteger(t.minCount) && t.minCount >= 0 ? t.minCount : d.minCount;
-    let minAmount = Number.isInteger(t.minAmount) && t.minAmount >= 0 ? t.minAmount : d.minAmount;
-    if (i === 0) { minCount = 0; minAmount = 0; }
-    // ランクアイコンは後から追加した項目。旧データ・不正値は ''（未設定＝アイコンなし表示）にする
+  if (!Array.isArray(input) || input.length < RANK_TIER_MIN || input.length > RANK_TIER_MAX) return defaultRankTiers();
+  const seen = new Set();
+  const tiers = [];
+  for (let i = 0; i < input.length; i++) {
+    const t = input[i];
+    if (!t || typeof t !== 'object' || !isValidRankTierId(t.id) || seen.has(t.id)) return defaultRankTiers();
+    seen.add(t.id);
+    const name = typeof t.name === 'string' ? t.name.trim() : '';
+    if (!name || name.length > 20) return defaultRankTiers();
+    if (!Number.isInteger(t.minCount) || t.minCount < 0 || t.minCount > RANK_MIN_COUNT_MAX) return defaultRankTiers();
+    if (!Number.isInteger(t.minAmount) || t.minAmount < 0 || t.minAmount > RANK_MIN_AMOUNT_MAX) return defaultRankTiers();
     const icon = (typeof t.icon === 'string' && t.icon.startsWith('/uploads/')) ? t.icon : '';
-    return { id: d.id, name, minCount, minAmount, icon };
-  });
+    tiers.push({ id: t.id, name, minCount: i === 0 ? 0 : t.minCount, minAmount: i === 0 ? 0 : t.minAmount, icon });
+  }
+  for (let i = 1; i < tiers.length; i++) {
+    if (tiers[i].minCount < tiers[i - 1].minCount || tiers[i].minAmount < tiers[i - 1].minAmount) return defaultRankTiers();
+  }
+  return tiers;
 }
 /* 商品ごとの購入制限：
    maxQtyPerOrder  = 1回の注文での上限個数（0＝制限なし。ゲストにも適用）
    maxQtyPerMember = 会員1人あたりの累計上限個数（0＝制限なし。過去のキャンセル以外の
                      注文＋今回分で判定するため、設定された商品はログイン必須）
-   minRank         = 購入に必要な最低ランク（''＝制限なし／'member'・'regular'＝会員限定／
-                     'bronze'・'silver'・'gold'＝そのランク以上限定。ゲストは購入不可）
+   minRank         = 購入に必要な最低ランク（''＝制限なし／'member'＝会員限定／
+                     現在のランクID＝そのランク以上限定。ゲストは購入不可）
    smallDeliveryQtyThreshold = この商品をこの個数以上注文すると小型配送不可（0＝しきい値なし。
                      1＝常に小型配送不可で、従来の noSmallDelivery と同じ意味になる） */
-const PRODUCT_MIN_RANKS = ['', 'member', 'regular', 'bronze', 'silver', 'gold'];
+/* minRank が有効か：''（制限なし）／'member'（会員限定）／現在のランクIDのいずれか。
+   ランクは可変なので固定リストでは判定せず、現在の設定で判定する */
+function isValidMinRank(v) {
+  return v === '' || v === 'member' || normalizeRankTiers(db && db.rankTiers).some((t) => t.id === v);
+}
 /* 退会済み会員の匿名化表示名。退会した会員の個人情報はこの名前に置き換えて削除する */
 const WITHDRAWN_NAME = '退会済みのお客様';
 /* 会員番号：M + 6桁の連番（ゼロ埋め）+ チェックデジット1桁。例：連番1 → M0000019。
@@ -359,7 +382,7 @@ function loadDB() {
     const sessLenBefore = db.sessions.length;
     db.sessions = db.sessions.filter((s) => s.expiresAt > nowMs);
     if (db.sessions.length !== sessLenBefore) migrated = true;
-    // 会員ランク設定は後から追加した項目。旧データは初期値（一般会員／ブロンズ／シルバー／ゴールド）で補完する
+    // 会員ランク設定は後から追加した項目。旧データ（欠落・不正）は初期値5段階で補完し、有効な保存値はそのまま保持する
     {
       const before = JSON.stringify(db.rankTiers);
       db.rankTiers = normalizeRankTiers(db.rankTiers);
@@ -378,7 +401,7 @@ function loadDB() {
       // 個数制限・ランク制限は後から追加した項目。旧データ・不正値は制限なし（0／''）にする
       if (!Number.isInteger(p.maxQtyPerOrder) || p.maxQtyPerOrder < 0) { p.maxQtyPerOrder = 0; migrated = true; }
       if (!Number.isInteger(p.maxQtyPerMember) || p.maxQtyPerMember < 0) { p.maxQtyPerMember = 0; migrated = true; }
-      if (!PRODUCT_MIN_RANKS.includes(p.minRank)) { p.minRank = ''; migrated = true; }
+      if (!isValidMinRank(p.minRank)) { p.minRank = ''; migrated = true; }
       // 個数による小型配送不可のしきい値は後から追加した項目。旧データ・不正値は0（なし）にする
       if (!Number.isInteger(p.smallDeliveryQtyThreshold) || p.smallDeliveryQtyThreshold < 0) { p.smallDeliveryQtyThreshold = 0; migrated = true; }
       if (p.createdAt === undefined) { p.createdAt = new Date(0).toISOString(); migrated = true; }
@@ -706,16 +729,19 @@ function rankForMember(memberId) {
   tiers.forEach((t, i) => { if (st.count >= t.minCount && st.amount >= t.minAmount) level = i; });
   return { tier: tiers[level], level, nextTier: level + 1 < tiers.length ? tiers[level + 1] : null, ...st };
 }
-/* 商品の minRank が要求するランクの段階。制限なしは -1、会員限定（member/regular）は 0 */
+/* 商品の minRank が要求するランクの段階。制限なしは -1、会員限定（member）は 0、
+   ランクIDは現在のランク一覧での位置（初期ランクIDなら0）。未知のIDは制限なし扱い */
 function minRankLevel(minRank) {
   if (!minRank) return -1;
-  if (minRank === 'member' || minRank === 'regular') return 0;
-  const i = RANK_TIER_IDS.indexOf(minRank);
+  if (minRank === 'member') return 0;
+  const i = rankTiersView().findIndex((t) => t.id === minRank);
   return i >= 0 ? i : -1;
 }
-function rankTierName(tierId) {
-  const t = rankTiersView().find((x) => x.id === tierId);
-  return t ? t.name : '';
+/* ランクの表示名（「◯◯会員」）。名前が既に「会員」で終わる場合はそのまま使う
+   （既存DBの初期ランク「一般会員」を「一般会員会員」にしないため） */
+function rankDisplayName(tier) {
+  if (!tier || !tier.name) return '';
+  return tier.name.endsWith('会員') ? tier.name : tier.name + '会員';
 }
 /* 会員の累計購入個数（その商品・キャンセル以外の注文。オンライン・店頭POS共通、未払いも含む） */
 function purchasedQtyOf(memberId, productId) {
@@ -760,15 +786,15 @@ function purchaseLimitError(items, member) {
     }
     const needLevel = minRankLevel(p.minRank);
     if (needLevel >= 0) {
-      const tierName = needLevel > 0 ? rankTierName(p.minRank) : '';
+      const tierName = needLevel > 0 ? rankDisplayName(rankTiersView().find((x) => x.id === p.minRank)) : '';
       if (!m) {
         return tierName
-          ? `「${p.name}」は${tierName}会員以上限定です。ログインしてからご注文ください`
+          ? `「${p.name}」は${tierName}以上限定です。ログインしてからご注文ください`
           : `「${p.name}」は会員限定です。ログインしてからご注文ください`;
       }
       const r = rankForMember(m.id);
       if (r.level < needLevel) {
-        return `「${p.name}」は${tierName}会員以上限定です（現在のランク：${r.tier.name}）`;
+        return `「${p.name}」は${tierName}以上限定です（現在のランク：${rankDisplayName(r.tier)}）`;
       }
     }
     const perMember = Number.isInteger(p.maxQtyPerMember) ? p.maxQtyPerMember : 0;
@@ -2248,7 +2274,7 @@ function productFromBody(b, base) {
   if (b.taxMode !== undefined) p.taxMode = productTaxModeOf(b.taxMode);
   if (b.maxQtyPerOrder !== undefined) p.maxQtyPerOrder = (b.maxQtyPerOrder === '' || b.maxQtyPerOrder === null) ? 0 : Number(b.maxQtyPerOrder);
   if (b.maxQtyPerMember !== undefined) p.maxQtyPerMember = (b.maxQtyPerMember === '' || b.maxQtyPerMember === null) ? 0 : Number(b.maxQtyPerMember);
-  if (b.minRank !== undefined) p.minRank = PRODUCT_MIN_RANKS.includes(b.minRank) ? b.minRank : '';
+  if (b.minRank !== undefined) p.minRank = isValidMinRank(b.minRank) ? b.minRank : '';
   if (b.smallDeliveryQtyThreshold !== undefined) p.smallDeliveryQtyThreshold = (b.smallDeliveryQtyThreshold === '' || b.smallDeliveryQtyThreshold === null) ? 0 : Number(b.smallDeliveryQtyThreshold);
   if (b.active !== undefined) p.active = !!b.active;
   return p;
@@ -2261,7 +2287,7 @@ function validateProductLimits(b) {
       if (!Number.isInteger(v) || v < 0 || v > 9999) return '個数制限・小型配送不可の個数は0〜9,999の整数で入力してください（0＝制限なし）';
     }
   }
-  if (b.minRank !== undefined && !PRODUCT_MIN_RANKS.includes(b.minRank)) return 'ランク制限の設定が不正です';
+  if (b.minRank !== undefined && !isValidMinRank(b.minRank)) return 'ランク制限の設定が不正です';
   return null;
 }
 route('POST', '/api/admin/products', async (req, res) => {
@@ -2438,44 +2464,66 @@ route('PUT', '/api/admin/settings', async (req, res) => {
   saveDB();
   send(res, 200, { ok: true });
 });
-/* 会員ランク設定の更新（店舗管理のみ）。ランクは固定の4段階で、名前と条件（件数・金額）を
-   変更できる。一般会員の条件は0に固定し、上のランクほど条件が緩くならないよう単調性を検証する。
+/* 会員ランク設定の更新（店舗管理のみ）。ランクは2〜10段階で追加・削除でき、
+   名前と条件（件数・金額）を変更できる。初期ランク（先頭）は削除できず条件は0に固定し、
+   上のランクほど条件が緩くならないよう単調性を検証する。商品のランク制限に
+   使われているランクの削除は、保存全体を止めて理由を返す（黙って付け替えない）。
+   アイコンは専用APIでのみ変更し、名前・条件の保存ではIDごとに引き継ぐ。
+   削除したランクのアイコン画像ファイルは消去する。
    変更は判定に即時反映され、過去の注文記録自体は変わらない */
 route('PUT', '/api/admin/rank-tiers', async (req, res) => {
   if (!needAdmin(req, res)) return;
   const b = await readBody(req);
   if (!Array.isArray(b.tiers)) return send(res, 400, { ok: false, error: 'ランク設定が必要です' });
-  const byId = {};
-  for (const t of b.tiers) if (t && RANK_TIER_IDS.includes(t.id)) byId[t.id] = t;
+  if (b.tiers.length < RANK_TIER_MIN || b.tiers.length > RANK_TIER_MAX) {
+    return send(res, 400, { ok: false, error: `ランクは${RANK_TIER_MIN}〜${RANK_TIER_MAX}段階で設定してください（現在 ${b.tiers.length} 段階）` });
+  }
+  const current = normalizeRankTiers(db.rankTiers);
+  const currentById = new Map(current.map((t) => [t.id, t]));
+  const seen = new Set();
   const tiers = [];
-  for (let i = 0; i < RANK_TIER_IDS.length; i++) {
-    const id = RANK_TIER_IDS[i];
-    const t = byId[id];
-    if (!t) return send(res, 400, { ok: false, error: 'ランク設定が不足しています' });
+  for (let i = 0; i < b.tiers.length; i++) {
+    const t = b.tiers[i];
+    if (!t || typeof t !== 'object' || !isValidRankTierId(t.id)) return send(res, 400, { ok: false, error: 'ランク設定が不正です' });
+    if (seen.has(t.id)) return send(res, 400, { ok: false, error: 'ランク設定が重複しています' });
+    seen.add(t.id);
     const name = typeof t.name === 'string' ? t.name.trim() : '';
     if (!name || name.length > 20) return send(res, 400, { ok: false, error: 'ランク名は1〜20文字で入力してください' });
-    const minCount = Number(t.minCount);
-    const minAmount = Number(t.minAmount);
-    if (!Number.isInteger(minCount) || minCount < 0 || minCount > 100000) return send(res, 400, { ok: false, error: 'ランク条件の購入回数は0〜100,000の整数で入力してください' });
-    if (!Number.isInteger(minAmount) || minAmount < 0 || minAmount > 100000000) return send(res, 400, { ok: false, error: 'ランク条件の累計金額は0〜100,000,000の整数で入力してください' });
-    // アイコンは専用APIでのみ変更する。名前・条件の保存では既存アイコンを引き継ぐ
-    const curIcon = (normalizeRankTiers(db.rankTiers).find((x) => x.id === id) || {}).icon || '';
-    tiers.push({ id, name, minCount: i === 0 ? 0 : minCount, minAmount: i === 0 ? 0 : minAmount, icon: curIcon });
+    const minCount = (t.minCount === '' || t.minCount === null || typeof t.minCount === 'boolean') ? NaN : Number(t.minCount);
+    const minAmount = (t.minAmount === '' || t.minAmount === null || typeof t.minAmount === 'boolean') ? NaN : Number(t.minAmount);
+    if (!Number.isInteger(minCount) || minCount < 0 || minCount > RANK_MIN_COUNT_MAX) return send(res, 400, { ok: false, error: 'ランク条件の購入回数は0〜100,000の整数で入力してください' });
+    if (!Number.isInteger(minAmount) || minAmount < 0 || minAmount > RANK_MIN_AMOUNT_MAX) return send(res, 400, { ok: false, error: 'ランク条件の累計金額は0〜100,000,000の整数で入力してください' });
+    const curIcon = (currentById.get(t.id) || {}).icon || '';
+    tiers.push({ id: t.id, name, minCount: i === 0 ? 0 : minCount, minAmount: i === 0 ? 0 : minAmount, icon: curIcon });
+  }
+  if (tiers[0].id !== current[0].id) {
+    return send(res, 400, { ok: false, error: `初期ランク「${current[0].name}」は削除できません` });
   }
   for (let i = 1; i < tiers.length; i++) {
     if (tiers[i].minCount < tiers[i - 1].minCount || tiers[i].minAmount < tiers[i - 1].minAmount) {
       return send(res, 400, { ok: false, error: '上のランクの条件は、下のランクより緩くできません（購入回数・累計金額とも下のランク以上にしてください）' });
     }
   }
+  const deleted = current.filter((t) => !seen.has(t.id));
+  for (const t of deleted) {
+    const used = db.products.filter((p) => p.minRank === t.id).length;
+    if (used > 0) {
+      return send(res, 400, { ok: false, error: `「${t.name}」ランクは${used}件の商品のランク制限に使われているため削除できません。先にその商品のランク制限を変更してください` });
+    }
+  }
   db.rankTiers = tiers;
+  const keptIcons = new Set(tiers.map((t) => t.icon).filter(Boolean));
+  for (const t of deleted) if (t.icon && !keptIcons.has(t.icon)) deleteUploadFile(t.icon);
   saveDB();
   send(res, 200, { ok: true, rankTiers: rankTiersView() });
 });
-/* ランクアイコン（ランク名の横に表示する画像）：ランクごとに設定・差し替え・削除できる。
+/* ランクアイコン（ランク名の横に表示する画像）：現在のランクごとに設定・差し替え・削除できる。
    未設定（空文字）のときはランク名のみの従来表示。店舗アイコンと同じ保存方式 */
 route('POST', '/api/admin/rank-tiers/:id/icon', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
-  if (!RANK_TIER_IDS.includes(p.id)) return send(res, 404, { ok: false, error: 'ランクが見つかりません' });
+  db.rankTiers = normalizeRankTiers(db.rankTiers);
+  const tier = db.rankTiers.find((t) => t.id === p.id);
+  if (!tier) return send(res, 404, { ok: false, error: 'ランクが見つかりません' });
   const b = await readBody(req);
   const m = /^data:image\/(jpeg|png);base64,(.+)$/.exec(b.data || '');
   if (!m) return send(res, 400, { ok: false, error: 'JPEG/PNG画像が必要です' });
@@ -2484,8 +2532,6 @@ route('POST', '/api/admin/rank-tiers/:id/icon', async (req, res, p) => {
   const ext = m[1] === 'jpeg' ? 'jpg' : 'png';
   const fname = `rank-icon-${p.id}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${ext}`;
   fs.writeFileSync(path.join(UPLOAD_DIR, fname), buf);
-  db.rankTiers = normalizeRankTiers(db.rankTiers);
-  const tier = db.rankTiers.find((t) => t.id === p.id);
   deleteUploadFile(tier.icon);
   tier.icon = '/uploads/' + fname;
   saveDB();
@@ -2493,9 +2539,9 @@ route('POST', '/api/admin/rank-tiers/:id/icon', async (req, res, p) => {
 });
 route('DELETE', '/api/admin/rank-tiers/:id/icon', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
-  if (!RANK_TIER_IDS.includes(p.id)) return send(res, 404, { ok: false, error: 'ランクが見つかりません' });
   db.rankTiers = normalizeRankTiers(db.rankTiers);
   const tier = db.rankTiers.find((t) => t.id === p.id);
+  if (!tier) return send(res, 404, { ok: false, error: 'ランクが見つかりません' });
   deleteUploadFile(tier.icon);
   tier.icon = '';
   saveDB();
