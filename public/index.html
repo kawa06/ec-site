@@ -825,6 +825,32 @@ tr.memberExact td{background:var(--acc-soft)}
           <p class="mut">商品バーコード（P…）は登録時に自動で発行されます。発行後は変更できません。</p>
         </div>
         <h3>登録済み商品</h3>
+        <div class="card" id="aMarkdownPanel" style="margin-bottom:8px">
+          <b>一括値下げ</b> <span class="mut" id="mdSelCount">対象を選択してください</span>
+          <p class="mut" style="margin:4px 0">商品カードの「値下げ」チェックで対象を選び、種類と値を入れてプレビューで確認してから適用します。通常価格はそのままで、セール価格に入ります（%引き・円引きは現在の販売価格から引きます）。値下げするとラベルの「価格変更あり」にも入ります。</p>
+          <div class="row" style="align-items:center;flex-wrap:wrap">
+            <select id="mdMode" style="width:auto;margin:0">
+              <option value="percent">○%引き</option>
+              <option value="amount">○円引き</option>
+              <option value="fixed">セール価格を一律○円</option>
+            </select>
+            <input id="mdValue" type="number" min="1" step="1" placeholder="値" style="width:110px;margin:0">
+            <select id="mdRounding" style="width:auto;margin:0">
+              <option value="yen">1円単位</option>
+              <option value="10">10円単位（切り捨て）</option>
+              <option value="99">99円終わり</option>
+            </select>
+            <button type="button" class="btn" id="mdSelectShown">表示中をすべて選択</button>
+            <button type="button" class="btn" id="mdClearSel">選択を解除</button>
+          </div>
+          <div class="row" style="align-items:center;flex-wrap:wrap;margin-top:6px">
+            <button type="button" class="btn" id="mdPreviewBtn">プレビュー</button>
+            <button type="button" class="btn primary" id="mdApplyBtn">値下げを適用</button>
+            <button type="button" class="btn" id="mdClearSaleBtn">選択中のセール解除</button>
+            <button type="button" class="btn danger" id="mdUndoBtn" disabled>直前の一括値下げを取り消す</button>
+          </div>
+          <div id="mdPreview"></div>
+        </div>
         <div class="row" style="align-items:center;margin-bottom:8px">
           <label style="margin:0">ラベルサイズ</label>
           <select id="aLabelSize" style="width:auto;margin:0">
@@ -3474,6 +3500,61 @@ $('#adminLogout2').onclick=doAdminLogout;
 /* 商品管理 */
 /* バーコードラベル印刷の選択状態（再描画しても保持する） */
 const labelSelectedIds=new Set();
+/* 一括値下げの選択状態と、商品一覧でのインライン価格編集の対象 */
+const markdownSelectedIds=new Set();
+let inlinePriceEditId=null;
+function discountPercentOf(p){
+  const price=Number(p.price||0), sale=p.salePrice==null?null:Number(p.salePrice);
+  return (sale!=null&&price>0&&sale<price)?Math.round((1-sale/price)*100):0;
+}
+function quickPriceFormHtml(p){
+  if(inlinePriceEditId!==p.id||p.prizeFor)return '';
+  return `<div class="row" style="margin-top:6px;align-items:end;flex-wrap:wrap">
+    <label style="margin:0">価格（円）<br><input id="qp-price-${p.id}" type="number" min="0" step="1" value="${Number(p.price||0)}" style="width:130px;margin:0"></label>
+    <label style="margin:0">セール価格（円・空欄=セールなし）<br><input id="qp-sale-${p.id}" type="number" min="1" step="1" value="${p.salePrice==null?'':Number(p.salePrice)}" style="width:170px;margin:0"></label>
+    <button type="button" class="btn primary" onclick="saveQuickPrice('${p.id}')">価格を保存</button>
+    <button type="button" class="btn" onclick="toggleQuickPrice('${p.id}')">キャンセル</button>
+  </div>`;
+}
+window.toggleQuickPrice=id=>{inlinePriceEditId=(inlinePriceEditId===id?null:id);renderAdminProducts();
+  if(inlinePriceEditId){const el=document.getElementById('qp-sale-'+id)||document.getElementById('qp-price-'+id);if(el){el.focus();el.select();}}};
+window.saveQuickPrice=async id=>{
+  const priceEl=document.getElementById('qp-price-'+id), saleEl=document.getElementById('qp-sale-'+id);
+  if(!priceEl||!saleEl)return;
+  try{
+    const r=await api('/api/admin/products/'+id+'/price',{method:'POST',headers:aHead(),
+      body:JSON.stringify({price:Number(priceEl.value),salePrice:saleEl.value===''?'':Number(saleEl.value)})});
+    const t=adminData.products.find(x=>x.id===id); if(t&&r.product)Object.assign(t,r.product);
+    inlinePriceEditId=null; renderAdminProducts(); loadPublic(); msg('価格を保存しました',1);
+  }catch(e){msg('価格の保存に失敗しました：'+e.message);}
+};
+/* 一括値下げパネルの選択件数・取り消しボタンの表示更新 */
+function renderMarkdownPanel(){
+  const cnt=document.getElementById('mdSelCount'); if(!cnt)return;
+  const sel=adminData?adminData.products.filter(p=>!p.prizeFor&&markdownSelectedIds.has(p.id)).length:0;
+  cnt.textContent=sel?`選択中 ${sel}件`:'対象を選択してください';
+  const undo=adminData&&adminData.markdownUndo;
+  const ub=document.getElementById('mdUndoBtn');
+  if(ub){ub.disabled=!(undo&&undo.canUndo);
+    ub.textContent=undo&&undo.canUndo?`直前の一括値下げを取り消す（${undo.label}・${undo.count}件）`:'直前の一括値下げを取り消す';}
+}
+function applyMarkdownResult(r){
+  if(adminData&&r.products)for(const u of r.products){const t=adminData.products.find(x=>x.id===u.id);if(t)Object.assign(t,u);}
+  if(adminData&&r.markdownUndo)adminData.markdownUndo=r.markdownUndo;
+  const pv=document.getElementById('mdPreview'); if(pv)pv.innerHTML='';
+  renderAdminProducts(); loadPublic();
+}
+function markdownBody(mode,dryRun){
+  return {ids:[...markdownSelectedIds],mode,
+    value:mode==='clear'?null:Number((document.getElementById('mdValue')||{}).value),
+    rounding:(document.getElementById('mdRounding')||{}).value||'yen',dryRun:!!dryRun};
+}
+function markdownPreviewHtml(r){
+  let h=`<p style="margin:6px 0"><b>${esc(r.label)}：${r.count}件</b></p>`;
+  if(r.items&&r.items.length)h+='<div>'+r.items.map(it=>`<div>${esc(it.name)}：${yen(it.currentPrice)} → <b>${yen(it.afterPrice)}</b>${it.discountPercent?`（通常価格から${it.discountPercent}%引き）`:''}</div>`).join('')+'</div>';
+  if(r.skipped&&r.skipped.length)h+='<div class="mut">'+r.skipped.map(sk=>`<div>対象外：${esc(sk.name||sk.id)}（${esc(sk.reason)}）</div>`).join('')+'</div>';
+  return h;
+}
 /* ラベル印刷状態：未印刷／価格変更あり（印刷時の価格と現在のラベル価格が違う）／印刷済み。
    価格未設定の下書きは価格変更の対象外（価格が決まってから判定する） */
 let labelFilter='all';
@@ -3575,22 +3656,25 @@ function readAllowedMethodSelection(prefix){
 function renderAdminProducts(){
   const box=$('#aProducts');
   renderLabelFilter();
+  renderMarkdownPanel();
   if(!adminData.products.length){box.innerHTML='<p class="mut">商品はまだ登録されていません。</p>';return;}
   const shown=labelFilter==='all'?adminData.products:labelFilterList();
   if(!shown.length){box.innerHTML='<p class="mut">この絞り込みに当てはまる商品はありません。</p>';return;}
   box.innerHTML=shown.map(p=>`<div class="card" style="margin-bottom:8px">
     <div class="row" style="justify-content:space-between">
       <div>${p.image?`<img class="thumb-s" src="${p.image}" alt="">`:''} <b>${esc(p.name)}</b> <span class="mut">${esc(p.category||'')}</span>
-      <br>${p.salePrice!=null?`<span class="oldprice">${yen(p.price)}</span><span class="saleprice">${yen(p.salePrice)}</span>`:yen(p.price)}${itemTaxExcl(p)?'（税別）':''}
+      <br>${p.salePrice!=null?`<span class="oldprice">${yen(p.price)}</span><span class="saleprice">${yen(p.salePrice)}</span>${discountPercentOf(p)?` <span class="badge sale">${discountPercentOf(p)}%引き</span>`:''}`:yen(p.price)}${itemTaxExcl(p)?'（税別）':''}${p.prizeFor?'':` <button type="button" class="btn" onclick="toggleQuickPrice('${p.id}')">価格を変更</button>`}
       ／ 在庫 ${p.stock} 点${p.soldOut?'（売り切れ）':''} ／ ${p.active?'公開中':'停止'} ／ 消費税：${p.taxMode==='excl'?'税別':(p.taxMode==='incl'?'税込み':'全体設定に従う')}${Number(p.maxQtyPerOrder||0)>0?` ／ お一人様${Number(p.maxQtyPerOrder)}点まで`:''}${Number(p.maxQtyPerMember||0)>0?` ／ 累計${Number(p.maxQtyPerMember)}点まで`:''}${p.minRank?` ／ ${rankIconHtml(rankTierById(p.minRank),'rankIconSm')}${esc(minRankLabel(p))}`:''}${p.newBadge?' ／ 新着':''}${parcelSizeOfProduct(p)!=='small'?` ／ 荷物サイズ${parcelSizeOfProduct(p)}（小型配送不可）`:' ／ 荷物サイズ小型'}${Number(p.smallDeliveryQtyThreshold||0)>0?` ／ ${Number(p.smallDeliveryQtyThreshold)}点以上は小型配送不可`:''}${(()=>{const n=allowedMethodNames(p,adminData.deliveryMethods);return n?` ／ 発送方法：${n.length?esc(n.join('・'))+'のみ':'制限あり'}`:'';})()}${p.packingFeeMode==='add'?` ／ 梱包料金追加 ${yen(p.packingFee)}/点`:p.packingFeeMode==='only'?` ／ 梱包料金 ${yen(p.packingFee)}/点のみ`:p.packingFeeMode==='none'?' ／ 梱包料金なし':''}${p.prizeFor?' ／ オークション落札分（落札者専用・非公開）':''}${labelBadgeHtml(p)}
-      <br>商品バーコード：<span class="productBarcode">${esc(p.barcode||'―')}</span></div>
+      <br>商品バーコード：<span class="productBarcode">${esc(p.barcode||'―')}</span>${p.lastPriceChange?`<br><span class="mut">最終価格変更：${esc(p.lastPriceChange.note||'')} ${p.lastPriceChange.from!=null?yen(p.lastPriceChange.from)+' → ':''}${p.lastPriceChange.to!=null?yen(p.lastPriceChange.to):''}（${esc(fmtDate(p.lastPriceChange.at))}）</span>`:''}</div>
       <div class="row">
-        ${p.prizeFor?'':`<label style="margin:0;font-weight:400"><input type="checkbox" class="labelSel" data-id="${p.id}" style="width:auto" ${labelSelectedIds.has(p.id)?'checked':''}> ラベル</label>
+        ${p.prizeFor?'':`<label style="margin:0;font-weight:400"><input type="checkbox" class="mdSel" data-id="${p.id}" style="width:auto" ${markdownSelectedIds.has(p.id)?'checked':''}> 値下げ</label>
+        <label style="margin:0;font-weight:400"><input type="checkbox" class="labelSel" data-id="${p.id}" style="width:auto" ${labelSelectedIds.has(p.id)?'checked':''}> ラベル</label>
         <button class="btn" onclick="printProductLabel('${p.id}')">ラベル印刷</button>${cloudPrntEnabled('label')?`<button class="btn" onclick="queueProductLabel('${p.id}')">ラベルをプリンターへ送信</button>`:''}${p.labelPrintedAt?`<button class="btn danger" onclick="resetLabelRecord('${p.id}')">リセット</button>`:''}`}
         <button class="btn" onclick="editProduct('${p.id}')">編集</button>
         <button class="btn" onclick="delProduct('${p.id}')">削除</button>
       </div>
     </div>
+    ${quickPriceFormHtml(p)}
     <div class="row" style="margin-top:6px">
       <input type="file" id="pi-${p.id}" accept="image/jpeg,image/png" style="width:auto;flex:1">
       <button class="btn" onclick="setProductImage('${p.id}')">画像を設定（切り取り）</button>
@@ -3598,6 +3682,7 @@ function renderAdminProducts(){
     </div>
   </div>`).join('');
   box.querySelectorAll('.labelSel').forEach(cb=>cb.onchange=()=>{if(cb.checked)labelSelectedIds.add(cb.dataset.id);else labelSelectedIds.delete(cb.dataset.id);renderLabelDangerButtons();});
+  box.querySelectorAll('.mdSel').forEach(cb=>cb.onchange=()=>{if(cb.checked)markdownSelectedIds.add(cb.dataset.id);else markdownSelectedIds.delete(cb.dataset.id);renderMarkdownPanel();});
 }
 /* 印刷の種類を body のクラスで切り替える（領収書／ラベル／店頭レシート。印刷後に戻す） */
 function setPrintMode(mode){
@@ -3739,6 +3824,44 @@ $('#aUndoLabel').onclick=async()=>{
     const r=await api('/api/admin/labels/undo',{method:'POST',headers:aHead(),body:JSON.stringify({})});
     applyLabelUpdates(r); msg(`一つ戻しました（${r.count}件）`,1);
   }catch(e){msg('一つ戻るに失敗しました：'+e.message);}
+};
+/* 一括値下げ：表示中（ラベル絞り込み反映）をすべて選択／解除、プレビュー、適用、セール解除、取り消し */
+$('#mdSelectShown').onclick=()=>{
+  const shown=labelFilter==='all'?(adminData?adminData.products:[]):labelFilterList();
+  shown.filter(p=>!p.prizeFor).forEach(p=>markdownSelectedIds.add(p.id));
+  renderAdminProducts();
+};
+$('#mdClearSel').onclick=()=>{markdownSelectedIds.clear();const pv=$('#mdPreview');if(pv)pv.innerHTML='';renderAdminProducts();};
+async function markdownPreview(mode){
+  if(!markdownSelectedIds.size){msg('値下げする商品にチェックを付けてください');return null;}
+  const r=await api('/api/admin/products/markdown',{method:'POST',headers:aHead(),body:JSON.stringify(markdownBody(mode,true))});
+  const pv=$('#mdPreview'); if(pv)pv.innerHTML=markdownPreviewHtml(r);
+  return r;
+}
+$('#mdPreviewBtn').onclick=async()=>{
+  try{await markdownPreview($('#mdMode').value);}catch(e){msg('プレビューに失敗しました：'+e.message);}
+};
+async function markdownApply(mode){
+  try{
+    const pv=await markdownPreview(mode); if(!pv)return;
+    if(!pv.count){msg('値下げできる商品がありません（対象外の理由をプレビューで確認してください）');return;}
+    if(!confirm(`${pv.label}を${pv.count}件に適用しますか？\n通常価格はそのままで、セール価格に入ります。直後なら「直前の一括値下げを取り消す」で戻せます。`))return;
+    const r=await api('/api/admin/products/markdown',{method:'POST',headers:aHead(),body:JSON.stringify(markdownBody(mode,false))});
+    applyMarkdownResult(r);
+    msg(`${r.label}を適用しました（${r.count}件）${r.skipped&&r.skipped.length?'／対象外'+r.skipped.length+'件':''}`,1);
+  }catch(e){msg('一括値下げに失敗しました：'+e.message);}
+}
+$('#mdApplyBtn').onclick=()=>markdownApply($('#mdMode').value);
+$('#mdClearSaleBtn').onclick=()=>markdownApply('clear');
+$('#mdUndoBtn').onclick=async()=>{
+  const undo=adminData&&adminData.markdownUndo;
+  if(!undo||!undo.canUndo)return;
+  if(!confirm(`直前の一括値下げ（${undo.label}・${undo.count}件）を取り消して、前のセール価格に戻しますか？`))return;
+  try{
+    const r=await api('/api/admin/products/markdown/undo',{method:'POST',headers:aHead(),body:JSON.stringify({})});
+    applyMarkdownResult(r);
+    msg(`一括値下げを取り消しました（${r.count}件）${r.skipped&&r.skipped.length?'／戻せなかった分'+r.skipped.length+'件':''}`,1);
+  }catch(e){msg('取り消しに失敗しました：'+e.message);}
 };
 window.editProduct=id=>{
   const p=adminData.products.find(x=>x.id===id); if(!p)return;
