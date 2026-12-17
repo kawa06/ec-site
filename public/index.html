@@ -681,6 +681,8 @@ tr.memberExact td{background:var(--acc-soft)}
           </select>
           <button type="button" class="btn" id="aPrintSelectedLabels">選択した商品のバーコードラベルを印刷</button>
           <button type="button" class="btn" id="aPrintAllLabels">全商品のバーコードラベルを印刷</button>
+          <button type="button" class="btn hidden" id="aQueueSelectedLabels">選択した商品のラベルをプリンターへ送信</button>
+          <button type="button" class="btn hidden" id="aQueueAllLabels">全商品のラベルをプリンターへ送信</button>
         </div>
         <p class="mut">バーコードはベクター（SVG）で印刷されるため、拡大してもぼやけません。QLを選ぶと62mm幅・1枚ずつ改ページするレイアウトになります（プリンター側でも同じラベルサイズを選んでください）。</p>
         <div id="aProducts"></div>
@@ -702,7 +704,7 @@ tr.memberExact td{background:var(--acc-soft)}
             <label>公開状態</label><select id="eActive"><option value="1">公開中</option><option value="0">停止</option></select>
             <label>商品バーコード（発行済み・変更できません）</label>
             <div id="eBarcode" class="editBarcode"></div>
-            <div class="row"><button type="button" class="btn" id="ePrintLabel">この商品のバーコードラベルを印刷（上のラベルサイズで）</button></div>
+            <div class="row"><button type="button" class="btn" id="ePrintLabel">この商品のバーコードラベルを印刷（上のラベルサイズで）</button><button type="button" class="btn hidden" id="eQueueLabel">この商品のラベルをプリンターへ送信（保存済みの内容）</button></div>
             <label>画像URLから読み込む（任意・入力すると現在の画像と差し替えます）</label><input id="eImageUrl" placeholder="https://example.com/product.jpg">
             <div class="row"><button class="btn primary" id="eSave">変更を保存</button><button class="btn" id="eCancel">キャンセル</button></div>
           </div>
@@ -863,6 +865,14 @@ tr.memberExact td{background:var(--acc-soft)}
           <label>リーダー名（任意）</label><input id="terminalRegLabel" placeholder="例：レジ横S700">
           <button class="btn" id="terminalRegisterReader">リーダーを登録する</button>
           <div id="terminalResult"></div>
+        </div>
+        <h3>Star CloudPRNTプリンター（レシート／ラベル）</h3>
+        <div class="card">
+          <p class="mut">スター精密のCloudPRNT対応プリンター（レシート：mC-Print3／ラベル：mC-Label3）と連携します。有効にして表示されるURLを、プリンター本体のCloudPRNT設定（サーバーURL）に入力してください。プリンターが定期的にこのサイトへ接続して、印刷待ちのレシート・ラベルを取りに来ます（店頭レジの会計レシートは自動で送られます）。URLには秘密のトークンが含まれるため、他の人に教えないでください。再発行すると古いURLは使えなくなります。</p>
+          <div id="cloudPrntRoles"><p class="mut">読み込み中…</p></div>
+          <h4 style="margin:16px 0 6px">印刷ジョブ</h4>
+          <div class="row"><button type="button" class="btn" id="cloudPrntRefresh">印刷ジョブを更新</button></div>
+          <div id="cloudPrntJobs"><p class="mut">読み込み中…</p></div>
         </div>
       </div>
       <div id="aSecSecurity">
@@ -2060,6 +2070,7 @@ async function loadAdmin(keepSec,focusScan){
   renderRegister();
   loadStripeStatus();
   loadTerminalStatus();
+  loadCloudPrnt();
   loadAdminAuctions();
   loadAdminNotices();
   showAdminSec(keepSec||'aSecProducts');
@@ -2074,6 +2085,7 @@ function showAdminSec(id){
   document.querySelectorAll('#adminNav button[data-t]').forEach(b=>b.classList.toggle('on',b.dataset.t===id));
   /* 店頭レジを開いたら読み取り欄にフォーカスする（続けてスキャンできるように） */
   if(id==='aSecRegister')focusRegisterInput();
+  if(id==='aSecSettings'&&adminToken)loadCloudPrnt();
 }
 document.querySelectorAll('#adminNav button[data-t]').forEach(b=>b.onclick=()=>{showAdminSec(b.dataset.t);closeAdminDrawer();window.scrollTo(0,0);});
 $('#adminBack').onclick=()=>{closeAdminDrawer();show('list');};
@@ -2094,7 +2106,7 @@ function renderAdminProducts(){
       <br>商品バーコード：<span class="productBarcode">${esc(p.barcode||'―')}</span></div>
       <div class="row">
         ${p.prizeFor?'':`<label style="margin:0;font-weight:400"><input type="checkbox" class="labelSel" data-id="${p.id}" style="width:auto" ${labelSelectedIds.has(p.id)?'checked':''}> ラベル</label>
-        <button class="btn" onclick="printProductLabel('${p.id}')">ラベル印刷</button>`}
+        <button class="btn" onclick="printProductLabel('${p.id}')">ラベル印刷</button>${cloudPrntEnabled('label')?`<button class="btn" onclick="queueProductLabel('${p.id}')">ラベルをプリンターへ送信</button>`:''}`}
         <button class="btn" onclick="editProduct('${p.id}')">編集</button>
         <button class="btn" onclick="delProduct('${p.id}')">削除</button>
       </div>
@@ -2154,6 +2166,8 @@ window.editProduct=id=>{
   $('#eActive').value=p.active?'1':'0'; $('#eImageUrl').value='';
   $('#eBarcode').innerHTML=p.barcode?`${code128Svg(p.barcode)}<div class="productBarcode">${esc(p.barcode)}</div>`:'<span class="mut">未発行</span>';
   /* ラベルは編集中の商品名・価格で印刷する（バーコード番号は発行済みのものを使う） */
+  const eqBtn=$('#eQueueLabel');
+  if(eqBtn){eqBtn.classList.toggle('hidden',!cloudPrntEnabled('label'));eqBtn.onclick=()=>queueProductLabel(id);}
   $('#ePrintLabel').onclick=()=>printLabels([{name:$('#eName').value.trim()||p.name,price:Number($('#ePrice').value||0),salePrice:$('#eSalePrice').value==='' ? null : Number($('#eSalePrice').value),taxMode:$('#eTaxMode').value,barcode:p.barcode}]);
   $('#eSave').onclick=async()=>{
     try{
@@ -2356,10 +2370,12 @@ function renderRegister(){
   const lastBox=$('#regLastSale');
   if(lastBox){
     lastBox.innerHTML=lastRegisterSale
-      ? `<div class="ok">会計が完了しました（${esc(lastRegisterSale.order.number)}・合計 ${yen(lastRegisterSale.order.total)}${lastRegisterSale.points&&lastRegisterSale.points.granted>0?'・'+Number(lastRegisterSale.points.granted).toLocaleString('ja-JP')+'ポイント付与':''}）。<button type="button" class="btn" id="regReprint">レシートを再印刷</button></div>`
+      ? `<div class="ok">会計が完了しました（${esc(lastRegisterSale.order.number)}・合計 ${yen(lastRegisterSale.order.total)}${lastRegisterSale.points&&lastRegisterSale.points.granted>0?'・'+Number(lastRegisterSale.points.granted).toLocaleString('ja-JP')+'ポイント付与':''}）。<button type="button" class="btn" id="regReprint">レシートを再印刷</button>${cloudPrntEnabled('receipt')?'<button type="button" class="btn" id="regQueueReceipt">プリンターへ送信</button>':''}</div>`
       : '';
     const rb=$('#regReprint');
     if(rb)rb.onclick=()=>{printRegisterReceipt(lastRegisterSale.order,lastRegisterSale.points);focusRegisterInput();};
+    const qb=$('#regQueueReceipt');
+    if(qb)qb.onclick=()=>{queueOrderPrint(lastRegisterSale.order.id,'receipt');focusRegisterInput();};
   }
 }
 $('#regClear').onclick=()=>{
@@ -2525,7 +2541,7 @@ function adminOrderCardHtml(o,interactive){
     ${!isStore&&o.customer.note?`<br>備考：${esc(o.customer.note)}`:''}
     <table><tr><th>商品</th><th>価格</th><th>数量</th><th>小計</th></tr>${items}</table>
     <p style="text-align:right">商品小計：${yen(o.subtotal)}${orderSubtotalTaxSuffix(o)}<br>${isStore?'':`送料：${yen(o.shippingFee)}${orderShippingTaxSuffix(o)}<br>`}${orderTaxLine(o)}<b>総合計：${yen(o.total)}</b></p>
-    ${isStore?`<div class="row" style="margin-top:6px"><button class="btn" onclick="printRegisterReceiptById('${o.id}')">レシートを再印刷</button>${o.status!=='キャンセル'?`<button class="btn danger" onclick="voidRegisterSale('${o.id}')">店頭販売を取消</button>`:''}</div>`:interactive?`<div class="row">
+    ${isStore?`<div class="row" style="margin-top:6px"><button class="btn" onclick="printRegisterReceiptById('${o.id}')">レシートを再印刷</button>${cloudPrntEnabled('receipt')?`<button class="btn" onclick="queueOrderPrint('${o.id}','receipt')">プリンターへ送信</button>`:''}${o.status!=='キャンセル'?`<button class="btn danger" onclick="voidRegisterSale('${o.id}')">店頭販売を取消</button>`:''}</div>`:interactive?`<div class="row">
       <select id="ost-${o.id}" style="width:auto">${adminData.statuses.map(s=>`<option ${s===o.status?'selected':''}>${s}</option>`).join('')}</select>
       <input id="omemo-${o.id}" placeholder="発送メモ（任意）" value="${esc(o.shipMemo||'')}" style="flex:1;min-width:180px">
       <button class="btn primary" onclick="saveOrderStatus('${o.id}')">ステータスを保存</button>
@@ -2540,7 +2556,7 @@ function adminOrderCardHtml(o,interactive){
       </select>
       <input id="otrack-${o.id}" placeholder="追跡番号（任意）" value="${esc(o.trackingNumber||'')}" style="flex:1;min-width:180px">
     </div>`:`<p class="mut">発送メモ：${esc(o.shipMemo||'―')}${trackingLineHtml(o)}</p>`}
-    ${o.paid&&o.status!=='キャンセル'?`<div class="row" style="margin-top:6px"><button class="btn" onclick="printReceipt('${o.id}')">領収書を印刷（A4）</button></div>`:''}
+    ${o.paid&&o.status!=='キャンセル'?`<div class="row" style="margin-top:6px"><button class="btn" onclick="printReceipt('${o.id}')">領収書を印刷（A4）</button>${cloudPrntEnabled('receipt')?`<button class="btn" onclick="queueOrderPrint('${o.id}','invoice')">領収書をプリンターへ送信</button>`:''}</div>`:''}
   </div>`;
 }
 /* 領収書の印刷：支払い済み以降の注文だけが対象。印刷用エリアに領収書を組み立て、
@@ -2990,6 +3006,126 @@ $('#terminalRegisterReader').onclick=async()=>{
     loadTerminalStatus();
   }catch(e){box.innerHTML='<div class="err">'+esc(e.message)+'</div>';}
 };
+/* Star CloudPRNT設定・印刷ジョブ（店舗情報セクション）。
+   状態は管理画面を開いたときと店舗情報を開いたときに取得し、レジ・注文・商品の
+   「プリンターへ送信」ボタンの表示にも使う。トークン入りURLは管理画面だけに出す */
+let cloudPrntState=null;
+const cloudPrntEnabled=role=>!!(cloudPrntState&&cloudPrntState.roles&&cloudPrntState.roles[role]&&cloudPrntState.roles[role].enabled);
+const CLOUDPRNT_ROLE_LABEL={receipt:'レシートプリンター（mC-Print3）',label:'ラベルプリンター（mC-Label3）'};
+const CLOUDPRNT_STATUS_LABEL={queued:'印刷待ち',sent:'送信済み（確認待ち）',completed:'印刷完了',failed:'失敗',cancelled:'取消済み'};
+async function loadCloudPrnt(){
+  try{
+    const r=await api('/api/admin/cloudprnt',{headers:aHead()});
+    cloudPrntState=r;
+  }catch(e){
+    cloudPrntState=null;
+    const box=$('#cloudPrntRoles'); if(box)box.innerHTML='<p class="mut">CloudPRNT設定の読み込みに失敗しました。</p>';
+    const jobs=$('#cloudPrntJobs'); if(jobs)jobs.innerHTML='';
+    return;
+  }
+  renderCloudPrnt();
+  /* ボタンの表示状態を反映する（明細・選択状態は保持される） */
+  if(adminData){renderAdminProducts();renderAdminOrders();renderAdminHistory();renderRegister();}
+}
+function renderCloudPrnt(){
+  const box=$('#cloudPrntRoles'), jobsBox=$('#cloudPrntJobs');
+  if(!box||!cloudPrntState)return;
+  box.innerHTML=['receipt','label'].map(role=>{
+    const r=cloudPrntState.roles[role]||{};
+    const url=r.urlPath?location.origin+r.urlPath:'';
+    const lastPoll=r.lastPollAt?fmtDate(r.lastPollAt):'まだ接続がありません';
+    return `<div class="card" style="margin-bottom:8px">
+      <h4 style="margin:0 0 6px">${CLOUDPRNT_ROLE_LABEL[role]}</h4>
+      <label style="font-weight:400"><input type="checkbox" id="cpEnabled-${role}" style="width:auto" ${r.enabled?'checked':''}> このプリンターを使う（有効にする）</label>
+      ${url?`<label>プリンターに設定するURL（CloudPRNTのサーバーURL）</label>
+      <div class="row" style="align-items:center"><input id="cpUrl-${role}" readonly value="${escAttr(url)}" style="flex:1;margin:0" onclick="this.select()"><button type="button" class="btn" data-cp-copy="${role}">URLをコピー</button></div>`
+      :'<p class="mut">有効にすると、プリンターに設定するURLが表示されます。</p>'}
+      <p class="mut">状態：${r.enabled?'有効':'無効'}／最終接続：${esc(lastPoll)}${r.mac?'／MAC：'+esc(r.mac):''}${r.model?'／機種情報：'+esc(r.model):''}${r.statusCode?'／ステータス：'+esc(r.statusCode):''}／印刷待ち：${Number(r.pending||0)}件</p>
+      <div class="row">
+        <button type="button" class="btn" data-cp-test="${role}" ${r.enabled?'':'disabled'}>テスト印刷を送る</button>
+        <button type="button" class="btn" data-cp-regen="${role}">URLを再発行する</button>
+      </div>
+    </div>`;
+  }).join('');
+  for(const role of ['receipt','label']){
+    const cb=$('#cpEnabled-'+role);
+    if(cb)cb.onchange=async()=>{
+      try{
+        const r=await api('/api/admin/cloudprnt',{method:'PUT',headers:aHead(),body:JSON.stringify({role,enabled:cb.checked})});
+        cloudPrntState=r; renderCloudPrnt();
+        if(adminData){renderAdminProducts();renderAdminOrders();renderAdminHistory();renderRegister();}
+        msg(CLOUDPRNT_ROLE_LABEL[role]+'を'+(cb.checked?'有効にしました。表示されたURLをプリンターに設定してください':'無効にしました'),1);
+      }catch(e){msg(e.message);loadCloudPrnt();}
+    };
+  }
+  box.querySelectorAll('[data-cp-copy]').forEach(btn=>{btn.onclick=async()=>{
+    const inp=$('#cpUrl-'+btn.dataset.cpCopy);
+    if(!inp)return;
+    try{await navigator.clipboard.writeText(inp.value);msg('プリンター設定用URLをコピーしました',1);}
+    catch(e){inp.select();document.execCommand('copy');msg('プリンター設定用URLをコピーしました',1);}
+  };});
+  box.querySelectorAll('[data-cp-test]').forEach(btn=>{btn.onclick=async()=>{
+    try{
+      const r=await api('/api/admin/cloudprnt/'+btn.dataset.cpTest+'/test-print',{method:'POST',headers:aHead(),body:JSON.stringify({})});
+      cloudPrntState=r; renderCloudPrnt();
+      msg('テスト印刷をプリンターへ送信しました（印刷待ちに入りました）',1);
+    }catch(e){msg('テスト印刷を送れませんでした：'+e.message);}
+  };});
+  box.querySelectorAll('[data-cp-regen]').forEach(btn=>{btn.onclick=async()=>{
+    if(!confirm('URLを再発行しますか？\n古いURLはすぐに使えなくなり、プリンター側の設定も新しいURLに変更する必要があります。'))return;
+    try{
+      const r=await api('/api/admin/cloudprnt/'+btn.dataset.cpRegen+'/regenerate-token',{method:'POST',headers:aHead(),body:JSON.stringify({})});
+      cloudPrntState=r; renderCloudPrnt();
+      msg('URLを再発行しました。プリンター側の設定を新しいURLに変更してください',1);
+    }catch(e){msg(e.message);}
+  };});
+  if(jobsBox){
+    const jobs=cloudPrntState.jobs||[];
+    jobsBox.innerHTML=jobs.length?'<table><tr><th>日時</th><th>内容</th><th>プリンター</th><th>状態</th><th></th></tr>'+
+      jobs.map(j=>`<tr><td>${fmtDate(j.createdAt)}</td><td>${esc(j.title||j.kind||'')}${j.error?`<br><span class="mut">${esc(j.error)}</span>`:''}</td><td>${j.role==='label'?'ラベル':'レシート'}</td><td>${esc(CLOUDPRNT_STATUS_LABEL[j.status]||j.status)}</td><td><div class="row">${j.status==='queued'?`<button type="button" class="btn" data-cp-cancel="${j.id}">取消</button>`:''}<button type="button" class="btn" data-cp-reprint="${j.id}">再印刷</button></div></td></tr>`).join('')+'</table>'
+      :'<p class="mut">印刷ジョブはまだありません。</p>';
+    jobsBox.querySelectorAll('[data-cp-cancel]').forEach(btn=>{btn.onclick=async()=>{
+      try{
+        const r=await api('/api/admin/cloudprnt/jobs/'+btn.dataset.cpCancel+'/cancel',{method:'POST',headers:aHead(),body:JSON.stringify({})});
+        cloudPrntState=r; renderCloudPrnt(); msg('印刷ジョブを取り消しました',1);
+      }catch(e){msg(e.message);}
+    };});
+    jobsBox.querySelectorAll('[data-cp-reprint]').forEach(btn=>{btn.onclick=async()=>{
+      try{
+        const r=await api('/api/admin/cloudprnt/jobs/'+btn.dataset.cpReprint+'/reprint',{method:'POST',headers:aHead(),body:JSON.stringify({})});
+        cloudPrntState=r; renderCloudPrnt(); msg('再印刷をプリンターへ送信しました（印刷待ちに入りました）',1);
+      }catch(e){msg('再印刷を送れませんでした：'+e.message);}
+    };});
+  }
+  const selBtn=$('#aQueueSelectedLabels'), allBtn=$('#aQueueAllLabels');
+  if(selBtn)selBtn.classList.toggle('hidden',!cloudPrntEnabled('label'));
+  if(allBtn)allBtn.classList.toggle('hidden',!cloudPrntEnabled('label'));
+}
+$('#cloudPrntRefresh').onclick=()=>loadCloudPrnt();
+/* 注文のレシート／領収書をプリンターへ送る */
+window.queueOrderPrint=async(id,doc)=>{
+  try{
+    const r=await api('/api/admin/cloudprnt/print-order',{method:'POST',headers:aHead(),body:JSON.stringify({orderId:id,doc})});
+    cloudPrntState=r; renderCloudPrnt();
+    msg((doc==='invoice'?'領収書':'レシート')+'をプリンターへ送信しました（印刷待ちに入りました）',1);
+  }catch(e){msg('プリンターへ送れませんでした：'+e.message);}
+};
+/* 商品ラベルをプリンターへ送る（選択／全商品／単品） */
+async function queueLabels(body,label){
+  try{
+    const r=await api('/api/admin/cloudprnt/print-labels',{method:'POST',headers:aHead(),body:JSON.stringify(body)});
+    cloudPrntState=r; renderCloudPrnt();
+    msg(label+'をプリンターへ送信しました（'+Number(r.count||0)+'件・印刷待ちに入りました）',1);
+  }catch(e){msg('ラベルをプリンターへ送れませんでした：'+e.message);}
+}
+window.queueProductLabel=id=>queueLabels({productIds:[id]},'ラベル');
+$('#aQueueSelectedLabels').onclick=()=>{
+  const ids=adminData?adminData.products.filter(p=>!p.prizeFor&&labelSelectedIds.has(p.id)).map(p=>p.id):[];
+  if(!ids.length){msg('ラベルを印刷する商品にチェックを付けてください');return;}
+  queueLabels({productIds:ids},'選択した商品のラベル');
+};
+$('#aQueueAllLabels').onclick=()=>queueLabels({all:true},'全商品のラベル');
+
 /* セキュリティ：パスワード変更・譲渡用リセット */
 $('#pwChange').onclick=async()=>{
   try{
