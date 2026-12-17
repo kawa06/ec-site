@@ -607,10 +607,11 @@ function defaultDB() {
       productBarcodeSeq: 0, // 商品バーコードの連番カウンタ（商品を削除しても戻さない）
       /* ポイント：店頭（会員証バーコード）でもオンライン注文でも付与・使用できる。
          付与モデルは「対象額 pointEarnAmount 円ごとに pointEarnPoints ポイント」（端数切り捨て）。
-         初期値は有効・100円=1ポイント。オンライン付与・オンライン利用はそれぞれ初期値有効。
+         初期値は有効・300円=1ポイント。オンライン付与・オンライン利用はそれぞれ初期値有効。
          オンライン利用は1ポイント=1円で、最低利用ポイントと商品小計に対する上限%を設定できる。
          有効期限は無し */
-      pointsEnabled: true, pointEarnAmount: 100, pointEarnPoints: 1,
+      pointsEnabled: true, pointEarnAmount: 300, pointEarnPoints: 1,
+      pointEarnRate300Migrated: false, // 付与レート初期値を100円→300円へ変えた移行済みフラグ（旧データ補完用。新規作成時はtrueで保存）
       onlinePointsEarnEnabled: true, onlinePointsRedeemEnabled: true,
       pointRedeemMin: 1, pointRedeemMaxPercent: 100,
       /* Star CloudPRNT（mC-Print3＝レシート／mC-Label3＝ラベル）：プリンターが
@@ -653,7 +654,7 @@ function loadDB() {
       try { if (fs.existsSync(DB_FILE)) fs.renameSync(DB_FILE, DB_FILE + '.corrupt-' + Date.now()); } catch {}
     }
   }
-  if (!loaded) { db = defaultDB(); saveDB(); return; }
+  if (!loaded) { db = defaultDB(); db.settings.pointEarnRate300Migrated = true; saveDB(); return; } // 新規は初期値300円のため移行不要
   db = loaded;
   try {
     db.settings = Object.assign(defaultDB().settings, db.settings);
@@ -772,9 +773,9 @@ function loadDB() {
     // CloudPRNT 設定・印刷ジョブは後から追加した項目。旧データは無効・空で補完する
     ensureCloudPrnt();
     ensureLink();
-    // ポイント設定は後から追加した項目。旧データ・不正値は初期値（有効・100円=1ポイント）にする
+    // ポイント設定は後から追加した項目。旧データ・不正値は初期値（有効・300円=1ポイント）にする
     if (typeof db.settings.pointsEnabled !== 'boolean') db.settings.pointsEnabled = true;
-    if (!Number.isInteger(db.settings.pointEarnAmount) || db.settings.pointEarnAmount < 1) db.settings.pointEarnAmount = 100;
+    if (!Number.isInteger(db.settings.pointEarnAmount) || db.settings.pointEarnAmount < 1) db.settings.pointEarnAmount = 300;
     if (!Number.isInteger(db.settings.pointEarnPoints) || db.settings.pointEarnPoints < 1) db.settings.pointEarnPoints = 1;
     // オンライン注文のポイント付与・利用は後から追加した項目。旧データは初期値（どちらも有効・最低1pt・上限100%）にする。
     // 既存会員の残高・履歴（pointLedger）はそのまま保持する
@@ -999,6 +1000,17 @@ function loadDB() {
         if (t.orderId && autoCancelledOrderIds.has(t.orderId) && t.status !== '完了') t.status = '完了';
       }
       db.settings.autoCancelThreadsCompletedMigrated = true;
+      migrated = true;
+    }
+    /* ポイント付与レートの初期値変更（100円=1pt → 300円=1pt）：
+       旧初期値のまま（100円ごとに1pt）の既存設定だけを一度だけ300円ごとに1ptへ移行する。
+       管理者が変更済みのレート（200円等）は触らない。フラグを立てるため、
+       移行後に手動で100円へ戻しても再起動で上書きされない */
+    if (db.settings.pointEarnRate300Migrated !== true) {
+      if (db.settings.pointEarnAmount === 100 && db.settings.pointEarnPoints === 1) {
+        db.settings.pointEarnAmount = 300;
+      }
+      db.settings.pointEarnRate300Migrated = true;
       migrated = true;
     }
     for (const a of db.auctions) {
@@ -1614,7 +1626,7 @@ function adminMemberView(m) {
 function pointSettingsView() {
   return {
     enabled: db.settings.pointsEnabled !== false,
-    earnAmount: Math.max(1, parseInt(db.settings.pointEarnAmount, 10) || 100),
+    earnAmount: Math.max(1, parseInt(db.settings.pointEarnAmount, 10) || 300),
     earnPoints: Math.max(1, parseInt(db.settings.pointEarnPoints, 10) || 1),
     onlineEarnEnabled: db.settings.onlinePointsEarnEnabled !== false,
     onlineRedeemEnabled: db.settings.onlinePointsRedeemEnabled !== false,
@@ -1706,7 +1718,7 @@ function grantOnlineOrderPoints(order) {
   const snap = order.pointsEarnSnapshot || pointsEarnSnapshot();
   if (!snap.enabled) return 0;
   const base = Math.max(0, parseInt(order.pointsEarnBase, 10) || 0);
-  const earned = Math.floor(base / Math.max(1, snap.earnAmount || 100)) * Math.max(1, snap.earnPoints || 1);
+  const earned = Math.floor(base / Math.max(1, snap.earnAmount || 300)) * Math.max(1, snap.earnPoints || 1);
   if (earned < 1) { order.pointsGranted = 0; return 0; }
   const entry = addPointEntry(member, 'grant', earned, base,
     `オンライン注文 ${order.number || ''}`.trim(), snap);
@@ -1725,7 +1737,7 @@ function grantAdditionalChargePoints(charge, order) {
   const snap = charge.pointsEarnSnapshot || pointsEarnSnapshot();
   if (!snap.enabled) return 0;
   const base = Math.max(0, yen(charge.amount));
-  const earned = Math.floor(base / Math.max(1, snap.earnAmount || 100)) * Math.max(1, snap.earnPoints || 1);
+  const earned = Math.floor(base / Math.max(1, snap.earnAmount || 300)) * Math.max(1, snap.earnPoints || 1);
   if (earned < 1) { charge.pointsGranted = 0; return 0; }
   const entry = addPointEntry(member, 'grant', earned, base,
     `追加請求 ${charge.number || ''}（注文 ${order.number || ''}）`, snap);
@@ -5025,7 +5037,8 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   }
   db.settings.taxMode = 'incl'; // 価格表示もデフォルト（消費税込み）に戻す
   // ポイント設定も店舗ポリシーとして初期値に戻す（データ保持時は残高・履歴はそのまま残る）
-  db.settings.pointsEnabled = true; db.settings.pointEarnAmount = 100; db.settings.pointEarnPoints = 1;
+  db.settings.pointsEnabled = true; db.settings.pointEarnAmount = 300; db.settings.pointEarnPoints = 1;
+  db.settings.pointEarnRate300Migrated = true; // 初期値300円へ戻した後は移行で上書きしない
   db.settings.onlinePointsEarnEnabled = true; db.settings.onlinePointsRedeemEnabled = true;
   db.settings.pointRedeemMin = 1; db.settings.pointRedeemMaxPercent = 100;
   for (const t of normalizeRankTiers(db.rankTiers)) deleteUploadFile(t.icon); // ランクアイコン画像も消去する
