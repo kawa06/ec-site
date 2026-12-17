@@ -167,6 +167,10 @@ img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px
 .receipt .r-issuer{margin-top:34px;margin-left:auto;width:fit-content;min-width:260px;font-size:13px;line-height:1.8}
 .receipt .r-issuer .r-shop{font-size:17px;font-weight:800}
 .receipt .r-thanks{margin-top:28px;text-align:center;white-space:pre-line}
+/* 領収書の店用控え：1回の印刷でお客様用＋店用控えの2ページ。控えには右上に印を付ける */
+.receipt .r-copyLabel{text-align:right;font-weight:800;font-size:15px;border:2px solid #000;border-radius:4px;padding:2px 10px;width:fit-content;margin:0 0 10px auto}
+.receiptCopy{page-break-after:always;break-after:page}
+.receiptCopy:last-child{page-break-after:auto;break-after:auto}
 .thankYouMsg{white-space:pre-line;text-align:center;margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:8px;background:#faf8f3}
 .rrNote{white-space:pre-line}
 @page{size:A4 portrait;margin:15mm}
@@ -237,6 +241,9 @@ img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px
 .regReceipt .rrSep{border-top:1px dashed #000;margin:2mm 0}
 .regReceipt .rrTotal{font-size:18px;font-weight:800;text-align:right}
 .regReceipt .rrNote{font-size:11px;text-align:center;margin-top:3mm}
+.regReceipt .rrCopyLabel{text-align:center;font-weight:800}
+.regReceiptCopy{page-break-after:always;break-after:page}
+.regReceiptCopy:last-child{page-break-after:auto;break-after:auto}
 h2{margin:18px 0 8px}h3{margin:14px 0 6px}
 footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-size:13px}
 
@@ -1029,6 +1036,10 @@ tr.memberExact td{background:var(--acc-soft)}
           <label>特定商取引法に基づく表示に使う情報（販売業者名・責任者・連絡先など）</label><textarea id="sLegal" rows="3"></textarea>
           <label>お礼メッセージ（500文字まで・改行可。空欄で表示なし）</label><textarea id="sThankYou" rows="3" maxlength="500" placeholder="例：ご購入ありがとうございました。またのご利用をお待ちしております。"></textarea>
           <p class="mut">領収書（A4印刷・プリンター送信）・注文完了画面・注文詳細・店頭レシートの下部に表示されます。空欄にすると、どこにも表示されません。</p>
+          <label>領収書・レシートの店用控え</label>
+          <label style="font-weight:400"><input type="checkbox" id="sReceiptStoreCopy" style="width:auto"> 領収書は店用控えも印刷する（1回でお客様用＋店用控えの2枚。初期値は有効）</label>
+          <label style="font-weight:400"><input type="checkbox" id="sRegisterReceiptStoreCopy" style="width:auto"> 店頭レジレシートも店用控えを印刷する（会計時・再印刷・プリンター送信。初期値は無効＝1枚）</label>
+          <p class="mut">領収書はA4印刷でもプリンター送信でも、1回で2枚出ます（2枚目に「店用控え」と印字）。店頭レシートは会計を止めないため初期値は1枚で、必要な場合だけ有効にしてください。</p>
           <label>発送元都道府県</label><select id="sOrigin"></select>
           <label>発送元住所</label><input id="sShipFrom">
           <label>送料無料になる購入金額（円・0=なし。全配送方法共通。梱包料金は送料無料でも請求されます）</label><input id="sFreeTh" type="number" min="0">
@@ -1517,7 +1528,7 @@ function labelHtml(p,siteTaxMode){
 /* REGISTER_RECEIPT_START */
 /* 店頭レシート（80mm幅想定）：店名・日時・明細・小計・消費税内訳・合計・支払い方法・
    会員番号と付与ポイント／残高（会員紐付け時）。points は {granted,balance} または null */
-function registerReceiptHtml(order,shop,points){
+function registerReceiptHtml(order,shop,points,copyLabel){
   const o=order||{}; const s=shop||{};
   const itemRows=(o.items||[]).map(it=>`<tr><td>${esc(it.name)}${it.taxMode==='excl'?'（税別）':''}<br>${yen(it.unitPrice)} × ${it.qty}</td><td class="rrNum">${yen(Number(it.unitPrice||0)*Number(it.qty||0))}</td></tr>`).join('');
   const taxExclOrder=o.taxMode==='excl'||o.taxMode==='mixed';
@@ -1532,6 +1543,7 @@ function registerReceiptHtml(order,shop,points){
     ${s.address?`<div class="rrMeta">${esc(s.address)}</div>`:''}
     ${s.phone?`<div class="rrMeta">電話番号：${esc(s.phone)}</div>`:''}
     <div class="rrTitle">レシート</div>
+    ${copyLabel?`<div class="rrCopyLabel">（${esc(copyLabel)}）</div>`:''}
     <div class="rrMeta">${fmtDate(o.createdAt)}<br>店頭販売 ${esc(o.number||'')}${o.status==='キャンセル'?'（取消済み）':''}</div>
     <div class="rrSep"></div>
     <table>${itemRows}</table>
@@ -4092,7 +4104,10 @@ $('#regClear').onclick=()=>{
 /* 店頭レシートの印刷（80mm幅想定・A4でも可。領収書・ラベルとは印刷クラスで切り替える） */
 function printRegisterReceipt(order,points){
   const s=adminData?adminData.settings:{};
-  $('#registerReceiptPrint').innerHTML=registerReceiptHtml(order,{name:s.shopName,icon:s.shopIcon,address:s.address,phone:s.phone,thankYouMessage:s.thankYouMessage!==undefined?s.thankYouMessage:thankYouMessageText()},points||null);
+  const shop={name:s.shopName,icon:s.shopIcon,address:s.address,phone:s.phone,thankYouMessage:s.thankYouMessage!==undefined?s.thankYouMessage:thankYouMessageText()};
+  // 店頭レシートの店用控え設定が有効なときだけ2枚（初期値は無効＝1枚。会計時の自動印刷も同じ）
+  const copies=s.registerReceiptStoreCopyEnabled===true?['','店用控え']:[''];
+  $('#registerReceiptPrint').innerHTML=copies.map(label=>`<div class="regReceiptCopy">${registerReceiptHtml(order,shop,points||null,label)}</div>`).join('');
   setPrintMode('print-register');
   window.print();
 }
@@ -4272,7 +4287,7 @@ function adminOrderCardHtml(o,interactive){
       <button type="button" class="btn" onclick="scanTrackingNumber('${o.id}')">カメラで読み取る</button>
     </div>
     <p class="mut hidden" id="otrack-note-${o.id}" style="margin:6px 0 0" aria-live="polite"></p>`:`<p class="mut">発送メモ：${esc(o.shipMemo||'―')}${trackingLineHtml(o)}</p>`}
-    ${o.paid&&o.status!=='キャンセル'?`<div class="row" style="margin-top:6px"><button class="btn" onclick="printReceipt('${o.id}')">領収書を印刷（A4）</button>${cloudPrntEnabled('receipt')?`<button class="btn" onclick="queueOrderPrint('${o.id}','invoice')">領収書をプリンターへ送信</button>`:''}</div>`:''}
+    ${o.paid&&o.status!=='キャンセル'?`<div class="row" style="margin-top:6px"><button class="btn" onclick="printReceipt('${o.id}')">領収書を印刷（A4${(!adminData||!adminData.settings||adminData.settings.receiptStoreCopyEnabled!==false)?'・2枚（店用控え付き）':''}）</button>${cloudPrntEnabled('receipt')?`<button class="btn" onclick="queueOrderPrint('${o.id}','invoice')">領収書をプリンターへ送信${(!adminData||!adminData.settings||adminData.settings.receiptStoreCopyEnabled!==false)?'（2枚）':''}</button>`:''}</div>`:''}
     ${adminAdditionalChargesHtml(o)}
     ${(o.memberId||(o.customer&&o.customer.phone))&&!o.memberWithdrawn?`<div class="row" style="margin-top:6px"><button class="btn" onclick="toggleOrderMessageComposer('${o.id}')">この注文のお客様へメッセージ</button></div><div id="ordmsg-${o.id}-wrap" class="hidden">${adminMessageComposerHtml('ordmsg-'+o.id,o.id,o.memberId||'',null)}</div>`:''}
   </div>`;
@@ -4356,7 +4371,8 @@ window.markAdditionalChargePaid=async chargeId=>{
   }catch(e){msg(e.message);}
 };
 /* 領収書の印刷：支払い済み以降の注文だけが対象。印刷用エリアに領収書を組み立て、
-   印刷CSS（@media print）で領収書だけが A4縦1枚に印刷される */
+   印刷CSS（@media print）で領収書だけが印刷される。店用控え設定（初期値有効）では
+   1回の印刷でお客様用＋店用控えのA4縦2ページになる */
 window.printReceipt=id=>{
   const o=adminData.orders.find(x=>x.id===id);
   if(!o)return;
@@ -4376,7 +4392,9 @@ window.printReceipt=id=>{
   const taxBase=(o.taxableBase!==undefined&&o.taxableBase!==null)?Number(o.taxableBase):Number(o.subtotal||0)+Number(o.shippingFee||0)+Number(o.packingFee||0);
   const payLabel=o.channel==='store'?(o.paymentMethod||'現金'):(o.payMethod==='stripe'?'クレジットカード払い':'銀行振込等');
   const itemRows=(o.items||[]).map(it=>`<tr><td>${esc(it.name)}${orderItemTaxExcl(o,it)?'（税別）':''}</td><td class="r-num">${it.qty}</td><td class="r-num">${yen(it.unitPrice)}</td><td class="r-num">${yen(it.unitPrice*it.qty)}</td></tr>`).join('');
-  $('#receiptPrint').innerHTML=`<div class="receipt">
+  // 1回の印刷でお客様用＋店用控えの2ページ（設定で店用控えを切ると1ページ）
+  const receiptCopyHtml=copyLabel=>`<div class="receiptCopy"><div class="receipt">
+    ${copyLabel?`<div class="r-copyLabel">（${esc(copyLabel)}）</div>`:''}
     <h1>領収書</h1>
     <div class="r-meta"><span>領収書番号：${esc(o.number)}</span><span>発行日：${esc(issueDate)}</span></div>
     <p class="r-name">${esc(o.customer.name)} 様</p>
@@ -4399,7 +4417,8 @@ window.printReceipt=id=>{
       ${s.invoiceNumber?`<div>登録番号：${esc(s.invoiceNumber)}</div>`:''}
     </div>
     ${(()=>{const m=String(s.thankYouMessage!==undefined?s.thankYouMessage:thankYouMessageText()).trim();return m?`<p class="r-thanks">${esc(m)}</p>`:'';})()}
-  </div>`;
+  </div></div>`;
+  $('#receiptPrint').innerHTML=receiptCopyHtml('')+(s.receiptStoreCopyEnabled!==false?receiptCopyHtml('店用控え'):'');
   setPrintMode('');
   window.print();
 };
@@ -4550,6 +4569,7 @@ function renderAdminSettings(){
   $('#sName').value=s.shopName; renderShopIconAdmin(); $('#sAddress').value=s.address; $('#sHours').value=s.hours;
   $('#sPhone').value=s.phone||''; $('#sInvoice').value=s.invoiceNumber||'';
   $('#sLegal').value=s.legal; $('#sThankYou').value=s.thankYouMessage||''; $('#sShipFrom').value=s.shipFrom;
+  $('#sReceiptStoreCopy').checked=s.receiptStoreCopyEnabled!==false; $('#sRegisterReceiptStoreCopy').checked=s.registerReceiptStoreCopyEnabled===true;
   $('#sOrigin').innerHTML=adminData.prefectures.map(p=>`<option ${p===s.originPrefecture?'selected':''}>${p}</option>`).join('');
   $('#sFreeTh').value=s.freeShippingThreshold; $('#sSmallTotalTh').value=Number(s.smallDeliveryTotalQtyThreshold||0); $('#sSizeUpEnabled').checked=s.sizeUpEnabled!==false; $('#sUnpaidExpiryHours').value=Number(s.unpaidOrderExpiryHours||48); $('#sStripeFeeRate').value=(s.stripeFeeRatePercent!=null?s.stripeFeeRatePercent:3.6);
   $('#sTaxMode').value=s.taxMode==='excl'?'excl':'incl';
@@ -4697,7 +4717,7 @@ $('#sIconDel').onclick=async()=>{
 };
 $('#sSave').onclick=async()=>{
   try{
-    await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddress').value,hours:$('#sHours').value,phone:$('#sPhone').value.trim(),invoiceNumber:$('#sInvoice').value.trim(),legal:$('#sLegal').value,thankYouMessage:$('#sThankYou').value,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0),smallDeliveryTotalQtyThreshold:Number($('#sSmallTotalTh').value||0),sizeUpEnabled:$('#sSizeUpEnabled').checked,unpaidOrderExpiryHours:Number($('#sUnpaidExpiryHours').value||48),stripeFeeRatePercent:Number($('#sStripeFeeRate').value||0),taxMode:$('#sTaxMode').value,pointsEnabled:$('#sPointsEnabled').checked,pointEarnAmount:Number($('#sPointEarnAmount').value||0),pointEarnPoints:Number($('#sPointEarnPoints').value||0)})});
+    await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddress').value,hours:$('#sHours').value,phone:$('#sPhone').value.trim(),invoiceNumber:$('#sInvoice').value.trim(),legal:$('#sLegal').value,thankYouMessage:$('#sThankYou').value,receiptStoreCopyEnabled:$('#sReceiptStoreCopy').checked,registerReceiptStoreCopyEnabled:$('#sRegisterReceiptStoreCopy').checked,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0),smallDeliveryTotalQtyThreshold:Number($('#sSmallTotalTh').value||0),sizeUpEnabled:$('#sSizeUpEnabled').checked,unpaidOrderExpiryHours:Number($('#sUnpaidExpiryHours').value||48),stripeFeeRatePercent:Number($('#sStripeFeeRate').value||0),taxMode:$('#sTaxMode').value,pointsEnabled:$('#sPointsEnabled').checked,pointEarnAmount:Number($('#sPointEarnAmount').value||0),pointEarnPoints:Number($('#sPointEarnPoints').value||0)})});
     msg('設定を保存しました',1); loadAdmin(); loadPublic();
   }catch(e){msg(e.message);}
 };
@@ -5154,7 +5174,7 @@ window.queueOrderPrint=async(id,doc)=>{
   try{
     const r=await api('/api/admin/cloudprnt/print-order',{method:'POST',headers:aHead(),body:JSON.stringify({orderId:id,doc})});
     cloudPrntState=r; renderCloudPrnt();
-    msg((doc==='invoice'?'領収書':'レシート')+'をプリンターへ送信しました（印刷待ちに入りました）',1);
+    msg((doc==='invoice'?'領収書':'レシート')+'をプリンターへ送信しました（'+(Number(r.count||1)>1?'お客様用＋店用控えの2枚・':'')+'印刷待ちに入りました）',1);
   }catch(e){msg('プリンターへ送れませんでした：'+e.message);}
 };
 /* 商品ラベルをプリンターへ送る（選択／全商品／単品） */
