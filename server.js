@@ -540,6 +540,17 @@ function normalizeLabel72295(v) {
   const st = parseInt(o.start, 10);
   return { offsetX: off(o.offsetX), offsetY: off(o.offsetY), start: Number.isInteger(st) ? Math.min(95, Math.max(1, st)) : 1 };
 }
+/* お礼メッセージ：領収書（A4／CloudPRNT）・注文完了画面・注文詳細・店頭レシートの
+   下部に表示する店舗設定文。空文字ならどこにも表示しない。改行は保持する */
+const DEFAULT_THANK_YOU_MESSAGE = 'ご購入ありがとうございました。またのご利用をお待ちしております。';
+const THANK_YOU_MESSAGE_MAX = 500;
+function normalizeThankYouMessage(v) {
+  if (typeof v !== 'string') return DEFAULT_THANK_YOU_MESSAGE;
+  return v.replace(/\r\n?/g, '\n').trim().slice(0, THANK_YOU_MESSAGE_MAX);
+}
+function thankYouMessage() {
+  return normalizeThankYouMessage(db && db.settings ? db.settings.thankYouMessage : undefined);
+}
 function defaultDB() {
   return {
     settings: {
@@ -553,6 +564,7 @@ function defaultDB() {
       freeShippingThreshold: 0, // 送料無料になる購入金額（0=送料無料設定なし・全配送方法共通）
       smallDeliveryTotalQtyThreshold: 0, // 注文の合計点数がこの数以上で小型配送不可（0=しきい値なし）
       sizeUpEnabled: true, // 合算サイズアップ（60=1単位・80=2・100=4…の体積合算。初期値は有効）
+      thankYouMessage: DEFAULT_THANK_YOU_MESSAGE, // お礼メッセージ（領収書・注文完了・注文詳細・店頭レシートの下部。空=表示しない）
       stripeSecretKey: '',  // 管理画面で保存した Stripe シークレットキー（サーバー側のみ保持）
       stripePaymentsEnabled: true, // 管理画面で切り替える Stripe決済の有効／無効
       stripeTerminalEnabled: false, // Stripe Terminal（店頭カード決済・S700等）の有効／無効
@@ -647,6 +659,8 @@ function loadDB() {
     if (!Number.isInteger(db.settings.smallDeliveryTotalQtyThreshold) || db.settings.smallDeliveryTotalQtyThreshold < 0) db.settings.smallDeliveryTotalQtyThreshold = 0;
     // 合算サイズアップは後から追加した項目。旧データ・不正値は初期値（有効）にする
     if (typeof db.settings.sizeUpEnabled !== 'boolean') db.settings.sizeUpEnabled = true;
+    // お礼メッセージは後から追加した項目。旧データ・不正値は初期文、長すぎる値は500文字で切り詰める（空文字は「表示しない」として保持）
+    db.settings.thankYouMessage = normalizeThankYouMessage(db.settings.thankYouMessage);
     // Stripe Terminal 設定は後から追加した項目。旧データ・不正値は無効・未登録にする
     if (typeof db.settings.stripeTerminalEnabled !== 'boolean') db.settings.stripeTerminalEnabled = false;
     if (typeof db.settings.stripeTerminalReaderId !== 'string' || (db.settings.stripeTerminalReaderId && !/^tmr_[A-Za-z0-9]+$/.test(db.settings.stripeTerminalReaderId))) db.settings.stripeTerminalReaderId = '';
@@ -1829,8 +1843,11 @@ function buildOrderReceipt(order, opts) {
       b.line('ポイント残高：' + yen(balance).toLocaleString('ja-JP') + 'ポイント');
     }
   }
-  b.blank(1);
-  b.line('ありがとうございました', { align: 'center' });
+  const thanks = thankYouMessage();
+  if (thanks) {
+    b.blank(1);
+    for (const line of thanks.split('\n')) b.line(line, { align: 'center' });
+  }
   b.cut();
   return b.build();
 }
@@ -1869,6 +1886,11 @@ function buildOrderInvoice(order) {
   if (s.address) b.line(s.address);
   if (s.phone) b.line('電話番号：' + s.phone);
   if (s.invoiceNumber) b.line('登録番号：' + s.invoiceNumber);
+  const thanks = thankYouMessage();
+  if (thanks) {
+    b.blank(1);
+    for (const line of thanks.split('\n')) b.line(line, { align: 'center' });
+  }
   b.cut();
   return b.build();
 }
@@ -2364,7 +2386,8 @@ route('GET', '/api/public', async (req, res) => {
   const s = db.settings;
   send(res, 200, {
     ok: true,
-    shop: { name: s.shopName, icon: imageUrlOrEmpty(s.shopIcon), taxMode: taxModeOf(s.taxMode), address: s.address, hours: s.hours, legal: s.legal, shipFrom: s.shipFrom, originPrefecture: s.originPrefecture || '兵庫県' },
+    shop: { name: s.shopName, icon: imageUrlOrEmpty(s.shopIcon), taxMode: taxModeOf(s.taxMode), address: s.address, hours: s.hours, legal: s.legal, shipFrom: s.shipFrom, originPrefecture: s.originPrefecture || '兵庫県', thankYouMessage: thankYouMessage() },
+    thankYouMessage: thankYouMessage(), // お礼メッセージ（注文完了画面・注文詳細の表示用）
     deliveryMethods: activeDeliveryMethods().map(deliveryMethodPublic),
     freeShippingThreshold: yen(s.freeShippingThreshold),
     smallDeliveryTotalQtyThreshold: Number.isInteger(s.smallDeliveryTotalQtyThreshold) ? s.smallDeliveryTotalQtyThreshold : 0,
@@ -2834,6 +2857,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.settings.freeShippingThreshold = 0;
   db.settings.smallDeliveryTotalQtyThreshold = 0; // 合計点数の小型配送しきい値も初期値（なし）に戻す
   db.settings.sizeUpEnabled = true; // 合算サイズアップも初期値（有効）に戻す
+  db.settings.thankYouMessage = DEFAULT_THANK_YOU_MESSAGE; // お礼メッセージも初期文に戻す
   // 配送方法ごとの梱包料金も初期値（小型50円・大型160円・無料0円）に戻す
   // （商品ごとの梱包料金は、商品が残るデータ保持モードではそのまま。全消去では商品ごと消える）
   if (Array.isArray(db.settings.deliveryMethods)) {
@@ -2884,6 +2908,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
       freeShippingThreshold: yen(s.freeShippingThreshold),
       smallDeliveryTotalQtyThreshold: Number.isInteger(s.smallDeliveryTotalQtyThreshold) ? s.smallDeliveryTotalQtyThreshold : 0,
       sizeUpEnabled: sizeUpEnabled(),
+      thankYouMessage: thankYouMessage(),
       pointsEnabled: pointSettingsView().enabled,
       pointEarnAmount: pointSettingsView().earnAmount,
       pointEarnPoints: pointSettingsView().earnPoints,
@@ -3709,6 +3734,12 @@ route('PUT', '/api/admin/settings', async (req, res) => {
   if (b.sizeUpEnabled !== undefined) {
     if (typeof b.sizeUpEnabled !== 'boolean') return send(res, 400, { ok: false, error: '合算サイズアップの設定が不正です' });
     db.settings.sizeUpEnabled = b.sizeUpEnabled;
+  }
+  if (b.thankYouMessage !== undefined) {
+    if (typeof b.thankYouMessage !== 'string' || b.thankYouMessage.replace(/\r\n?/g, '\n').trim().length > THANK_YOU_MESSAGE_MAX) {
+      return send(res, 400, { ok: false, error: 'お礼メッセージは' + THANK_YOU_MESSAGE_MAX + '文字以内で入力してください（空欄で表示なし）' });
+    }
+    db.settings.thankYouMessage = normalizeThankYouMessage(b.thankYouMessage);
   }
   if (b.taxMode !== undefined) {
     if (!TAX_MODES.includes(b.taxMode)) return send(res, 400, { ok: false, error: '価格表示（消費税）の設定が不正です' });
