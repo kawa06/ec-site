@@ -581,6 +581,7 @@ function defaultDB() {
       unpaidOrderExpiryHours: 48, // 未払い注文の支払い期限（時間）。過ぎたら強制キャンセル（在庫は未払いの間確保しない）
       stripeFeeRatePercent: 3.6, // 純売上集計でStripe実手数料が取れないときの概算手数料率（%）
       stockRuleV2Migrated: false, // 未払い注文が在庫を抑えていた旧方式からの移行済みフラグ（移行時に一度だけ在庫を戻す）
+      autoCancelThreadsCompletedMigrated: false, // 既存の強制キャンセル注文に紐づくメッセージを完了にした移行済みフラグ（移行時に一度だけ）
       thankYouMessage: DEFAULT_THANK_YOU_MESSAGE, // お礼メッセージ（領収書・注文完了・注文詳細・店頭レシートの下部。空=表示しない）
       receiptStoreCopyEnabled: true, // 領収書は店用控えも印刷する（A4／CloudPRNTで1回に2枚。初期値は有効）
       registerReceiptStoreCopyEnabled: false, // 店頭レジレシートも店用控えを印刷する（初期値は無効＝1枚）
@@ -908,6 +909,22 @@ function loadDB() {
         restoreStock(o);
       }
       db.settings.stockRuleV2Migrated = true;
+      migrated = true;
+    }
+    /* 強制キャンセル済み注文のメッセージ移行：
+       強制キャンセル（売り切れ・支払い期限切れ・返金キャンセル）では、注文に
+       紐づくメッセージスレッドのステータスを「対応中」ではなく「完了」にする。
+       既に強制キャンセルされている注文の分も、移行時に一度だけ完了へ揃える。
+       お客様未読はそのまま残し（キャンセル通知を読んでもらうため）、完了後に
+       お客様から返信が来たら従来どおり対応中へ再オープンする。
+       フラグで一度だけ実行し、再オープンしたスレッドを再起動のたびに完了へ戻さない */
+    if (db.settings.autoCancelThreadsCompletedMigrated !== true) {
+      const autoCancelledOrderIds = new Set(
+        db.orders.filter((o) => o.status === 'キャンセル' && o.autoCancelled === true).map((o) => o.id));
+      for (const t of db.inquiries) {
+        if (t.orderId && autoCancelledOrderIds.has(t.orderId) && t.status !== '完了') t.status = '完了';
+      }
+      db.settings.autoCancelThreadsCompletedMigrated = true;
       migrated = true;
     }
     for (const a of db.auctions) {
@@ -1306,6 +1323,8 @@ function forceCancelUnpaidOrder(order, kind) {
     ? `ご注文ありがとうございました。注文 ${order.number} は、お支払い期限（ご注文から${unpaidOrderExpiryHours()}時間）を過ぎたため、自動的にキャンセルとなりました。お支払いは完了していませんので、請求は発生しません。再度ご希望の場合は、あらためてご注文ください。`
     : `ご注文ありがとうございました。注文 ${order.number} は、お支払い完了前に商品が売り切れたため、自動的にキャンセルとなりました。お支払いは完了していませんので、請求は発生しません。ご迷惑をおかけし申し訳ございません。`;
   sendOrderShopMessage(order, `注文 ${order.number} のキャンセルについて`, body);
+  // 強制キャンセルは対応完了として、注文に紐づくスレッドを完了にする（お客様未読は残す）
+  completeOrderMessageThreads(order);
   linkPushOrderStock(order);
   return true;
 }
@@ -1752,6 +1771,20 @@ function sendOrderShopMessage(order, subject, body) {
   };
   ensureInquiries().push(t);
   return t;
+}
+/* 強制キャンセルした注文に紐づくメッセージスレッドを全て「完了」にする。
+   キャンセル通知の新規スレッドだけでなく、以前からその注文に紐づいていた
+   スレッドも含める（対応中・未対応のまま残さない）。未読フラグは変えないため、
+   お客様側ではキャンセル通知が未読として表示され、開くと既読になる。
+   完了後に本人から返信が来たら、従来どおり対応中へ再オープンする。
+   手動キャンセルでは呼ばない（店舗が対応を続ける場合があるため従来どおり） */
+function completeOrderMessageThreads(order) {
+  if (!order) return 0;
+  let count = 0;
+  for (const t of ensureInquiries()) {
+    if (t.orderId === order.id && t.status !== '完了') { t.status = '完了'; count += 1; }
+  }
+  return count;
 }
 /* お客様向けの注文表現（StripeセッションIDなど内部情報は含めない） */
 function orderPublic(o) {
@@ -3519,6 +3552,8 @@ async function settlePaidOrderSession(stripe, o, session) {
       sendOrderShopMessage(o, `注文 ${o.number} のキャンセルについて`,
         `ご注文ありがとうございました。注文 ${o.number} は、お支払いの間に商品が売り切れたため、自動的にキャンセルとなりました。お支払いいただいた金額は返金手続きを行います。ご迷惑をおかけし申し訳ございません。`);
     }
+    // 返金キャンセルも強制キャンセルのため、注文に紐づくスレッドを完了にする（お客様未読は残す）
+    completeOrderMessageThreads(o);
     linkPushOrderStock(o);
     saveDB();
     return { paid: false, cancelled: true, refunded: !!refund, refundRequired: !refund };
@@ -3852,6 +3887,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.settings.unpaidOrderExpiryHours = 48; // 未払い注文の支払い期限も初期値（48時間）に戻す
   db.settings.stripeFeeRatePercent = 3.6; // 純売上集計の概算手数料率も初期値に戻す
   db.settings.stockRuleV2Migrated = true; // 在庫ルール移行は済んだものとして扱う（リセット後に旧方式の在庫戻しをしない）
+  db.settings.autoCancelThreadsCompletedMigrated = true; // 強制キャンセル注文のメッセージ完了移行も済んだものとして扱う（再オープン分を完了へ戻さない）
   db.settings.thankYouMessage = DEFAULT_THANK_YOU_MESSAGE; // お礼メッセージも初期文に戻す
   db.settings.receiptStoreCopyEnabled = true; // 領収書の店用控えも初期値（有効＝2枚）に戻す
   db.settings.registerReceiptStoreCopyEnabled = false; // 店頭レシートの店用控えも初期値（無効＝1枚）に戻す
