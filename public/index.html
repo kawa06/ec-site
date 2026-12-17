@@ -1165,7 +1165,33 @@ tr.memberExact td{background:var(--acc-soft)}
           <button class="btn" id="terminalRegisterReader">リーダーを登録する</button>
           <div id="terminalResult"></div>
         </div>
-        <h3>Star CloudPRNTプリンター（レシート／ラベル）</h3>
+        
+<h3>メール通知（Resend）</h3>
+<div class="card">
+<p class="mut">注文・申込・メッセージなどを、お客様へメールでもお知らせします（サイト内メッセージは今まで通り残ります）。送信にはメール送信サービス <b>Resend</b> を使います。Resendでアカウントを作り、APIキー（re_…）を発行してここに保存してください。</p>
+<p class="mut"><b>お客様へ送るには、Resendで送信元ドメインの認証（DNS設定）が必要です。</b>認証前のテスト用アドレス（onboarding@resend.dev）は、Resendアカウント本人のメールアドレス宛てにしか届きません。送信元アドレスには、認証済みドメインのアドレス（例：info@あなたのドメイン）を入力してください。</p>
+<p id="emailStatus" class="mut">読み込み中…</p>
+<label><input type="checkbox" id="emailEnabled" style="width:auto"> メール通知を有効にする</label>
+<label>Resend APIキー（re_…）</label>
+<input id="emailApiKey" type="password" placeholder="変更する場合のみ入力" autocomplete="off">
+<p class="mut">キーはサーバー側にのみ保存され、画面には再表示されません（設定済みかどうかと末尾4文字だけが分かります）。譲渡用リセットで消去されます。</p>
+<label>送信元名（空欄なら店名）</label><input id="emailFromName" placeholder="例：KRX TCG">
+<label>送信元メールアドレス（認証済みドメインのアドレス）</label><input id="emailFromAddress" placeholder="例：info@example.com" autocomplete="off">
+<label>店舗宛て新着通知の宛先（任意。新しい注文・申込が入ったらこのアドレスにも知らせます）</label><input id="emailAdminEmail" placeholder="例：shop@example.com" autocomplete="off">
+<label>サイトURL（メール内のリンク用。空欄なら自動）</label><input id="emailSiteUrl" placeholder="例：https://example.com" autocomplete="off">
+<label>通知する出来事</label>
+<div id="emailEvents"></div>
+<div class="row">
+<button class="btn primary" id="emailSave">メール通知設定を保存</button>
+<button class="btn" id="emailClearKey">APIキーを削除</button>
+</div>
+<label>テスト送信先</label><input id="emailTestTo" placeholder="例：your@mail.example" autocomplete="off">
+<div class="row"><button class="btn" id="emailTest">テストメールを送る</button></div>
+<div id="emailTestResult"></div>
+<h4 style="margin:16px 0 6px">送信ログ（直近20件）</h4>
+<div id="emailLog"><p class="mut">読み込み中…</p></div>
+</div>
+<h3>Star CloudPRNTプリンター（レシート／ラベル）</h3>
         <div class="card">
           <p class="mut">スター精密のCloudPRNT対応プリンター（レシート：mC-Print3／ラベル：mC-Label3）と連携します。有効にして表示されるURLを、プリンター本体のCloudPRNT設定（サーバーURL）に入力してください。プリンターが定期的にこのサイトへ接続して、印刷待ちのレシート・ラベルを取りに来ます（店頭レジの会計レシートは自動で送られます）。URLには秘密のトークンが含まれるため、他の人に教えないでください。再発行すると古いURLは使えなくなります。</p>
           <div id="cloudPrntRoles"><p class="mut">読み込み中…</p></div>
@@ -3447,7 +3473,7 @@ async function loadAdmin(keepSec,focusScan){
   renderAdminMembers();
   renderAdminSettings();
   renderRegister();
-  loadStripeStatus();
+  loadStripeStatus(); loadEmailSettings();
   loadTerminalStatus();
   loadCloudPrnt();
   loadLink();
@@ -5476,6 +5502,60 @@ $('#dmAdd').onclick=async()=>{
     msg('配送方法を追加しました',1); reloadAdminKeepingPlace(); loadPublic();
   }catch(e){msg(e.message);}
 };
+
+/* メール通知設定（Resend）：キーは再表示しない。状態と末尾4文字だけを表示する */
+async function loadEmailSettings(){
+try{
+const r=await api('/api/admin/email',{headers:aHead()});
+const e=r.email;
+$('#emailStatus').innerHTML='現在の状態：'+(e.enabled?'<b>有効</b>':'<b>無効</b>')
++'<br>APIキー：'+(e.configured?'設定済み（末尾4文字：'+esc(e.last4||'')+'）':'未設定')
++(e.fromAddress?'<br>送信元：'+esc(e.fromAddress):'<br>送信元：未設定');
+$('#emailEnabled').checked=!!e.enabled;
+$('#emailFromName').value=e.fromName||'';
+$('#emailFromAddress').value=e.fromAddress||'';
+$('#emailAdminEmail').value=e.adminEmail||'';
+$('#emailSiteUrl').value=e.siteUrl||'';
+$('#emailEvents').innerHTML=(e.eventDefs||[]).map(d=>
+'<label style="font-weight:400;display:block"><input type="checkbox" class="emailEventFlag" data-k="'+esc(d.key)+'" style="width:auto"'+(e.events&&e.events[d.key]!==false?' checked':'')+'> '+esc(d.label)+'</label>').join('');
+$('#emailLog').innerHTML=(e.log&&e.log.length)?e.log.map(l=>
+'<p class="mut" style="margin:4px 0">'+esc(String(l.at||'').slice(0,16).replace('T',' '))+' '
++(l.ok?'<b style="color:green">送信成功</b>':'<b style="color:#c00">送信失敗</b>')
++' '+esc(l.to||'')+'／'+esc(l.subject||'')+(l.ok?'':'<br>'+esc(l.error||''))+'</p>').join('')
+:'<p class="mut">まだ送信記録はありません。</p>';
+}catch(err){const el=$('#emailStatus');if(el)el.textContent='メール通知設定の読み込みに失敗しました';}
+}
+(function(){
+const save=$('#emailSave'); if(!save)return;
+save.onclick=async()=>{
+try{
+const events={};
+document.querySelectorAll('.emailEventFlag').forEach(c=>{events[c.dataset.k]=c.checked;});
+const body={enabled:$('#emailEnabled').checked,fromName:$('#emailFromName').value.trim(),
+fromAddress:$('#emailFromAddress').value.trim(),adminEmail:$('#emailAdminEmail').value.trim(),
+siteUrl:$('#emailSiteUrl').value.trim(),events};
+const key=$('#emailApiKey').value.trim(); if(key)body.apiKey=key;
+await api('/api/admin/email',{method:'PUT',headers:aHead(),body:JSON.stringify(body)});
+$('#emailApiKey').value='';
+msg('メール通知設定を保存しました',1); loadEmailSettings();
+}catch(e){msg(e.message);}
+};
+$('#emailClearKey').onclick=async()=>{
+if(!confirm('保存されているResend APIキーを削除しますか？メール通知は送れなくなります。'))return;
+try{
+await api('/api/admin/email',{method:'PUT',headers:aHead(),body:JSON.stringify({clearKey:true,enabled:false})});
+msg('APIキーを削除しました',1); loadEmailSettings();
+}catch(e){msg(e.message);}
+};
+$('#emailTest').onclick=async()=>{
+const box=$('#emailTestResult'); box.innerHTML='<p class="mut">テストメールを送信しています…</p>';
+try{
+await api('/api/admin/email/test',{method:'POST',headers:aHead(),body:JSON.stringify({to:$('#emailTestTo').value.trim()})});
+box.innerHTML='<div class="ok">テストメールを送信しました。受信箱（迷惑メールフォルダも）をご確認ください。</div>';
+loadEmailSettings();
+}catch(e){box.innerHTML='<div class="err">'+esc(e.message)+'</div>'; loadEmailSettings();}
+};
+})();
 /* Stripe設定：キーは再表示しない。状態（設定有無・出所・末尾4文字・有効無効）だけを表示する */
 async function loadStripeStatus(){
   try{
