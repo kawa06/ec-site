@@ -662,6 +662,7 @@ tr.memberExact td{background:var(--acc-soft)}
           <label>説明（任意）</label><textarea id="aDesc" rows="3"></textarea>
           <label><input type="checkbox" id="aNewBadge" style="width:auto"> 新着バッジを付ける</label>
           <label><input type="checkbox" id="aNoSmall" style="width:auto"> 小型配送不可（ネコポス等の小型配送を選べなくします）</label>
+          <label>小型配送不可になる個数（この商品をこの個数以上注文すると小型配送不可・0=なし）</label><input id="aSmallQtyTh" type="number" min="0" max="9999" step="1" value="0">
           <label>商品画像（JPEG/PNG・任意。選ぶと切り取り調整が開きます）</label><input id="aImage" type="file" accept="image/jpeg,image/png">
           <label>画像URLから読み込む（任意・入力した場合はファイルより優先されます）</label><input id="aImageUrl" placeholder="https://example.com/product.jpg">
           <button class="btn primary" id="aAddProduct">商品を登録</button>
@@ -694,6 +695,7 @@ tr.memberExact td{background:var(--acc-soft)}
             <label>説明（任意）</label><textarea id="eDesc" rows="3"></textarea>
             <label><input type="checkbox" id="eNewBadge" style="width:auto"> 新着バッジを付ける</label>
             <label><input type="checkbox" id="eNoSmall" style="width:auto"> 小型配送不可（ネコポス等の小型配送を選べなくします）</label>
+            <label>小型配送不可になる個数（この商品をこの個数以上注文すると小型配送不可・0=なし）</label><input id="eSmallQtyTh" type="number" min="0" max="9999" step="1" value="0">
             <label>公開状態</label><select id="eActive"><option value="1">公開中</option><option value="0">停止</option></select>
             <label>商品バーコード（発行済み・変更できません）</label>
             <div id="eBarcode" class="editBarcode"></div>
@@ -805,6 +807,7 @@ tr.memberExact td{background:var(--acc-soft)}
           <label>発送元都道府県</label><select id="sOrigin"></select>
           <label>発送元住所</label><input id="sShipFrom">
           <label>送料無料になる購入金額（円・0=なし。全配送方法共通）</label><input id="sFreeTh" type="number" min="0">
+          <label>合計何点以上で小型配送不可（注文の合計点数・0=なし）</label><input id="sSmallTotalTh" type="number" min="0" max="9999" step="1">
           <button class="btn primary" id="sSave">設定を保存</button>
         </div>
         <h3>配送方法</h3>
@@ -955,6 +958,7 @@ function limitBadgesHtml(p){
   if(Number(p.maxQtyPerOrder||0)>0)h+=`<span class="badge limit">お一人様${Number(p.maxQtyPerOrder)}点まで</span>`;
   if(Number(p.maxQtyPerMember||0)>0)h+=`<span class="badge limit">お一人様合計${Number(p.maxQtyPerMember)}点まで</span>`;
   if(p.minRank)h+=`<span class="badge limit">${esc(minRankLabel(p))}</span>`;
+  if(Number(p.smallDeliveryQtyThreshold||0)>0)h+=`<span class="badge limit">${Number(p.smallDeliveryQtyThreshold)}点以上は小型配送不可</span>`;
   return h;
 }
 /* 購入できない理由（ランク不足・未ログイン）。購入できる場合は空文字。
@@ -976,6 +980,8 @@ function productLimitNote(p){
   if(Number(p.maxQtyPerOrder||0)>0)lines.push('お一人様 '+Number(p.maxQtyPerOrder)+' 点まで（1回のご注文あたり）');
   if(Number(p.maxQtyPerMember||0)>0)lines.push('お一人様合計 '+Number(p.maxQtyPerMember)+' 点まで（過去のご注文分を含みます。ログインが必要です）');
   if(p.minRank)lines.push(minRankLabel(p)+'の商品です');
+  if(Number(p.smallDeliveryQtyThreshold||0)>0)lines.push(Number(p.smallDeliveryQtyThreshold)+' 点以上のご注文では小型配送（ネコポス等）は選べません');
+  if(p.noSmallDelivery)lines.push('小型配送（ネコポス等）は選べません');
   return lines.length?`<p class="mut">${lines.map(esc).join('<br>')}</p>`:'';
 }
 /* ランク制限セレクトの選択肢（ランク名は設定に追随する） */
@@ -1532,8 +1538,13 @@ function openPrizeCheckout(entry){
 }
 function renderPrizeMethods(){
   const area=$('#zMethodArea'); if(!area||!pub)return;
-  area.innerHTML=pub.deliveryMethods.map(d=>`<label style="display:block;font-weight:400;margin:4px 0"><input type="radio" name="zMethod" value="${d.id}" style="width:auto"> ${esc(d.name)} <span class="mut">${d.type==='regional'?'（地域別送料）':d.type==='flat'?`（全国一律 ${yen(d.flatFee)}）`:'（無料）'}${d.small?'・小型配送':''}</span></label>`).join('')||'<p class="mut">利用できる配送方法がありません。</p>';
-  const first=area.querySelector('input[name="zMethod"]'); if(first)first.checked=true;
+  const totalTh=Number(pub.smallDeliveryTotalQtyThreshold||0);
+  const smallReason=(totalTh>0&&1>=totalTh)?'合計 '+totalTh+' 点以上のため小型配送は選べません（合計 1 点）':'';
+  area.innerHTML=pub.deliveryMethods.map(d=>{
+    const dis=!!smallReason&&d.small;
+    return `<label style="display:block;font-weight:400;margin:4px 0"><input type="radio" name="zMethod" value="${d.id}" style="width:auto" ${dis?'disabled':''}> ${esc(d.name)} <span class="mut">${d.type==='regional'?'（地域別送料）':d.type==='flat'?`（全国一律 ${yen(d.flatFee)}）`:'（無料）'}${d.small?'・小型配送':''}${dis?' ※'+esc(smallReason):''}</span></label>`;
+  }).join('')||'<p class="mut">利用できる配送方法がありません。</p>';
+  const first=area.querySelector('input[name="zMethod"]:not(:disabled)'); if(first)first.checked=true;
   area.querySelectorAll('input[name="zMethod"]').forEach(r=>r.onchange=updatePrizeSummary);
   updatePrizeSummary();
 }
@@ -1635,17 +1646,30 @@ function clientShipping(method,subtotal,prefecture){
   const area=AREA_OF_PREF[prefecture];
   return area&&method.table?Number(method.table[area]||0):null;
 }
-/* カートに小型配送不可の商品が含まれているか */
-function cartHasNoSmall(){return cartEntries().some(e=>e.product.noSmallDelivery);}
+/* カートで小型配送が選べない理由（選べる場合は空文字）。
+   小型配送不可フラグ／商品ごとの個数しきい値／全体の合計点数しきい値の順に判定する */
+function smallDeliveryBlockReason(entries){
+  for(const e of entries)if(e.product.noSmallDelivery)return '小型配送できない商品「'+e.product.name+'」が含まれているため選べません';
+  for(const e of entries){
+    const th=Number(e.product.smallDeliveryQtyThreshold||0);
+    if(th>0&&e.qty>=th)return '「'+e.product.name+'」が '+th+' 点以上のため小型配送は選べません（'+e.qty+' 点）';
+  }
+  const totalTh=Number(pub&&pub.smallDeliveryTotalQtyThreshold||0);
+  const totalQty=entries.reduce((s,e)=>s+e.qty,0);
+  if(totalTh>0&&totalQty>=totalTh)return '合計 '+totalTh+' 点以上のため小型配送は選べません（合計 '+totalQty+' 点）';
+  return '';
+}
+function cartHasNoSmall(){return !!smallDeliveryBlockReason(cartEntries());}
 /* 配送方法の選択肢を描く（小型配送不可の商品がある場合は小型方法を選べなくする） */
 function renderMethodOptions(){
   const area=$('#cMethodArea'); if(!area||!pub)return;
-  const noSmall=cartHasNoSmall();
+  const smallReason=smallDeliveryBlockReason(cartEntries());
+  const noSmall=!!smallReason;
   const prev=area.querySelector('input[name="cMethod"]:checked');
   const prevId=prev?prev.value:null;
   area.innerHTML=pub.deliveryMethods.map(d=>{
     const dis=noSmall&&d.small;
-    return `<label style="display:block;font-weight:400;margin:4px 0"><input type="radio" name="cMethod" value="${d.id}" style="width:auto" ${dis?'disabled':''}> ${esc(d.name)} <span class="mut">${d.type==='regional'?'（地域別送料）':d.type==='flat'?`（全国一律 ${yen(d.flatFee)}）`:'（無料）'}${d.small?'・小型配送':''}${dis?' ※小型配送できない商品が含まれているため選べません':''}</span></label>`;
+    return `<label style="display:block;font-weight:400;margin:4px 0"><input type="radio" name="cMethod" value="${d.id}" style="width:auto" ${dis?'disabled':''}> ${esc(d.name)} <span class="mut">${d.type==='regional'?'（地域別送料）':d.type==='flat'?`（全国一律 ${yen(d.flatFee)}）`:'（無料）'}${d.small?'・小型配送':''}${dis?' ※'+esc(smallReason):''}</span></label>`;
   }).join('')||'<p class="mut">利用できる配送方法がありません。</p>';
   const radios=[...area.querySelectorAll('input[name="cMethod"]')];
   const keep=radios.find(r=>r.value===prevId&&!r.disabled)||radios.find(r=>!r.disabled);
@@ -2036,7 +2060,7 @@ function renderAdminProducts(){
     <div class="row" style="justify-content:space-between">
       <div>${p.image?`<img class="thumb-s" src="${p.image}" alt="">`:''} <b>${esc(p.name)}</b> <span class="mut">${esc(p.category||'')}</span>
       <br>${p.salePrice!=null?`<span class="oldprice">${yen(p.price)}</span><span class="saleprice">${yen(p.salePrice)}</span>`:yen(p.price)}${itemTaxExcl(p)?'（税別）':''}
-      ／ 在庫 ${p.stock} 点${p.soldOut?'（売り切れ）':''} ／ ${p.active?'公開中':'停止'} ／ 消費税：${p.taxMode==='excl'?'税別':(p.taxMode==='incl'?'税込み':'全体設定に従う')}${Number(p.maxQtyPerOrder||0)>0?` ／ お一人様${Number(p.maxQtyPerOrder)}点まで`:''}${Number(p.maxQtyPerMember||0)>0?` ／ 累計${Number(p.maxQtyPerMember)}点まで`:''}${p.minRank?` ／ ${esc(minRankLabel(p))}`:''}${p.newBadge?' ／ 新着':''}${p.noSmallDelivery?' ／ 小型配送不可':''}${p.prizeFor?' ／ オークション落札分（落札者専用・非公開）':''}
+      ／ 在庫 ${p.stock} 点${p.soldOut?'（売り切れ）':''} ／ ${p.active?'公開中':'停止'} ／ 消費税：${p.taxMode==='excl'?'税別':(p.taxMode==='incl'?'税込み':'全体設定に従う')}${Number(p.maxQtyPerOrder||0)>0?` ／ お一人様${Number(p.maxQtyPerOrder)}点まで`:''}${Number(p.maxQtyPerMember||0)>0?` ／ 累計${Number(p.maxQtyPerMember)}点まで`:''}${p.minRank?` ／ ${esc(minRankLabel(p))}`:''}${p.newBadge?' ／ 新着':''}${p.noSmallDelivery?' ／ 小型配送不可':''}${Number(p.smallDeliveryQtyThreshold||0)>0?` ／ ${Number(p.smallDeliveryQtyThreshold)}点以上は小型配送不可`:''}${p.prizeFor?' ／ オークション落札分（落札者専用・非公開）':''}
       <br>商品バーコード：<span class="productBarcode">${esc(p.barcode||'―')}</span></div>
       <div class="row">
         ${p.prizeFor?'':`<label style="margin:0;font-weight:400"><input type="checkbox" class="labelSel" data-id="${p.id}" style="width:auto" ${labelSelectedIds.has(p.id)?'checked':''}> ラベル</label>
@@ -2096,14 +2120,14 @@ window.editProduct=id=>{
   $('#eTaxMode').value=(p.taxMode==='incl'||p.taxMode==='excl')?p.taxMode:''; updateProductTaxNotes();
   $('#eMaxQty').value=Number(p.maxQtyPerOrder||0); $('#eMaxQtyMember').value=Number(p.maxQtyPerMember||0);
   renderMinRankOptions(); $('#eMinRank').value=p.minRank==='regular'?'member':(p.minRank||'');
-  $('#eNewBadge').checked=!!p.newBadge; $('#eNoSmall').checked=!!p.noSmallDelivery;
+  $('#eNewBadge').checked=!!p.newBadge; $('#eNoSmall').checked=!!p.noSmallDelivery; $('#eSmallQtyTh').value=Number(p.smallDeliveryQtyThreshold||0);
   $('#eActive').value=p.active?'1':'0'; $('#eImageUrl').value='';
   $('#eBarcode').innerHTML=p.barcode?`${code128Svg(p.barcode)}<div class="productBarcode">${esc(p.barcode)}</div>`:'<span class="mut">未発行</span>';
   /* ラベルは編集中の商品名・価格で印刷する（バーコード番号は発行済みのものを使う） */
   $('#ePrintLabel').onclick=()=>printLabels([{name:$('#eName').value.trim()||p.name,price:Number($('#ePrice').value||0),salePrice:$('#eSalePrice').value==='' ? null : Number($('#eSalePrice').value),taxMode:$('#eTaxMode').value,barcode:p.barcode}]);
   $('#eSave').onclick=async()=>{
     try{
-      const body={name:$('#eName').value.trim(),category:$('#eCat').value.trim(),price:Number($('#ePrice').value||0),salePrice:$('#eSalePrice').value===''?'':Number($('#eSalePrice').value),stock:Number($('#eStock').value||0),condition:$('#eCondition').value,description:$('#eDesc').value,newBadge:$('#eNewBadge').checked,noSmallDelivery:$('#eNoSmall').checked,taxMode:$('#eTaxMode').value,maxQtyPerOrder:Number($('#eMaxQty').value||0),maxQtyPerMember:Number($('#eMaxQtyMember').value||0),minRank:$('#eMinRank').value,active:$('#eActive').value==='1'};
+      const body={name:$('#eName').value.trim(),category:$('#eCat').value.trim(),price:Number($('#ePrice').value||0),salePrice:$('#eSalePrice').value===''?'':Number($('#eSalePrice').value),stock:Number($('#eStock').value||0),condition:$('#eCondition').value,description:$('#eDesc').value,newBadge:$('#eNewBadge').checked,noSmallDelivery:$('#eNoSmall').checked,smallDeliveryQtyThreshold:Number($('#eSmallQtyTh').value||0),taxMode:$('#eTaxMode').value,maxQtyPerOrder:Number($('#eMaxQty').value||0),maxQtyPerMember:Number($('#eMaxQtyMember').value||0),minRank:$('#eMinRank').value,active:$('#eActive').value==='1'};
       const url=$('#eImageUrl').value.trim(); if(url)body.imageUrl=url;
       await api('/api/admin/products/'+id,{method:'PUT',headers:aHead(),body:JSON.stringify(body)});
       $('#aProductEdit').classList.add('hidden');
@@ -2131,7 +2155,7 @@ window.delProductImage=async pid=>{
 $('#aAddProduct').onclick=async()=>{
   const name=$('#aName').value.trim();
   if(!name){msg('商品名を入力してください');return;}
-  const body={name,category:$('#aCat').value.trim(),price:Number($('#aPrice').value||0),salePrice:$('#aSalePrice').value===''?'':Number($('#aSalePrice').value),stock:Number($('#aStock').value||0),condition:$('#aCondition').value,description:$('#aDesc').value,newBadge:$('#aNewBadge').checked,noSmallDelivery:$('#aNoSmall').checked,taxMode:$('#aTaxMode').value,maxQtyPerOrder:Number($('#aMaxQty').value||0),maxQtyPerMember:Number($('#aMaxQtyMember').value||0),minRank:$('#aMinRank').value};
+  const body={name,category:$('#aCat').value.trim(),price:Number($('#aPrice').value||0),salePrice:$('#aSalePrice').value===''?'':Number($('#aSalePrice').value),stock:Number($('#aStock').value||0),condition:$('#aCondition').value,description:$('#aDesc').value,newBadge:$('#aNewBadge').checked,noSmallDelivery:$('#aNoSmall').checked,smallDeliveryQtyThreshold:Number($('#aSmallQtyTh').value||0),taxMode:$('#aTaxMode').value,maxQtyPerOrder:Number($('#aMaxQty').value||0),maxQtyPerMember:Number($('#aMaxQtyMember').value||0),minRank:$('#aMinRank').value};
   const url=$('#aImageUrl').value.trim(); if(url)body.imageUrl=url;
   try{
     const r=await api('/api/admin/products',{method:'POST',headers:aHead(),body:JSON.stringify(body)});
@@ -2140,7 +2164,7 @@ $('#aAddProduct').onclick=async()=>{
       const data=await openCropEditor(file);
       if(data)await uploadProductImageData(r.product.id,data);
     }
-    $('#aName').value='';$('#aCat').value='';$('#aPrice').value='';$('#aSalePrice').value='';$('#aStock').value=1;$('#aCondition').value='';$('#aDesc').value='';$('#aNewBadge').checked=false;$('#aNoSmall').checked=false;$('#aTaxMode').value='';$('#aMaxQty').value=0;$('#aMaxQtyMember').value=0;$('#aMinRank').value='';updateProductTaxNotes();$('#aImage').value='';$('#aImageUrl').value='';
+    $('#aName').value='';$('#aCat').value='';$('#aPrice').value='';$('#aSalePrice').value='';$('#aStock').value=1;$('#aCondition').value='';$('#aDesc').value='';$('#aNewBadge').checked=false;$('#aNoSmall').checked=false;$('#aSmallQtyTh').value=0;$('#aTaxMode').value='';$('#aMaxQty').value=0;$('#aMaxQtyMember').value=0;$('#aMinRank').value='';updateProductTaxNotes();$('#aImage').value='';$('#aImageUrl').value='';
     msg('商品を登録しました（商品バーコード：'+(r.product&&r.product.barcode?r.product.barcode:'―')+'）',1); loadAdmin(); loadPublic();
   }catch(e){msg(e.message);}
 };
@@ -2581,7 +2605,7 @@ function renderAdminSettings(){
   $('#sPhone').value=s.phone||''; $('#sInvoice').value=s.invoiceNumber||'';
   $('#sLegal').value=s.legal; $('#sShipFrom').value=s.shipFrom;
   $('#sOrigin').innerHTML=adminData.prefectures.map(p=>`<option ${p===s.originPrefecture?'selected':''}>${p}</option>`).join('');
-  $('#sFreeTh').value=s.freeShippingThreshold;
+  $('#sFreeTh').value=s.freeShippingThreshold; $('#sSmallTotalTh').value=Number(s.smallDeliveryTotalQtyThreshold||0);
   $('#sTaxMode').value=s.taxMode==='excl'?'excl':'incl';
   renderRankTierRows();
   renderMinRankOptions();
@@ -2649,7 +2673,7 @@ $('#sIconDel').onclick=async()=>{
 };
 $('#sSave').onclick=async()=>{
   try{
-    await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddress').value,hours:$('#sHours').value,phone:$('#sPhone').value.trim(),invoiceNumber:$('#sInvoice').value.trim(),legal:$('#sLegal').value,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0),taxMode:$('#sTaxMode').value,pointsEnabled:$('#sPointsEnabled').checked,pointEarnAmount:Number($('#sPointEarnAmount').value||0),pointEarnPoints:Number($('#sPointEarnPoints').value||0)})});
+    await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddress').value,hours:$('#sHours').value,phone:$('#sPhone').value.trim(),invoiceNumber:$('#sInvoice').value.trim(),legal:$('#sLegal').value,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0),smallDeliveryTotalQtyThreshold:Number($('#sSmallTotalTh').value||0),taxMode:$('#sTaxMode').value,pointsEnabled:$('#sPointsEnabled').checked,pointEarnAmount:Number($('#sPointEarnAmount').value||0),pointEarnPoints:Number($('#sPointEarnPoints').value||0)})});
     msg('設定を保存しました',1); loadAdmin(); loadPublic();
   }catch(e){msg(e.message);}
 };
