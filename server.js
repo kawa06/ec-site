@@ -9,6 +9,7 @@ const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const zlib = require('zlib');
 
 const PORT = process.env.PORT || 3000;
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
@@ -1144,9 +1145,68 @@ function getSession(req, kind) {
 }
 
 /* ---- HTTP helpers ---- */
+/* 速度改善（両サイト共通方針・DESIGN.md §42）：HTMLとJSON APIは
+   Accept-Encoding: gzip のときだけ gzip 圧縮する（1KB未満は圧縮しない）。
+   画像等のバイナリ（/uploads/*・レシート画像・CloudPRNT）は圧縮しない。
+   APIレスポンスは会員・管理データを含みうるため常に private, no-store とし、
+   公開キャッシュには絶対に載せない。Vary: Accept-Encoding で圧縮有無の
+   取り違えを防ぐ。二重圧縮は Content-Encoding 既設チェックで防ぐ */
+const GZIP_MIN_BYTES = 1024;
+function acceptsGzip(header) {
+  if (!header) return false;
+  let starQ = null;
+  for (const part of String(header).split(',')) {
+    const [tokenRaw, ...params] = part.split(';');
+    const token = tokenRaw.trim().toLowerCase();
+    let q = 1;
+    for (const p of params) {
+      const m = /^\s*q\s*=\s*([0-9.]+)\s*$/.exec(p);
+      if (m) q = Number(m[1]);
+    }
+    if (token === 'gzip') return q > 0;
+    if (token === '*') starQ = q;
+  }
+  return starQ != null && starQ > 0;
+}
+/* If-None-Match が現在の ETag に一致するか（弱いETag・複数値・* に対応） */
+function ifNoneMatchHits(header, etag) {
+  if (!header || !etag) return false;
+  const strip = (v) => v.trim().replace(/^W\//, '');
+  return String(header).split(',').some((v) => {
+    const t = v.trim();
+    return t === '*' || strip(t) === strip(etag);
+  });
+}
 function send(res, code, obj) {
-  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' });
-  res.end(JSON.stringify(obj));
+  const body = Buffer.from(JSON.stringify(obj));
+  const headers = {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'private, no-store',
+    'Vary': 'Accept-Encoding',
+  };
+  const canGzip = body.length >= GZIP_MIN_BYTES
+    && acceptsGzip(res._acceptEncoding)
+    && !res.getHeader('Content-Encoding');
+  if (!canGzip) {
+    headers['Content-Length'] = body.length;
+    res.writeHead(code, headers);
+    res.end(body);
+    return;
+  }
+  // 大きなJSONでイベントループを止めないよう非同期圧縮。失敗時は無圧縮で返す
+  zlib.gzip(body, { level: 6 }, (err, gz) => {
+    if (res.writableEnded || res.destroyed) return;
+    if (err || !gz || gz.length >= body.length) {
+      headers['Content-Length'] = body.length;
+      res.writeHead(code, headers);
+      res.end(body);
+      return;
+    }
+    headers['Content-Encoding'] = 'gzip';
+    headers['Content-Length'] = gz.length;
+    res.writeHead(code, headers);
+    res.end(gz);
+  });
 }
 function readBody(req) {
   return new Promise((resolve, reject) => {
@@ -5454,6 +5514,407 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   saveNow();
   send(res, 200, { ok: true, wiped: wipe });
 });
+/* ---- データの選択削除（店舗管理のみ） ----
+   譲渡用リセット（全消去）とは別に、選んだカテゴリだけを消す。会員や送料設定を
+   残したまま売り切れ商品・完了注文・レシート等だけ整理するための機能。
+   安全策は譲渡用リセットと同等以上：管理ログイン＋現在のパスワード再入力が必須で、
+   画面側では件数付きチェックボックス＋選択内容の確認ダイアログを挟む。
+   サーバー側でカテゴリキーを検証し、未知のキーは何も消さずに拒否する。
+   絶対に触らないもの：送料・配送方法設定、店舗情報、Stripe設定、メール設定、
+   ランク設定（settings / rankTiers は一切変更しない。連番カウンタも戻さないため
+   注文番号・会員番号・商品バーコード等は再利用されない）。
+   整合性のための連動（選択カテゴリ外でも参照が壊れる分だけ処理し、件数を extra で返す）：
+   - 注文を消すと、その注文に紐づく追加請求も消す（注文経由でしか表示・支払いできないため）。
+     メッセージスレッド・送料レシート・オークションの注文参照は外し、記録自体は残す。
+     当選分を購入した注文を消した場合は当選の購入期限を外し、補欠繰り上げが起きないようにする。
+   - 商品を消すと、画像ファイルは他（残る商品・抽選・オークション・注文明細・店舗アイコン・
+     ランクアイコン）から参照されていない場合だけ消す。レシートの商品紐付けは外す。
+     未抽選の抽選の対象商品を消した場合はその抽選を中止扱いにして、抽選で当選専用商品が
+     作られないようにする。消した商品を含む未払い注文は既存の商品削除と同じく強制キャンセルする。
+   - 抽選・オークションを消すと応募・入札と当選／落札専用商品も消す。未購入の当選枠は
+     対象商品の在庫に戻す（抽選時に減らした分）。
+   - ポイント履歴だけ消す場合は残高を「繰越」1件に置き換えて残高を保つ。残高リセットだけの
+     場合は調整エントリで0にして履歴を残す。両方選ぶと履歴も残高も消える。
+   - 会員を消す場合は退会処理と同じ考え方で、注文・メッセージの個人情報を匿名化して
+     記録だけ残し、セッション・仮登録・入札・応募・当選／落札専用商品を消し、
+     ポイント台帳・追加請求の個人情報も外す。 */
+const SELECTIVE_DELETE_CATEGORIES = [
+  { key: 'ordersCompleted', label: '注文履歴（完了した注文だけ）', unit: '件', note: 'ステータス「完了」の注文のみ。紐づく追加請求も一緒に消えます' },
+  { key: 'ordersAll', label: '注文履歴（全注文）', unit: '件', note: '紐づく追加請求も一緒に消えます。「完了だけ」と同時選択時は全注文が優先されます' },
+  { key: 'additionalCharges', label: '追加請求', unit: '件', note: '' },
+  { key: 'productsSoldOut', label: '商品（売り切れだけ）', unit: '件', note: '公開中で在庫0の通常商品（落札・当選専用商品は含みません）' },
+  { key: 'productsDraft', label: '商品（非公開・下書きだけ）', unit: '件', note: '停止中・価格未設定の下書き（落札・当選専用商品は含みません）' },
+  { key: 'productsAll', label: '商品（全商品）', unit: '件', note: '落札・当選専用商品も含みます。「売り切れだけ／非公開・下書きだけ」と同時選択時は全商品が優先されます' },
+  { key: 'receiptsPurchase', label: 'レシート保管（仕入）', unit: '件', note: '画像ファイルも消えます' },
+  { key: 'receiptsSupplies', label: 'レシート保管（備品）', unit: '件', note: '画像ファイルも消えます' },
+  { key: 'receiptsShipping', label: 'レシート保管（送料）', unit: '件', note: '画像ファイルも消えます' },
+  { key: 'inquiries', label: 'メッセージ・問い合わせ', unit: '件', note: '' },
+  { key: 'lotteries', label: '抽選（応募含む）', unit: '件', note: '当選専用商品も一緒に消えます。未購入の当選枠は対象商品の在庫に戻します' },
+  { key: 'auctions', label: 'オークション（入札含む）', unit: '件', note: '落札専用商品も一緒に消えます' },
+  { key: 'pointLedger', label: 'ポイント履歴', unit: '件', note: '残高は「繰越」として残ります（下の残高リセットも選ぶと残高も0になります）' },
+  { key: 'pointBalanceReset', label: '会員のポイント残高も0に戻す', unit: '人', note: '残高がある会員が対象です。履歴は残ります（履歴削除と同時なら両方消えます）' },
+  { key: 'labelHistory', label: 'ラベル印刷履歴', unit: '件', note: '「一つ戻る」用の履歴のみ。商品の印刷済み記録は残ります' },
+  { key: 'markdownHistory', label: '値下げ履歴', unit: '件', note: '取り消し用の履歴のみ。現在の価格は変わりません' },
+  { key: 'notices', label: 'お知らせ', unit: '件', note: '' },
+  { key: 'emailLog', label: 'メール送信ログ', unit: '件', note: 'メール設定は消えません' },
+  { key: 'members', label: '会員（お客様）', unit: '人', note: '注文・メッセージの個人情報は匿名化して記録だけ残します。セッション・仮登録・入札・応募も消えます' },
+];
+const SELECTIVE_DELETE_KEYS = new Set(SELECTIVE_DELETE_CATEGORIES.map((c) => c.key));
+/* 商品の分類は商品管理タブ（productTabOf）と同じ判定。落札・当選専用商品（prizeFor）は
+   「売り切れだけ／非公開・下書きだけ」には含めず、「全商品」でのみ消す */
+const selectiveIsSoldOutProduct = (p) => !p.prizeFor && !!p.active && p.priceSet !== false && !p.linkDraft && Number(p.stock || 0) <= 0;
+const selectiveIsDraftProduct = (p) => !p.prizeFor && (!p.active || !!p.linkDraft || p.priceSet === false);
+function selectiveDeleteCounts() {
+  if (!Array.isArray(db.labelHistory)) db.labelHistory = [];
+  if (!Array.isArray(db.markdownHistory)) db.markdownHistory = [];
+  if (!Array.isArray(db.emailLog)) db.emailLog = [];
+  if (!Array.isArray(db.pointLedger)) db.pointLedger = [];
+  const receipts = ensurePurchaseReceipts();
+  return {
+    ordersCompleted: db.orders.filter((o) => o.status === '完了').length,
+    ordersAll: db.orders.length,
+    additionalCharges: ensureAdditionalCharges().length,
+    productsSoldOut: db.products.filter(selectiveIsSoldOutProduct).length,
+    productsDraft: db.products.filter(selectiveIsDraftProduct).length,
+    productsAll: db.products.length,
+    receiptsPurchase: receipts.filter((r) => receiptCategoryOf(r) === 'purchase').length,
+    receiptsSupplies: receipts.filter((r) => receiptCategoryOf(r) === 'supplies').length,
+    receiptsShipping: receipts.filter((r) => receiptCategoryOf(r) === 'shipping').length,
+    inquiries: ensureInquiries().length,
+    lotteries: ensureLotteries().length,
+    auctions: db.auctions.length,
+    pointLedger: db.pointLedger.length,
+    pointBalanceReset: db.members.filter((m) => pointBalanceOf(m.id) !== 0).length,
+    labelHistory: db.labelHistory.length,
+    markdownHistory: db.markdownHistory.length,
+    notices: db.notices.length,
+    emailLog: db.emailLog.length,
+    members: db.members.length,
+  };
+}
+function selectiveDeleteCategoryList() {
+  const counts = selectiveDeleteCounts();
+  return SELECTIVE_DELETE_CATEGORIES.map((c) => ({ ...c, count: counts[c.key] || 0 }));
+}
+/* 現在どこかから参照されているアップロード画像URLの集合。選択削除で画像ファイルを
+   消すときは、ここに無いものだけを消す（注文明細のスナップショット画像や
+   抽選・オークションと共有している画像を消して表示を壊さないため） */
+function referencedUploadImages() {
+  const refs = new Set();
+  const add = (u) => { if (typeof u === 'string' && u.startsWith('/uploads/')) refs.add(u); };
+  for (const p of db.products) add(p.image);
+  for (const a of db.auctions) add(a.image);
+  for (const l of ensureLotteries()) add(l.image);
+  for (const o of db.orders) for (const it of (o.items || [])) add(it.image);
+  add(db.settings.shopIcon);
+  for (const t of (Array.isArray(db.rankTiers) ? db.rankTiers : [])) if (t) add(t.icon);
+  return refs;
+}
+function deleteUnreferencedUploadImages(candidates, extra) {
+  const refs = referencedUploadImages();
+  for (const u of new Set(candidates || [])) {
+    if (u && !refs.has(u)) { deleteUploadFile(u); extra.imageFiles = (extra.imageFiles || 0) + 1; }
+  }
+}
+function executeSelectiveDelete(keys) {
+  const deleted = {};
+  const extra = {};
+  let removedAnyProduct = false;
+  /* --- 注文（全注文が完了だけより優先） --- */
+  if (keys.has('ordersAll') || keys.has('ordersCompleted')) {
+    const all = keys.has('ordersAll');
+    const targets = all ? [...db.orders] : db.orders.filter((o) => o.status === '完了');
+    const ids = new Set(targets.map((o) => o.id));
+    const itemProductIds = new Set();
+    for (const o of targets) for (const it of (o.items || [])) if (it.productId) itemProductIds.add(it.productId);
+    db.orders = db.orders.filter((o) => !ids.has(o.id));
+    deleted[all ? 'ordersAll' : 'ordersCompleted'] = targets.length;
+    const chargesBefore = ensureAdditionalCharges().length;
+    db.additionalCharges = db.additionalCharges.filter((c) => !ids.has(c.orderId));
+    if (chargesBefore > db.additionalCharges.length) extra.additionalChargesOfDeletedOrders = chargesBefore - db.additionalCharges.length;
+    for (const t of ensureInquiries()) if (t.orderId && ids.has(t.orderId)) t.orderId = null; // スレッドと注文番号の記録は残す
+    for (const r of ensurePurchaseReceipts()) {
+      if (Array.isArray(r.orderIds) && r.orderIds.some((id) => ids.has(id))) r.orderIds = r.orderIds.filter((id) => !ids.has(id));
+    }
+    for (const a of db.auctions) if (a.orderId && ids.has(a.orderId)) a.orderId = null;
+    // 当選分を購入した注文を消すと「未購入」に見えて補欠繰り上げが起きるため、購入期限を外して止める
+    for (const l of ensureLotteries()) {
+      for (const e of (l.entries || [])) {
+        if (e.prizeProductId && itemProductIds.has(e.prizeProductId)) { e.deadlineAt = null; e.orderDeleted = true; }
+      }
+    }
+  }
+  /* --- 追加請求 --- */
+  if (keys.has('additionalCharges')) {
+    deleted.additionalCharges = ensureAdditionalCharges().length;
+    db.additionalCharges = [];
+  }
+  /* --- 抽選（応募・当選専用商品ごと） --- */
+  if (keys.has('lotteries')) {
+    const lots = ensureLotteries();
+    deleted.lotteries = lots.length;
+    const candidateImages = [];
+    for (const l of lots) {
+      if (l.image) candidateImages.push(l.image);
+      for (const e of (l.entries || [])) {
+        if (!e.prizeProductId) continue;
+        const prod = db.products.find((x) => x.id === e.prizeProductId);
+        if (!prod) continue;
+        if (prod.image) candidateImages.push(prod.image);
+        // 未購入の当選枠（在庫が残っている専用商品）は、抽選時に減らした対象商品の在庫に戻す
+        if (e.status === 'winner' && Number(prod.stock || 0) >= 1 && !e.orderDeleted) {
+          const src = db.products.find((x) => x.id === l.productId);
+          if (src) { src.stock = Number(src.stock || 0) + 1; extra.lotteryStockRestored = (extra.lotteryStockRestored || 0) + 1; }
+        }
+        db.products = db.products.filter((x) => x.id !== prod.id);
+        extra.prizeProducts = (extra.prizeProducts || 0) + 1;
+        removedAnyProduct = true;
+      }
+    }
+    db.lotteries = [];
+    deleteUnreferencedUploadImages(candidateImages, extra);
+  }
+  /* --- オークション（入札・落札専用商品ごと） --- */
+  if (keys.has('auctions')) {
+    deleted.auctions = db.auctions.length;
+    const candidateImages = [];
+    for (const a of db.auctions) {
+      if (a.image) candidateImages.push(a.image);
+      if (!a.prizeProductId) continue;
+      const prod = db.products.find((x) => x.id === a.prizeProductId);
+      if (!prod) continue;
+      if (prod.image) candidateImages.push(prod.image);
+      db.products = db.products.filter((x) => x.id !== prod.id);
+      extra.prizeProducts = (extra.prizeProducts || 0) + 1;
+      removedAnyProduct = true;
+    }
+    db.auctions = [];
+    deleteUnreferencedUploadImages(candidateImages, extra);
+  }
+  /* --- 商品（全商品が部分選択より優先） --- */
+  if (keys.has('productsAll') || keys.has('productsSoldOut') || keys.has('productsDraft')) {
+    const all = keys.has('productsAll');
+    const targets = all ? [...db.products]
+      : db.products.filter((p) => (keys.has('productsSoldOut') && selectiveIsSoldOutProduct(p))
+        || (keys.has('productsDraft') && selectiveIsDraftProduct(p)));
+    const ids = new Set(targets.map((p) => p.id));
+    if (all) deleted.productsAll = targets.length;
+    else {
+      if (keys.has('productsSoldOut')) deleted.productsSoldOut = targets.filter(selectiveIsSoldOutProduct).length;
+      if (keys.has('productsDraft')) deleted.productsDraft = targets.filter(selectiveIsDraftProduct).length;
+    }
+    if (targets.length) removedAnyProduct = true;
+    const candidateImages = targets.map((p) => p.image).filter(Boolean);
+    db.products = db.products.filter((p) => !ids.has(p.id));
+    for (const r of ensurePurchaseReceipts()) {
+      if (Array.isArray(r.productIds) && r.productIds.some((id) => ids.has(id))) {
+        r.productIds = r.productIds.filter((id) => !ids.has(id));
+        r.updatedAt = new Date().toISOString();
+      }
+    }
+    const orderedProductIds = new Set();
+    for (const o of db.orders) {
+      if (o.status === 'キャンセル') continue;
+      for (const it of (o.items || [])) if (it.productId) orderedProductIds.add(it.productId);
+    }
+    for (const l of ensureLotteries()) {
+      // 未抽選の抽選の対象商品が消えたら中止扱いにし、抽選で当選専用商品を作らせない
+      if (ids.has(l.productId) && !l.drawnAt && !l.cancelledAt) {
+        l.cancelledAt = new Date().toISOString();
+        extra.lotteriesCancelled = (extra.lotteriesCancelled || 0) + 1;
+      }
+      for (const e of (l.entries || [])) {
+        if (e.prizeProductId && ids.has(e.prizeProductId)) {
+          const prizeProductId = e.prizeProductId;
+          e.prizeProductId = null;
+          if (e.status === 'winner') {
+            e.deadlineAt = null;
+            if (!orderedProductIds.has(prizeProductId) && !e.orderDeleted) e.status = 'expired'; // 補欠繰り上げで専用商品を再発行させない
+          }
+        }
+      }
+    }
+    for (const a of db.auctions) if (a.prizeProductId && ids.has(a.prizeProductId)) a.prizeProductId = null;
+    deleteUnreferencedUploadImages(candidateImages, extra);
+  }
+  /* 消した商品を含む未払い注文は、既存の商品削除と同じく強制キャンセルする
+     （ポイント返還やメッセージ作成が後段のポイント・メッセージ・会員処理の対象になるよう、この位置で行う） */
+  if (removedAnyProduct) {
+    const cancelled = cancelUnfulfillableUnpaidOrders(null);
+    if (cancelled) extra.unpaidOrdersCancelled = cancelled;
+  }
+  /* --- レシート保管（区分ごと・画像ファイルごと） --- */
+  {
+    const receiptKeys = [['receiptsPurchase', 'purchase'], ['receiptsSupplies', 'supplies'], ['receiptsShipping', 'shipping']]
+      .filter(([k]) => keys.has(k));
+    if (receiptKeys.length) {
+      const cats = new Set(receiptKeys.map(([, cat]) => cat));
+      const targets = ensurePurchaseReceipts().filter((r) => cats.has(receiptCategoryOf(r)));
+      for (const [k, cat] of receiptKeys) deleted[k] = targets.filter((r) => receiptCategoryOf(r) === cat).length;
+      const targetIds = new Set(targets.map((r) => r.id));
+      const candidateFiles = targets.flatMap((r) => receiptImageFiles(r));
+      db.purchaseReceipts = db.purchaseReceipts.filter((r) => !targetIds.has(r.id));
+      const remainingFiles = new Set(db.purchaseReceipts.flatMap((r) => receiptImageFiles(r)));
+      const filesToDelete = [...new Set(candidateFiles)].filter((f) => !remainingFiles.has(f));
+      if (filesToDelete.length) { deleteReceiptImageFiles(filesToDelete); extra.receiptImageFiles = filesToDelete.length; }
+    }
+  }
+  /* --- メッセージ・問い合わせ --- */
+  if (keys.has('inquiries')) {
+    const threads = ensureInquiries();
+    deleted.inquiries = threads.length;
+    const ids = new Set(threads.map((t) => t.id));
+    db.inquiries = [];
+    for (const c of ensureAdditionalCharges()) if (c.messageThreadId && ids.has(c.messageThreadId)) c.messageThreadId = null;
+  }
+  /* --- ポイント履歴・残高リセット --- */
+  if (keys.has('pointLedger') || keys.has('pointBalanceReset')) {
+    if (!Array.isArray(db.pointLedger)) db.pointLedger = [];
+    const memberBalances = db.members.map((m) => ({ member: m, balance: pointBalanceOf(m.id) }));
+    // 会員に紐付かない台帳（連携でメールだけある分）の残高も落とさない
+    const memberEmails = new Set(db.members.map((m) => linkEmailKey(m.email)).filter(Boolean));
+    const orphanBalances = new Map();
+    for (const e of db.pointLedger) {
+      if (e.memberId) continue;
+      const email = linkEmailKey(e.email);
+      if (!email || memberEmails.has(email)) continue;
+      orphanBalances.set(email, (orphanBalances.get(email) || 0) + (Number(e.points) || 0));
+    }
+    if (keys.has('pointBalanceReset')) {
+      deleted.pointBalanceReset = memberBalances.filter((x) => x.balance !== 0).length;
+    }
+    if (keys.has('pointLedger')) {
+      deleted.pointLedger = db.pointLedger.length;
+      if (keys.has('pointBalanceReset')) {
+        db.pointLedger = [];
+      } else {
+        // 履歴だけ消して残高を保つため、会員ごとに「繰越」1件へ置き換える
+        const now = new Date().toISOString();
+        const carryover = [];
+        for (const { member, balance } of memberBalances) {
+          if (balance === 0) continue;
+          carryover.push({
+            id: uid(), memberId: member.id, memberNumber: member.memberNumber || '', type: 'adjust',
+            points: balance, purchaseAmount: null, earnAmount: null, earnPoints: null,
+            memo: '選択削除による残高繰越', balanceAfter: balance, createdAt: now, email: member.email || '',
+          });
+        }
+        for (const [email, balance] of orphanBalances) {
+          if (balance === 0) continue;
+          carryover.push({
+            id: uid(), memberId: null, memberNumber: '', type: 'adjust',
+            points: balance, purchaseAmount: null, earnAmount: null, earnPoints: null,
+            memo: '選択削除による残高繰越', balanceAfter: balance, createdAt: now, email,
+          });
+        }
+        db.pointLedger = carryover;
+        if (carryover.length) extra.pointCarryoverEntries = carryover.length;
+      }
+    } else if (keys.has('pointBalanceReset')) {
+      // 履歴を残したまま調整エントリで残高を0にする
+      for (const { member, balance } of memberBalances) {
+        if (balance !== 0) addPointEntry(member, 'adjust', -balance, null, '選択削除により残高を0にリセット', null);
+      }
+      for (const [email, balance] of orphanBalances) {
+        if (balance === 0) continue;
+        db.pointLedger.push({
+          id: uid(), memberId: null, memberNumber: '', type: 'adjust',
+          points: -balance, purchaseAmount: null, earnAmount: null, earnPoints: null,
+          memo: '選択削除により残高を0にリセット', balanceAfter: 0, createdAt: new Date().toISOString(), email,
+        });
+      }
+    }
+  }
+  /* --- 履歴・お知らせ・ログ --- */
+  if (keys.has('labelHistory')) { if (!Array.isArray(db.labelHistory)) db.labelHistory = []; deleted.labelHistory = db.labelHistory.length; db.labelHistory = []; }
+  if (keys.has('markdownHistory')) { if (!Array.isArray(db.markdownHistory)) db.markdownHistory = []; deleted.markdownHistory = db.markdownHistory.length; db.markdownHistory = []; }
+  if (keys.has('notices')) { deleted.notices = db.notices.length; db.notices = []; }
+  if (keys.has('emailLog')) { if (!Array.isArray(db.emailLog)) db.emailLog = []; deleted.emailLog = db.emailLog.length; db.emailLog = []; }
+  /* --- 会員（お客様） --- */
+  if (keys.has('members')) {
+    const memberIds = new Set(db.members.map((m) => m.id));
+    const memberEmails = new Set(db.members.map((m) => linkEmailKey(m.email)).filter(Boolean));
+    deleted.members = db.members.length;
+    const memberOrderIds = new Set(db.orders.filter((o) => memberIds.has(o.memberId)).map((o) => o.id));
+    // 退会処理と同じく、注文の個人情報を匿名化して取引記録だけ残す
+    for (const o of db.orders) {
+      if (!memberIds.has(o.memberId)) continue;
+      o.customer = { name: WITHDRAWN_NAME, email: '', phone: '', postal: '', prefecture: '', address: '', note: '' };
+      o.memberWithdrawn = true;
+      o.memberId = null;
+    }
+    for (const t of ensureInquiries()) {
+      if (!memberIds.has(t.memberId) && !(t.orderId && memberOrderIds.has(t.orderId))) continue;
+      t.name = WITHDRAWN_NAME; t.email = ''; t.phone = '';
+      t.customerUnread = false; t.withdrawn = true; t.memberId = null;
+    }
+    for (const c of ensureAdditionalCharges()) if (memberIds.has(c.memberId)) c.memberId = null;
+    if (!Array.isArray(db.pointLedger)) db.pointLedger = [];
+    for (const e of db.pointLedger) {
+      if (memberIds.has(e.memberId) || (e.email && memberEmails.has(linkEmailKey(e.email)))) {
+        e.memberId = null; e.memberNumber = ''; e.email = ''; e.memo = '';
+      }
+    }
+    const candidateImages = [];
+    const deletePrizeProduct = (productId) => {
+      const prod = db.products.find((x) => x.id === productId);
+      if (!prod) return;
+      if (prod.image) candidateImages.push(prod.image);
+      db.products = db.products.filter((x) => x.id !== prod.id);
+      extra.prizeProducts = (extra.prizeProducts || 0) + 1;
+    };
+    for (const a of db.auctions) {
+      a.bids = (a.bids || []).filter((b) => !memberIds.has(b.memberId));
+      if (memberIds.has(a.winnerId)) a.winnerId = null;
+      const prize = a.prizeProductId ? db.products.find((x) => x.id === a.prizeProductId) : null;
+      if (prize && memberIds.has(prize.prizeWinnerId)) { deletePrizeProduct(prize.id); a.prizeProductId = null; }
+    }
+    for (const l of ensureLotteries()) {
+      for (const e of (l.entries || [])) {
+        if (memberIds.has(e.memberId) && e.prizeProductId) deletePrizeProduct(e.prizeProductId);
+      }
+      l.entries = (l.entries || []).filter((e) => !memberIds.has(e.memberId));
+    }
+    // 抽選・オークションから参照が外れている当選／落札専用商品も、持ち主の会員ごと消す
+    for (const prod of [...db.products]) {
+      if (prod.prizeFor && memberIds.has(prod.prizeWinnerId)) deletePrizeProduct(prod.id);
+    }
+    const sessionsBefore = db.sessions.length;
+    db.sessions = db.sessions.filter((s) => s.kind !== 'member');
+    if (sessionsBefore > db.sessions.length) extra.sessions = sessionsBefore - db.sessions.length;
+    if (!Array.isArray(db.pendingRegistrations)) db.pendingRegistrations = [];
+    if (db.pendingRegistrations.length) extra.pendingRegistrations = db.pendingRegistrations.length;
+    db.pendingRegistrations = [];
+    if (Array.isArray(db.linkOutbox) && db.linkOutbox.length) {
+      const before = db.linkOutbox.length;
+      db.linkOutbox = db.linkOutbox.filter((ev) => !(ev && ev.payload && ev.payload.email && memberEmails.has(linkEmailKey(ev.payload.email))));
+      if (before > db.linkOutbox.length) extra.linkOutbox = before - db.linkOutbox.length;
+    }
+    db.members = [];
+    deleteUnreferencedUploadImages(candidateImages, extra);
+  }
+  return { deleted, extra };
+}
+route('GET', '/api/admin/selective-delete/counts', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  send(res, 200, { ok: true, categories: selectiveDeleteCategoryList() });
+});
+route('POST', '/api/admin/selective-delete', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  if (!verifyPassword(b.currentPassword || '', db.settings.adminPassHash)) return send(res, 401, { ok: false, error: '現在のパスワードが違います' });
+  if (!Array.isArray(b.categories) || !b.categories.length) return send(res, 400, { ok: false, error: '削除する項目を選んでください' });
+  const keys = new Set();
+  for (const k of b.categories) {
+    if (typeof k !== 'string' || !SELECTIVE_DELETE_KEYS.has(k)) {
+      return send(res, 400, { ok: false, error: '削除項目が不正です: ' + String(k) });
+    }
+    keys.add(k);
+  }
+  const { deleted, extra } = executeSelectiveDelete(keys);
+  saveNow();
+  send(res, 200, { ok: true, deleted, extra, categories: selectiveDeleteCategoryList() });
+});
 route('GET', '/api/admin/overview', async (req, res) => {
   if (!needAdmin(req, res)) return;
   const s = db.settings;
@@ -8008,6 +8469,7 @@ route('GET', '/api/admin/analytics/sales.csv', async (req, res) => {
   res.writeHead(200, {
     'Content-Type': 'text/csv; charset=utf-8',
     'Content-Disposition': 'attachment; filename="sales-' + result.from + '_' + result.to + '.csv"',
+    'Cache-Control': 'private, no-store',
   });
   res.end(csv);
 });
@@ -8015,8 +8477,73 @@ route('GET', '/api/admin/analytics/sales.csv', async (req, res) => {
 
 /* ---- 静的配信・アップロード ---- */
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
+/* index.html はメモリに保持し、mtime＋サイズが変わったときだけ読み直して
+   gzip版も作り直す（毎リクエストのファイル読み込みと圧縮を避ける）。
+   ETag は内容ハッシュで、gzip版は別ETagにする（圧縮有無を取り違えない）。
+   Cache-Control: no-cache＝保存は可だが毎回再検証し、変わっていなければ
+   304で本文なし（デプロイ直後に古い画面が残らない） */
+let indexCache = null;
+function getIndexCache() {
+  const file = path.join(PUBLIC_DIR, 'index.html');
+  const st = fs.statSync(file);
+  if (indexCache && indexCache.mtimeMs === st.mtimeMs && indexCache.size === st.size) return indexCache;
+  const body = fs.readFileSync(file);
+  const hash = crypto.createHash('sha256').update(body).digest('hex').slice(0, 32);
+  indexCache = {
+    mtimeMs: st.mtimeMs, size: st.size, body,
+    gzipBody: body.length >= GZIP_MIN_BYTES ? zlib.gzipSync(body, { level: 9 }) : null,
+    etag: '"' + hash + '"', gzipEtag: '"' + hash + '-gz"',
+  };
+  return indexCache;
+}
+function serveIndex(req, res) {
+  const c = getIndexCache();
+  const useGzip = !!c.gzipBody && acceptsGzip(req.headers['accept-encoding']);
+  const etag = useGzip ? c.gzipEtag : c.etag;
+  const headers = {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Cache-Control': 'no-cache',
+    'ETag': etag,
+    'Vary': 'Accept-Encoding',
+  };
+  if (ifNoneMatchHits(req.headers['if-none-match'], etag)) {
+    res.writeHead(304, headers);
+    res.end();
+    return;
+  }
+  const body = useGzip ? c.gzipBody : c.body;
+  if (useGzip) headers['Content-Encoding'] = 'gzip';
+  headers['Content-Length'] = body.length;
+  res.writeHead(200, headers);
+  res.end(req.method === 'HEAD' ? undefined : body);
+}
+/* アップロード画像：ファイル名は日時＋ランダムで一意で、差し替え時は
+   新しい名前になるため、1年 immutable で公開キャッシュしてよい。
+   バイナリなので gzip はしない。ETag はサイズ＋mtime */
+function serveUpload(req, res, file) {
+  let st;
+  try { st = fs.statSync(file); } catch { return send(res, 404, { ok: false, error: 'not found' }); }
+  if (!st.isFile()) return send(res, 404, { ok: false, error: 'not found' });
+  const etag = '"' + st.size.toString(16) + '-' + Math.floor(st.mtimeMs).toString(16) + '"';
+  const headers = {
+    'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream',
+    'Cache-Control': 'public, max-age=31536000, immutable',
+    'ETag': etag,
+  };
+  if (ifNoneMatchHits(req.headers['if-none-match'], etag)) {
+    res.writeHead(304, headers);
+    res.end();
+    return;
+  }
+  headers['Content-Length'] = st.size;
+  res.writeHead(200, headers);
+  if (req.method === 'HEAD') { res.end(); return; }
+  fs.createReadStream(file).pipe(res);
+}
 const server = http.createServer(async (req, res) => {
   try {
+    // send() が gzip 可否を判定できるよう保持する（send の呼び出し元は全てここ経由）
+    res._acceptEncoding = req.headers['accept-encoding'] || '';
     emailCaptureOrigin(req);
     const url = new URL(req.url, 'http://localhost');
     const pathname = decodeURIComponent(url.pathname);
@@ -8029,19 +8556,28 @@ const server = http.createServer(async (req, res) => {
       if (m) { const params = {}; r.keys.forEach((k, i) => { params[k] = m[i + 1]; }); await r.handler(req, res, params); return; }
     }
     if (pathname.startsWith('/uploads/')) {
-      const f = path.join(UPLOAD_DIR, path.basename(pathname));
-      if (fs.existsSync(f)) { res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(res); return; }
-      return send(res, 404, { ok: false, error: 'not found' });
+      return serveUpload(req, res, path.join(UPLOAD_DIR, path.basename(pathname)));
     }
     let rel = pathname === '/' ? 'index.html' : pathname.slice(1);
     const f = path.join(PUBLIC_DIR, rel);
-    if (f.startsWith(PUBLIC_DIR) && fs.existsSync(f) && fs.statSync(f).isFile()) {
-      res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream' });
+    if ((f === PUBLIC_DIR || f.startsWith(PUBLIC_DIR + path.sep)) && fs.existsSync(f) && fs.statSync(f).isFile()) {
+      if (rel === 'index.html') return serveIndex(req, res);
+      // index.html 以外の静的ファイル（現状なし）：再検証必須で配信する
+      const st = fs.statSync(f);
+      const etag = '"' + st.size.toString(16) + '-' + Math.floor(st.mtimeMs).toString(16) + '"';
+      const headers = {
+        'Content-Type': MIME[path.extname(f).toLowerCase()] || 'application/octet-stream',
+        'Cache-Control': 'no-cache',
+        'ETag': etag,
+      };
+      if (ifNoneMatchHits(req.headers['if-none-match'], etag)) { res.writeHead(304, headers); res.end(); return; }
+      headers['Content-Length'] = st.size;
+      res.writeHead(200, headers);
+      if (req.method === 'HEAD') { res.end(); return; }
       fs.createReadStream(f).pipe(res); return;
     }
     // SPA フォールバック
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-    fs.createReadStream(path.join(PUBLIC_DIR, 'index.html')).pipe(res);
+    return serveIndex(req, res);
   } catch (e) {
     try { send(res, (e && e.status) || 500, { ok: false, error: String(e && e.message || e) }); } catch {}
   }
