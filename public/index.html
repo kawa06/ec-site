@@ -1093,6 +1093,9 @@ tr.memberExact td{background:var(--acc-soft)}
           <div class="formGrid"><div style="flex:1"><label>当選人数</label><input id="lotWinnerCount" type="number" min="1" value="1"></div><div style="flex:1"><label>購入期限（当選から◯時間）</label><input id="lotDeadlineHours" type="number" min="1" value="48"></div><div style="flex:1"><label>最低ランク</label><select id="lotMinRank"></select></div></div>
           <label>応募開始日時</label><input id="lotStartsAt" type="datetime-local">
           <label>応募終了日時（この後に自動抽選）</label><input id="lotEndsAt" type="datetime-local">
+          <label>抽選の画像（JPEG/PNG・任意。選ぶと切り取り調整が開きます。未設定なら商品画像を表示）</label><input id="lotImage" type="file" accept="image/jpeg,image/png">
+          <img id="lotImagePreview" class="thumb-s hidden" alt="">
+          <label>画像URLから読み込む（任意・入力した場合はファイルより優先されます）</label><input id="lotImageUrl" placeholder="https://example.com/item.jpg">
           <button class="btn primary" id="lotAdd">抽選を作成</button>
         </div>
         <h3>抽選一覧</h3>
@@ -1106,6 +1109,11 @@ tr.memberExact td{background:var(--acc-soft)}
             <div class="formGrid"><div style="flex:1"><label>当選人数</label><input id="elotWinnerCount" type="number" min="1"></div><div style="flex:1"><label>購入期限（当選から◯時間）</label><input id="elotDeadlineHours" type="number" min="1"></div><div style="flex:1"><label>最低ランク</label><select id="elotMinRank"></select></div></div>
             <label>応募開始日時</label><input id="elotStartsAt" type="datetime-local">
             <label>応募終了日時</label><input id="elotEndsAt" type="datetime-local">
+            <label>抽選の画像（未設定なら商品画像を表示）</label>
+            <div><img id="elotImagePreview" class="thumb-s hidden" alt=""> <span class="mut" id="elotImageNote"></span></div>
+            <input id="elotImage" type="file" accept="image/jpeg,image/png">
+            <label>画像URLから読み込む（任意・入力すると現在の画像と差し替えます）</label><input id="elotImageUrl" placeholder="https://example.com/item.jpg">
+            <div class="row"><button class="btn" id="elotImageRemove">抽選の画像を削除（商品画像に戻す）</button></div>
             <div class="row"><button class="btn primary" id="elotSave">変更を保存</button><button class="btn" id="elotCancel">キャンセル</button></div>
           </div>
         </div>
@@ -6557,7 +6565,7 @@ function renderAdminLotteries(){
     const rows=entries.length?`<table><tr><th>氏名</th><th>メール</th><th>ランク</th><th>状態</th><th>応募日時</th></tr>${entries.map(e=>`<tr><td>${esc(e.name)}</td><td>${esc(e.email)}</td><td>${esc(e.rank)}</td><td>${esc(entryStatusLabel[e.status]||e.status)}${e.promoted?'（繰り上げ）':''}${e.ordered?'・購入済み':''}</td><td>${fmtDate(e.enteredAt)}</td></tr>`).join('')}</table>`:'<p class="mut" style="margin:4px 0">応募はまだありません。</p>';
     const editable=l.status==='受付前'||l.status==='受付中';
     return `<div class="card" style="margin-bottom:10px">
-      ${l.image?`<img class="thumb-s" src="${escAttr(l.image)}" alt="">`:''} <b>${esc(l.title)}</b> ${lotteryStatusBadge(l)}<br>
+      ${l.image?`<img class="thumb-s" src="${escAttr(l.image)}" alt="">`:''} <b>${esc(l.title)}</b> ${lotteryStatusBadge(l)}${l.ownImage?' <span class="mut">（抽選専用画像）</span>':''}<br>
       価格：<b>${yen(l.price)}</b> ／ 当選 ${l.winnerCount} 名 ／ 応募 ${l.entryCount} 件${lotteryMinRankLabel(l)?' ／ '+esc(lotteryMinRankLabel(l)):''}<br>
       <span class="mut">応募期間：${fmtDate(l.startsAt)} 〜 ${fmtDate(l.endsAt)} ／ 購入期限：当選から${l.purchaseDeadlineHours}時間${l.drawnAt?`<br>抽選日時：${fmtDate(l.drawnAt)}`:''}</span>
       <div class="row" style="margin-top:6px">
@@ -6569,6 +6577,12 @@ function renderAdminLotteries(){
     </div>`;
   }).join('');
 }
+function lotteryImagePreview(inputId,imgId){
+  const inp=$(inputId),img=$(imgId); if(!inp||!img)return;
+  inp.onchange=()=>{const f=inp.files[0]; if(f){img.src=URL.createObjectURL(f);img.classList.remove('hidden');}else img.classList.add('hidden');};
+}
+lotteryImagePreview('#lotImage','#lotImagePreview');
+lotteryImagePreview('#elotImage','#elotImagePreview');
 $('#lotAdd').onclick=async()=>{
   const body={productId:$('#lotProduct').value,title:$('#lotTitle').value.trim(),description:$('#lotDesc').value,
     winnerCount:Number($('#lotWinnerCount').value||0),startsAt:fromLocalInput($('#lotStartsAt').value),
@@ -6576,9 +6590,15 @@ $('#lotAdd').onclick=async()=>{
     minRank:$('#lotMinRank').value};
   if(!body.productId){msg('対象商品を選択してください');return;}
   if(!body.startsAt||!body.endsAt){msg('応募開始・終了日時を入力してください');return;}
+  const imgUrl=$('#lotImageUrl').value.trim(); if(imgUrl)body.imageUrl=imgUrl;
   try{
-    await api('/api/admin/lotteries',{method:'POST',headers:aHead(),body:JSON.stringify(body)});
-    $('#lotTitle').value='';$('#lotDesc').value='';
+    const r=await api('/api/admin/lotteries',{method:'POST',headers:aHead(),body:JSON.stringify(body)});
+    const file=$('#lotImage').files[0];
+    if(file&&!imgUrl){
+      const data=await openCropEditor(file);
+      if(data)await api(`/api/admin/lotteries/${r.lottery.id}/image`,{method:'POST',headers:aHead(),body:JSON.stringify({data})});
+    }
+    $('#lotTitle').value='';$('#lotDesc').value='';$('#lotImage').value='';$('#lotImageUrl').value='';$('#lotImagePreview').classList.add('hidden');
     msg('抽選を作成しました（対象商品は抽選中、通常購入できなくなります）',1);
     loadAdminLotteries(); loadPublic();
   }catch(e){msg(e.message);}
@@ -6592,13 +6612,30 @@ window.editLottery=id=>{
   $('#elotStartsAt').value=toLocalInput(l.startsAt); $('#elotEndsAt').value=toLocalInput(l.endsAt);
   $('#elotDeadlineHours').value=l.purchaseDeadlineHours;
   $('#elotMinRank').innerHTML=lotteryRankOptions(l.minRank);
+  $('#elotImage').value=''; $('#elotImageUrl').value='';
+  const pv=$('#elotImagePreview');
+  if(l.image){pv.src=l.image;pv.classList.remove('hidden');}else pv.classList.add('hidden');
+  $('#elotImageNote').textContent=l.ownImage?'抽選専用画像を設定中':(l.image?'商品画像を表示中（抽選専用画像は未設定）':'画像なし');
+  $('#elotImageRemove').style.display=l.ownImage?'':'none';
+  $('#elotImageRemove').onclick=async()=>{
+    if(!confirm('抽選専用画像を削除して商品画像に戻しますか？'))return;
+    try{await api('/api/admin/lotteries/'+id+'/image',{method:'DELETE',headers:aHead()});
+      msg('抽選の画像を削除しました',1); await loadAdminLotteries(); editLottery(id);
+    }catch(e){msg(e.message);}
+  };
   $('#elotSave').onclick=async()=>{
     try{
       const body={productId:$('#elotProduct').value,title:$('#elotTitle').value.trim(),description:$('#elotDesc').value,
         winnerCount:Number($('#elotWinnerCount').value||0),startsAt:fromLocalInput($('#elotStartsAt').value),
         endsAt:fromLocalInput($('#elotEndsAt').value),purchaseDeadlineHours:Number($('#elotDeadlineHours').value||48),
         minRank:$('#elotMinRank').value};
+      const imgUrl=$('#elotImageUrl').value.trim(); if(imgUrl)body.imageUrl=imgUrl;
       await api('/api/admin/lotteries/'+id,{method:'PUT',headers:aHead(),body:JSON.stringify(body)});
+      const file=$('#elotImage').files[0];
+      if(file&&!imgUrl){
+        const data=await openCropEditor(file);
+        if(data)await api(`/api/admin/lotteries/${id}/image`,{method:'POST',headers:aHead(),body:JSON.stringify({data})});
+      }
       $('#aLotteryEdit').classList.add('hidden');
       msg('抽選を更新しました',1); loadAdminLotteries(); loadPublic();
     }catch(e){msg(e.message);}
