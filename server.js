@@ -210,7 +210,8 @@ function nextProductBarcode() {
   do {
     db.settings.productBarcodeSeq += 1;
     num = formatProductBarcode(db.settings.productBarcodeSeq);
-  } while (db.products.some((p) => p.barcode === num));
+  } while (db.products.some((p) => p.barcode === num
+    || (Array.isArray(p.variants) && p.variants.some((v) => v && v.barcode === num))));
   return num;
 }
 /* スキャン入力の正規化（会員番号検索と同じ：空白・ハイフン除去＋大文字化） */
@@ -314,28 +315,50 @@ const isCompactDeliveryMethod = (d) => !!(d && (d.compact === true || d.id === C
 function defaultCompactDeliveryMethod() {
   return { id: COMPACT_DELIVERY_METHOD_ID, name: '宅急便コンパクト', type: 'regional',
     table: yamatoKansaiCompactTable(), sizeTable: null, flatFee: 0, small: true,
-    compact: true, active: true, packingFee: 100 };
+    compact: true, active: true, packingFee: 100,
+    description: '専用BOX・手渡し・補償3万円まで・時間帯指定可' };
 }
+/* 配送方法の説明文（補償・手渡し／ポスト投函などの特徴。注文画面に小さく表示する）。
+   管理画面で方法ごとに編集でき、空欄にすると表示されない。
+   初期値は方法名（とID）から判定する。既存DBには移行時に一度だけ、
+   説明が空の方法へ初期値を入れる（管理編集・意図的な空欄は上書きしない） */
+function defaultDeliveryDescription(d) {
+  if (!d || typeof d !== 'object') return '';
+  const name = String(d.name || '').trim();
+  if (isCompactDeliveryMethod(d) || name.includes('宅急便コンパクト')) return '専用BOX・手渡し・補償3万円まで・時間帯指定可';
+  if (name.includes('ネコポス')) return 'ポスト投函・補償なし';
+  if (name.includes('レターパックプラス')) return '手渡し・補償なし';
+  if (name.includes('レターパックライト')) return 'ポスト投函・補償なし';
+  if (name.includes('ゆうパケット')) return 'ポスト投函・補償なし';
+  if (name.includes('ゆうパック')) return '手渡し・補償30万円まで・時間帯指定可';
+  if (name.includes('クリックポスト')) return 'ポスト投函・補償なし';
+  if (name.includes('定形外')) return '補償なし';
+  if (name.includes('店頭受取') || d.type === 'free') return '補償対象外';
+  if (/宅急便|宅配便/.test(name)) return '手渡し・補償30万円まで・時間帯指定可';
+  return '';
+}
+const normalizeDeliveryDescription = (v) => (typeof v === 'string' ? v.trim().slice(0, 200) : '');
 
 /* 配送方法の初期プリセット（金額は目安の初期値。すべて管理画面で変更・追加・削除できる）。
    type: regional=エリア別送料表 / flat=全国一律 / free=無料。
    small: 小型配送として扱う方法（「小型配送不可」の商品がある注文では選べない）。
    packingFee: 梱包料金（1注文につき1回。初期値は小型配送50円・宅急便コンパクト100円
    （専用BOX代込み想定）・大型配送160円・店頭受取0円）。
+   description: 補償・手渡し／ポスト投函などの説明文（注文画面に表示、管理画面で編集可）。
    compact: 宅急便コンパクト専用フラグ。小型配送ルール（小型商品のみ・個数しきい値・
    合算サイズアップ時は不可）を適用しつつ、宅配便として配送希望時間帯を受け付ける */
 function defaultDeliveryMethods() {
   const regionalTable = () => ({ ...DEFAULT_SHIPPING_TABLE });
   return [
-    { id: 'dm-takkyubin', name: '宅配便', type: 'regional', table: regionalTable(), sizeTable: yamatoKansaiSizeTable(), flatFee: 0, small: false, active: true, packingFee: 160 },
-    { id: 'dm-yupack', name: 'ゆうパック', type: 'regional', table: regionalTable(), sizeTable: yuPackHyogoSizeTable(), flatFee: 0, small: false, active: true, packingFee: 160 },
+    { id: 'dm-takkyubin', name: '宅配便', type: 'regional', table: regionalTable(), sizeTable: yamatoKansaiSizeTable(), flatFee: 0, small: false, active: true, packingFee: 160, description: '手渡し・補償30万円まで・時間帯指定可' },
+    { id: 'dm-yupack', name: 'ゆうパック', type: 'regional', table: regionalTable(), sizeTable: yuPackHyogoSizeTable(), flatFee: 0, small: false, active: true, packingFee: 160, description: '手渡し・補償30万円まで・時間帯指定可' },
     defaultCompactDeliveryMethod(),
-    { id: 'dm-nekopos', name: 'ネコポス', type: 'flat', table: null, sizeTable: null, flatFee: 385, small: true, active: true, packingFee: 50 },
-    { id: 'dm-clickpost', name: 'クリックポスト', type: 'flat', table: null, sizeTable: null, flatFee: 185, small: true, active: true, packingFee: 50 },
-    { id: 'dm-letterpack-plus', name: 'レターパックプラス', type: 'flat', table: null, sizeTable: null, flatFee: 600, small: false, active: false, packingFee: 160 },
-    { id: 'dm-letterpack-light', name: 'レターパックライト', type: 'flat', table: null, sizeTable: null, flatFee: 430, small: true, active: false, packingFee: 50 },
-    { id: 'dm-teigai', name: '定形外郵便', type: 'flat', table: null, sizeTable: null, flatFee: 350, small: true, active: false, packingFee: 50 },
-    { id: 'dm-pickup', name: '店頭受取', type: 'free', table: null, sizeTable: null, flatFee: 0, small: false, active: false, packingFee: 0 },
+    { id: 'dm-nekopos', name: 'ネコポス', type: 'flat', table: null, sizeTable: null, flatFee: 385, small: true, active: true, packingFee: 50, description: 'ポスト投函・補償なし' },
+    { id: 'dm-clickpost', name: 'クリックポスト', type: 'flat', table: null, sizeTable: null, flatFee: 185, small: true, active: true, packingFee: 50, description: 'ポスト投函・補償なし' },
+    { id: 'dm-letterpack-plus', name: 'レターパックプラス', type: 'flat', table: null, sizeTable: null, flatFee: 600, small: false, active: false, packingFee: 160, description: '手渡し・補償なし' },
+    { id: 'dm-letterpack-light', name: 'レターパックライト', type: 'flat', table: null, sizeTable: null, flatFee: 430, small: true, active: false, packingFee: 50, description: 'ポスト投函・補償なし' },
+    { id: 'dm-teigai', name: '定形外郵便', type: 'flat', table: null, sizeTable: null, flatFee: 350, small: true, active: false, packingFee: 50, description: '補償なし' },
+    { id: 'dm-pickup', name: '店頭受取', type: 'free', table: null, sizeTable: null, flatFee: 0, small: false, active: false, packingFee: 0, description: '補償対象外' },
   ];
 }
 const DELIVERY_TYPES = ['regional', 'flat', 'free'];
@@ -620,6 +643,7 @@ function defaultDB() {
       originPrefecture: '兵庫県', // 発送元都道府県（送料初期値の計算と表示に使う）
       deliveryMethods: defaultDeliveryMethods(), // 配送方法（地域別／全国一律／無料、管理画面で編集可能）
       compactDeliveryMethodMigrated: false, // 宅急便コンパクト追加の移行済みフラグ（旧データ補完用。新規作成時はtrueで保存。削除後は復活させない）
+      deliveryDescriptionMigrated: false, // 配送方法の説明文（補償等）初期値の移行済みフラグ（空の方法へ一度だけ初期値を入れる。管理編集・意図的な空欄は上書きしない）
       freeShippingThreshold: 0, // 送料無料になる購入金額（0=送料無料設定なし・全配送方法共通）
       smallDeliveryTotalQtyThreshold: 0, // 注文の合計点数がこの数以上で小型配送不可（0=しきい値なし）
       sizeUpEnabled: true, // 合算サイズアップ（60=1単位・80=2・100=4…の体積合算。初期値は有効）
@@ -689,7 +713,7 @@ function loadDB() {
       try { if (fs.existsSync(DB_FILE)) fs.renameSync(DB_FILE, DB_FILE + '.corrupt-' + Date.now()); } catch {}
     }
   }
-  if (!loaded) { db = defaultDB(); db.settings.pointEarnRate300Migrated = true; db.settings.compactDeliveryMethodMigrated = true; saveDB(); return; } // 新規は初期値300円・宅急便コンパクト入りプリセットのため移行不要
+  if (!loaded) { db = defaultDB(); db.settings.pointEarnRate300Migrated = true; db.settings.compactDeliveryMethodMigrated = true; db.settings.deliveryDescriptionMigrated = true; saveDB(); return; } // 新規は初期値300円・宅急便コンパクト入りプリセットのため移行不要
   db = loaded;
   try {
     db.settings = Object.assign(defaultDB().settings, db.settings);
@@ -850,6 +874,12 @@ function loadDB() {
     ensurePendingRegistrations(); // 仮登録（認証コード待ち）の正規化・期限切れ破棄
     for (const m of db.members) if (typeof m.emailVerifiedAt !== 'string') m.emailVerifiedAt = null; // 既存会員は未認証表示（遡って認証は求めない）
     for (const m of db.members) if (typeof m.rankingHidden !== 'boolean') m.rankingHidden = false; // ランキング非表示設定は後から追加。旧会員は表示（初期値）
+    // いいね（お気に入り）は後から追加した項目。旧会員は空で補完し、不正・重複は除く
+    for (const m of db.members) {
+      const fav = Array.isArray(m.favoriteProductIds)
+        ? [...new Set(m.favoriteProductIds.filter((id) => typeof id === 'string' && id))] : [];
+      if (JSON.stringify(fav) !== JSON.stringify(m.favoriteProductIds)) { m.favoriteProductIds = fav; migrated = true; }
+    }
     // ランク繰越（複製用リセットの会員引き継ぎで保存）は後から追加した項目。旧会員・不正値は0（繰越なし）にする
     for (const m of db.members) {
       if (!Number.isInteger(m.rankCarryCount) || m.rankCarryCount < 0) m.rankCarryCount = 0;
@@ -880,6 +910,10 @@ function loadDB() {
       if (!Number.isInteger(p.requiredPoints) || p.requiredPoints < 0) { p.requiredPoints = 0; migrated = true; }
       if (typeof p.stock !== 'number') { p.stock = 0; migrated = true; }
       if (p.condition === undefined) { p.condition = ''; migrated = true; }
+      // レアリティ・商品コード・シリーズは後から追加した任意項目。旧商品は空で補完する
+      if (typeof p.rarity !== 'string') { p.rarity = ''; migrated = true; }
+      if (typeof p.productCode !== 'string') { p.productCode = ''; migrated = true; }
+      if (typeof p.series !== 'string') { p.series = ''; migrated = true; }
       if (p.description === undefined) { p.description = ''; migrated = true; }
       if (p.image === undefined) { p.image = ''; migrated = true; }
       if (p.noSmallDelivery === undefined) { p.noSmallDelivery = false; migrated = true; }
@@ -939,6 +973,26 @@ function loadDB() {
       }
       db.settings.compactDeliveryMethodMigrated = true;
       migrated = true;
+    }
+    // 配送方法の説明文（補償・手渡し／ポスト投函等）は後から追加した項目。
+    // 既存DBには一度だけ、説明が空の方法へ方法名から判定した初期値を入れる
+    // （既に説明がある方法は上書きしない。移行後に管理画面で空欄にした場合は
+    // フラグにより再投入しない）。不正値（文字列以外）は空文字に正規化する
+    if (db.settings.deliveryDescriptionMigrated !== true) {
+      for (const d of db.settings.deliveryMethods) {
+        if (d && typeof d === 'object' && !normalizeDeliveryDescription(d.description)) {
+          const desc = defaultDeliveryDescription(d);
+          if (desc) { d.description = desc; migrated = true; }
+        }
+      }
+      db.settings.deliveryDescriptionMigrated = true;
+      migrated = true;
+    }
+    for (const d of db.settings.deliveryMethods) {
+      if (d && typeof d === 'object' && d.description !== normalizeDeliveryDescription(d.description)) {
+        d.description = normalizeDeliveryDescription(d.description);
+        migrated = true;
+      }
     }
     // 配送方法ごとの梱包料金は後から追加した項目。旧データ・不正値は
     // 小型配送50円・大型配送160円・無料（店頭受取等）0円の初期値で補完する
@@ -1135,6 +1189,14 @@ function loadDB() {
       const order = new Map(db.products.map((p, i) => [p, i]));
       needBarcode.sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')) || order.get(a) - order.get(b));
       for (const p of needBarcode) { p.barcode = nextProductBarcode(); migrated = true; }
+    }
+    // 状態バリアント移行：既存商品は現在の価格・在庫・状態・バーコード・ラベル印刷記録を
+    // 1状態として実体化する（バーコード確定後に行い、既存ラベル・POS読取をそのまま使える）。
+    // 既にvariantsがある商品は正規化と集計値同期だけ行い、価格・在庫は変えない
+    for (const p of db.products) {
+      const before = JSON.stringify([p.variants, p.price, p.salePrice, p.stock, p.condition, p.barcode]);
+      ensureProductVariants(p);
+      if (JSON.stringify([p.variants, p.price, p.salePrice, p.stock, p.condition, p.barcode]) !== before) migrated = true;
     }
     if (migrated) saveDB();
   } catch (e) {
@@ -1363,17 +1425,176 @@ function reqOrigin(req) {
 /* ---- 商品・在庫・送料 ---- */
 /* 販売価格：セール価格が設定されていればそちらを優先する */
 function effectivePrice(p) { return p.salePrice != null ? yen(p.salePrice) : yen(p.price); }
+/* ---- 状態バリアント（状態別価格・在庫） ----
+   商品は variants: [{id,name,price,salePrice,stock,barcode,labelPrintedAt,labelPrintedPrice}]
+   を持つ。状態ごとに価格・在庫・バーコード・ラベル印刷記録が分かれる。
+   商品本体の price/salePrice/stock/barcode/labelPrinted* は集計値（最安状態の価格・
+   在庫合計・先頭状態のバーコードと印刷記録）として常に同期し、既存の一覧・売り切れ判定・
+   選択削除・連携在庫などの読み取り側は従来どおり動く。注文・POS・ラベルは状態単位で処理する。
+   既存商品は現在の価格・在庫・状態(condition)・バーコード・印刷記録を1状態として移行する。
+   落札分・当選分などの内部生成商品は単一状態のまま（variants未設定でも合成して扱う） */
+function variantEffectivePrice(v) { return v && v.salePrice != null ? yen(v.salePrice) : yen(v && v.price); }
+function variantsOf(p) {
+  if (p && Array.isArray(p.variants) && p.variants.length) return p.variants;
+  return [{ id: '', name: (p && p.condition) || '', price: yen(p && p.price),
+    salePrice: p && p.salePrice != null ? yen(p.salePrice) : null,
+    stock: Math.max(0, parseInt(p && p.stock, 10) || 0), barcode: (p && p.barcode) || '',
+    labelPrintedAt: (p && p.labelPrintedAt) || null,
+    labelPrintedPrice: p && Number.isInteger(p.labelPrintedPrice) ? p.labelPrintedPrice : null }];
+}
+function cheapestVariant(p) {
+  // 一覧の最安価格は在庫のある状態から出す（全状態売り切れなら全体の最安）
+  const vs = variantsOf(p);
+  const inStock = vs.filter((v) => Number(v.stock || 0) > 0);
+  return [...(inStock.length ? inStock : vs)].sort((a, b) => variantEffectivePrice(a) - variantEffectivePrice(b))[0];
+}
+function defaultVariant(p) {
+  const vs = variantsOf(p);
+  const inStock = vs.filter((v) => Number(v.stock || 0) > 0);
+  if (!inStock.length) return vs[0];
+  return [...inStock].sort((a, b) => variantEffectivePrice(a) - variantEffectivePrice(b))[0];
+}
+/* variantId 指定ありで見つからなければ null（不正指定）。指定なしは既定状態（在庫ありの最安） */
+function findVariant(p, variantId) {
+  if (variantId) return variantsOf(p).find((v) => v.id === variantId) || null;
+  return defaultVariant(p);
+}
+function productStockTotal(p) { return variantsOf(p).reduce((sum, v) => sum + Math.max(0, parseInt(v.stock, 10) || 0), 0); }
+function syncProductAggregates(p) {
+  if (!p || !Array.isArray(p.variants) || !p.variants.length) return p;
+  p.stock = productStockTotal(p);
+  const cheap = cheapestVariant(p);
+  p.price = yen(cheap.price);
+  p.salePrice = cheap.salePrice != null ? yen(cheap.salePrice) : null;
+  p.condition = p.variants.length === 1 ? (p.variants[0].name || '') : '';
+  if (isValidProductBarcode(p.variants[0].barcode)) p.barcode = p.variants[0].barcode;
+  p.labelPrintedAt = p.variants[0].labelPrintedAt || null;
+  p.labelPrintedPrice = Number.isInteger(p.variants[0].labelPrintedPrice) ? p.variants[0].labelPrintedPrice : null;
+  return p;
+}
+/* variants を正規化して実体化する（ID・バーコードの発行、集計値の同期）。
+   既存状態のバーコード・ラベル印刷記録は保持し、不正・重複のバーコードだけ付け替える */
+function ensureProductVariants(p) {
+  if (!Array.isArray(p.variants) || !p.variants.length) {
+    p.variants = variantsOf(p).map((v) => ({ ...v }));
+  }
+  const used = new Set();
+  for (const other of db.products) {
+    if (other === p) continue;
+    if (other.barcode) used.add(other.barcode);
+    if (Array.isArray(other.variants)) for (const v of other.variants) if (v && v.barcode) used.add(v.barcode);
+  }
+  const seenIds = new Set();
+  for (const v of p.variants) {
+    if (!v.id || typeof v.id !== 'string' || seenIds.has(v.id)) v.id = uid();
+    seenIds.add(v.id);
+    v.name = String(v.name || '').trim().slice(0, 50);
+    v.price = yen(v.price);
+    v.salePrice = v.salePrice != null ? yen(v.salePrice) : null;
+    v.stock = Math.max(0, parseInt(v.stock, 10) || 0);
+    if (!isValidProductBarcode(v.barcode) || used.has(v.barcode)) v.barcode = nextProductBarcode();
+    used.add(v.barcode);
+    if (v.labelPrintedAt !== null && typeof v.labelPrintedAt !== 'string') v.labelPrintedAt = null;
+    if (v.labelPrintedPrice !== null && !(Number.isInteger(v.labelPrintedPrice) && v.labelPrintedPrice >= 0)) v.labelPrintedPrice = null;
+  }
+  syncProductAggregates(p);
+  return p.variants;
+}
+/* 状態指定の在庫増減。状態が消えていれば先頭状態へ寄せる（注文キャンセルの復元を失わない）。
+   variants未実体化の内部生成商品は本体stockを直接増減する従来動作 */
+function adjustVariantStock(p, variantId, delta) {
+  if (!p) return;
+  if (!Array.isArray(p.variants) || !p.variants.length) {
+    p.stock = Math.max(0, (parseInt(p.stock, 10) || 0) + delta);
+    return;
+  }
+  const v = (variantId && p.variants.find((x) => x.id === variantId))
+    || (delta < 0 ? defaultVariant(p) : p.variants[0]);
+  v.stock = Math.max(0, (parseInt(v.stock, 10) || 0) + delta);
+  syncProductAggregates(p);
+}
+/* 管理画面からの状態入力の検証・正規化。既存状態IDが一致する行はバーコード・
+   ラベル印刷記録を引き継ぐ（入力側のバーコードは信用しない）。エラー時は {error} */
+function parseVariantsInput(list, base) {
+  if (!Array.isArray(list) || !list.length || list.length > 20) {
+    return { error: '状態は1〜20件で入力してください' };
+  }
+  const existing = new Map(variantsOf(base || {}).filter((v) => v.id).map((v) => [v.id, v]));
+  const names = new Set();
+  const variants = [];
+  for (const raw of list) {
+    const r = raw && typeof raw === 'object' ? raw : {};
+    const name = String(r.name || '').trim().slice(0, 50);
+    if (list.length > 1 && !name) return { error: '状態が複数ある場合は、すべての状態名を入力してください' };
+    if (name && names.has(name)) return { error: `状態名「${name}」が重複しています` };
+    if (name) names.add(name);
+    const price = Number(r.price);
+    if (!Number.isInteger(price) || price < 0 || price > 99999999) {
+      return { error: '状態ごとの価格は0〜99,999,999円の整数で入力してください' };
+    }
+    let salePrice = null;
+    if (r.salePrice !== undefined && r.salePrice !== null && r.salePrice !== '') {
+      salePrice = Number(r.salePrice);
+      if (!Number.isInteger(salePrice) || salePrice < 1 || salePrice > 99999999) {
+        return { error: '状態ごとのセール価格は1〜99,999,999円の整数で入力してください（空欄＝セールなし）' };
+      }
+      if (price > 0 && salePrice >= price) return { error: 'セール価格は通常価格より安くしてください' };
+    }
+    const stock = Number(r.stock);
+    if (!Number.isInteger(stock) || stock < 0 || stock > 999999) {
+      return { error: '状態ごとの在庫数は0〜999,999の整数で入力してください' };
+    }
+    const prev = r.id ? existing.get(r.id) : null;
+    variants.push({ id: prev ? prev.id : uid(), name, price, salePrice, stock,
+      barcode: prev ? prev.barcode : '', labelPrintedAt: prev ? prev.labelPrintedAt : null,
+      labelPrintedPrice: prev ? prev.labelPrintedPrice : null });
+  }
+  return { variants };
+}
+/* 注文明細の表示名（状態名があれば併記する。単一・無名状態は従来どおり商品名だけ） */
+function orderItemName(p, v) {
+  return v && v.name ? `${p.name}（${v.name}）` : p.name;
+}
+/* いいね（お気に入り）数。会員ごとの favoriteProductIds から数える */
+function likeCountsMap() {
+  const map = new Map();
+  for (const m of db.members) {
+    if (m.withdrawn || !Array.isArray(m.favoriteProductIds)) continue;
+    for (const id of new Set(m.favoriteProductIds)) map.set(id, (map.get(id) || 0) + 1);
+  }
+  return map;
+}
+function likeCountOf(productId, map) {
+  if (map) return map.get(productId) || 0;
+  let n = 0;
+  for (const m of db.members) {
+    if (!m.withdrawn && Array.isArray(m.favoriteProductIds) && m.favoriteProductIds.includes(productId)) n++;
+  }
+  return n;
+}
 /* ラベルに印字される価格（セール価格優先）。販売価格未設定の下書きは null（価格未設定） */
-function labelPriceOf(p) { if (p.pointsOnly) return Number.isInteger(p.requiredPoints) && p.requiredPoints > 0 ? p.requiredPoints : null; return p.priceSet === false ? null : effectivePrice(p); }
+function labelPriceOf(p, v) { if (p.pointsOnly) return Number.isInteger(p.requiredPoints) && p.requiredPoints > 0 ? p.requiredPoints : null; return p.priceSet === false ? null : (v ? variantEffectivePrice(v) : effectivePrice(p)); }
 /* ラベル印刷済みとして記録する（印刷日時＋その時点のラベル価格スナップショット）。
    priceOverride は編集画面で未保存の価格で印刷した場合の印字価格。保存は呼び出し側で行う */
-function markLabelPrinted(prod, priceOverride) {
-  prod.labelPrintedAt = new Date().toISOString();
-  prod.labelPrintedPrice = priceOverride !== undefined ? priceOverride : labelPriceOf(prod);
+function markLabelPrinted(prod, priceOverride, variant) {
+  const at = new Date().toISOString();
+  const price = priceOverride !== undefined ? priceOverride : labelPriceOf(prod, variant);
+  if (variant && Array.isArray(prod.variants) && prod.variants.includes(variant)) {
+    variant.labelPrintedAt = at;
+    variant.labelPrintedPrice = price;
+    syncProductAggregates(prod);
+  } else {
+    prod.labelPrintedAt = at;
+    prod.labelPrintedPrice = price;
+  }
 }
 /* ラベル印刷記録の変更履歴（「一つ戻る」用）。変更前の状態を直近20件までサーバーに保持する。
    type: 'print'（印刷済み記録）／'reset'（リセット）。items: [{id, at, price}]（変更前） */
-function labelSnapshotOf(prod) { return { id: prod.id, at: prod.labelPrintedAt || null, price: Number.isInteger(prod.labelPrintedPrice) ? prod.labelPrintedPrice : null }; }
+function labelSnapshotOf(prod, variant) {
+  const src = variant || prod;
+  return { id: prod.id, variantId: variant ? variant.id : null,
+    at: src.labelPrintedAt || null, price: Number.isInteger(src.labelPrintedPrice) ? src.labelPrintedPrice : null };
+}
 function pushLabelHistory(type, beforeItems) {
   if (!beforeItems.length) return;
   if (!Array.isArray(db.labelHistory)) db.labelHistory = [];
@@ -1430,10 +1651,25 @@ function newBadgeExpiresAt(p) {
   const start = newBadgeStartMs(p);
   return p.newBadge && start !== null ? new Date(start + NEW_BADGE_TTL_MS).toISOString() : null;
 }
-function publicProduct(p) {
-  const { barcode, linkKey, linkSource, linkDraft, priceSet, costPrice, suggestedPrice, linkBarcode, linkWarning, labelPrintedAt, labelPrintedPrice, lastPriceChange, ...rest } = p;
+function publicProduct(p, likeMap) {
+  const { barcode, linkKey, linkSource, linkDraft, priceSet, costPrice, suggestedPrice, linkBarcode, linkWarning, labelPrintedAt, labelPrintedPrice, lastPriceChange, variants, ...rest } = p;
+  const vs = variantsOf(p);
+  const stockTotal = productStockTotal(p);
+  const inStockVs = vs.filter((v) => Number(v.stock || 0) > 0);
+  const prices = (inStockVs.length ? inStockVs : vs).map(variantEffectivePrice);
   return {
     ...rest,
+    rarity: p.rarity || '', productCode: p.productCode || '', series: p.series || '',
+    // 状態別価格・在庫（バーコード・ラベル記録は店舗管理専用のため含めない）
+    variants: vs.map((v) => ({ id: v.id, name: v.name || '', price: yen(v.price),
+      salePrice: v.salePrice != null ? yen(v.salePrice) : null,
+      effectivePrice: p.pointsOnly ? 0 : variantEffectivePrice(v),
+      stock: Math.max(0, parseInt(v.stock, 10) || 0), soldOut: Number(v.stock || 0) <= 0 })),
+    variantCount: vs.length,
+    minPrice: p.pointsOnly ? 0 : Math.min(...prices),
+    maxPrice: p.pointsOnly ? 0 : Math.max(...prices),
+    stock: stockTotal,
+    likeCount: likeCountOf(p.id, likeMap),
     newBadge: newBadgeEffective(p),
     newBadgeExpiresAt: newBadgeExpiresAt(p),
     taxMode: productTaxModeOf(p.taxMode),
@@ -1445,18 +1681,27 @@ function publicProduct(p) {
     noSmallDelivery: productParcelSize(p) !== 'small',
     // 発送できる配送方法の制限（null＝全て可）。注文画面の選択可否・バッジ表示に必要
     allowedDeliveryMethodIds: productAllowedMethodIds(p),
-    effectivePrice: p.pointsOnly ? 0 : effectivePrice(p), // ポイント限定商品のお金価格は0円（必要ポイント数で交換）
+    price: yen(cheapestVariant(p).price),
+    salePrice: cheapestVariant(p).salePrice != null ? yen(cheapestVariant(p).salePrice) : null,
+    effectivePrice: p.pointsOnly ? 0 : Math.min(...prices), // 一覧の最安価格（ポイント限定は0円）
     // ポイント限定商品：お金では買えず、必要ポイント数で交換する（会員ログイン必須）
     pointsOnly: !!p.pointsOnly,
     requiredPoints: Number.isInteger(p.requiredPoints) && p.requiredPoints > 0 ? p.requiredPoints : 0,
     lottery: (() => { const l = activeLotteryForProduct(p.id); return l ? { id: l.id, status: lotteryStatus(l) } : null; })(),
-    soldOut: p.stock <= 0,
-    lowStock: p.stock > 0 && p.stock <= LOW_STOCK,
+    soldOut: stockTotal <= 0, // 全状態の在庫が0のときだけ売り切れ
+    lowStock: stockTotal > 0 && stockTotal <= LOW_STOCK,
   };
 }
 /* 店舗管理向けの商品表現（商品バーコード付き。管理APIでのみ使う） */
-function adminProduct(p) {
-  return { ...publicProduct(p), barcode: p.barcode || '',
+function adminProduct(p, likeMap) {
+  return { ...publicProduct(p, likeMap), barcode: p.barcode || '',
+    // 管理画面では状態ごとのバーコード・ラベル印刷記録も出す（ラベルは状態別に別項目）
+    variants: variantsOf(p).map((v) => ({ id: v.id, name: v.name || '', price: yen(v.price),
+      salePrice: v.salePrice != null ? yen(v.salePrice) : null,
+      effectivePrice: p.pointsOnly ? 0 : variantEffectivePrice(v),
+      stock: Math.max(0, parseInt(v.stock, 10) || 0), soldOut: Number(v.stock || 0) <= 0,
+      barcode: v.barcode || '', labelPrintedAt: v.labelPrintedAt || null,
+      labelPrintedPrice: Number.isInteger(v.labelPrintedPrice) ? v.labelPrintedPrice : null })),
     linkKey: p.linkKey || '', linkSource: p.linkSource || '', linkDraft: !!p.linkDraft,
     priceSet: p.priceSet !== false, costPrice: yen(p.costPrice), suggestedPrice: yen(p.suggestedPrice),
     linkBarcode: p.linkBarcode || '', linkWarning: p.linkWarning || '',
@@ -1497,7 +1742,10 @@ function shippingForOrder(method, subtotal, prefecture, parcelSize) {
    対象は宅配便・ゆうパック等の地域別（regional）で小型扱いでない方法と、
    宅急便コンパクト（小型ルール適用だが宅配便のため時間帯指定可）。
    店頭受取（free）・ネコポス／クリックポスト／レターパック等の全国一律（flat）は対象外 */
-const DELIVERY_TIME_SLOTS = ['午前中', '14〜16時', '16〜18時', '18〜20時', '20〜21時'];
+const DELIVERY_TIME_SLOTS = ['午前中', '14〜16時', '16〜18時', '18〜20時', '19〜21時'];
+/* 旧表記「20〜21時」は2026-12-19にヤマト標準の「19〜21時」へ修正。
+   過去注文に保存済みの旧値はそのまま表示し、古い画面からの注文も弾かないよう検証では受け付ける（保存値もそのまま） */
+const DELIVERY_TIME_SLOTS_LEGACY = ['20〜21時'];
 function deliveryTimeSlotEnabled() {
   return !db || !db.settings || db.settings.deliveryTimeSlotEnabled !== false;
 }
@@ -1510,7 +1758,7 @@ function parseDeliveryTimeSlot(value, method) {
   if (!deliveryTimeSlotEnabled() || !deliveryMethodAcceptsTimeSlot(method)) return { slot: '' };
   const slot = typeof value === 'string' ? value.trim() : '';
   if (!slot) return { slot: '' };
-  if (!DELIVERY_TIME_SLOTS.includes(slot)) return { error: '配送希望時間帯の指定が不正です' };
+  if (!DELIVERY_TIME_SLOTS.includes(slot) && !DELIVERY_TIME_SLOTS_LEGACY.includes(slot)) return { error: '配送希望時間帯の指定が不正です' };
   return { slot };
 }
 function deliveryTimeSlotText(order) {
@@ -1521,13 +1769,14 @@ function deliveryTimeSlotText(order) {
 function deliveryMethodPublic(d) {
   return { id: d.id, name: d.name, type: d.type, table: d.table || null, sizeTable: methodSizeTable(d), flatFee: yen(d.flatFee), small: !!d.small, active: !!d.active,
     packingFee: packingFeeOf(d.packingFee, defaultPackingFeeForMethod(d)), compact: isCompactDeliveryMethod(d),
+    description: normalizeDeliveryDescription(d.description),
     acceptsTimeSlot: deliveryMethodAcceptsTimeSlot(d) };
 }
 function deductStock(order) {
   if (order.stockDeducted) return;
   for (const it of order.items) {
     const p = db.products.find((x) => x.id === it.productId);
-    if (p) p.stock = Math.max(0, p.stock - it.qty);
+    if (p) adjustVariantStock(p, it.variantId || '', -it.qty);
   }
   order.stockDeducted = true;
 }
@@ -1535,7 +1784,7 @@ function restoreStock(order) {
   if (!order.stockDeducted) return;
   for (const it of order.items) {
     const p = db.products.find((x) => x.id === it.productId);
-    if (p) p.stock += it.qty;
+    if (p) adjustVariantStock(p, it.variantId || '', it.qty);
   }
   order.stockDeducted = false;
 }
@@ -1576,12 +1825,17 @@ function orderStockShortage(order) {
   const merged = new Map();
   for (const it of order.items || []) {
     const qty = parseInt(it.qty, 10) || 0;
-    merged.set(it.productId, (merged.get(it.productId) || 0) + qty);
+    const key = it.productId + '\u0000' + (it.variantId || '');
+    const cur = merged.get(key) || { productId: it.productId, variantId: it.variantId || '', qty: 0 };
+    cur.qty += qty;
+    merged.set(key, cur);
   }
-  for (const [productId, qty] of merged) {
+  for (const { productId, variantId, qty } of merged.values()) {
     const p = db.products.find((x) => x.id === productId);
     if (!p) return '商品が見つかりません';
-    if (qty > p.stock) return `「${p.name}」の在庫が不足しています（在庫 ${p.stock} 点）`;
+    const v = findVariant(p, variantId);
+    if (!v) return `「${p.name}」の状態が見つかりません`;
+    if (qty > Number(v.stock || 0)) return `「${orderItemName(p, v)}」の在庫が不足しています（在庫 ${v.stock} 点）`;
   }
   return null;
 }
@@ -1788,7 +2042,7 @@ function purchaseLimitError(items, member) {
 /* 会員情報の本人向け表現（パスワードハッシュは含めない）。
    会員番号は本人（ログイン中の会員）と店舗管理にだけ出し、公開APIには決して含めない */
 function memberPublic(m) {
-  return { id: m.id, memberNumber: m.memberNumber || '', pointBalance: pointBalanceOf(m.id), rank: rankForMember(m.id), name: m.name, nickname: m.nickname || '', email: m.email, phone: m.phone, postal: m.postal || '', prefecture: m.prefecture || '', address: m.address || '', emailVerified: !!m.emailVerifiedAt, emailVerifiedAt: m.emailVerifiedAt || null, rankingHidden: !!m.rankingHidden };
+  return { id: m.id, memberNumber: m.memberNumber || '', pointBalance: pointBalanceOf(m.id), rank: rankForMember(m.id), name: m.name, nickname: m.nickname || '', email: m.email, phone: m.phone, postal: m.postal || '', prefecture: m.prefecture || '', address: m.address || '', emailVerified: !!m.emailVerifiedAt, emailVerifiedAt: m.emailVerifiedAt || null, rankingHidden: !!m.rankingHidden, favoriteProductIds: Array.isArray(m.favoriteProductIds) ? [...m.favoriteProductIds] : [] };
 }
 /* 店舗管理向けの会員表現（お客様一覧・会員番号検索で共用） */
 function adminMemberView(m) {
@@ -2845,7 +3099,7 @@ const next = (l.entries || []).filter((e) => e.status === 'waitlist')
 .sort((a, b) => (a.drawOrder || 0) - (b.drawOrder || 0))[0];
 if (!next) {
 const prod = db.products.find((x) => x.id === l.productId);
-if (prod) prod.stock = Number(prod.stock || 0) + 1; // 枠が空いた分は通常販売へ戻す
+if (prod) adjustVariantStock(prod, '', 1); // 枠が空いた分は通常販売へ戻す（先頭状態へ）
 return null;
 }
 next.status = 'winner'; next.promoted = true; next.wonAt = new Date().toISOString();
@@ -2878,7 +3132,7 @@ winners.forEach((e) => { e.status = 'winner'; e.wonAt = l.drawnAt; createLottery
 entries.slice(winners.length).forEach((e) => { e.status = 'waitlist';});
 // 当選者数だけ対象商品の在庫を減らす（残りは通常販売に戻る）
 const prod = db.products.find((x) => x.id === l.productId);
-if (prod) prod.stock = Math.max(0, Number(prod.stock || 0) - winners.length);
+if (prod) adjustVariantStock(prod, '', -winners.length);
 for (const e of entries) {
 const member = db.members.find((x) => x.id === e.memberId);
 if (e.status === 'winner') {
@@ -3332,13 +3586,14 @@ function buildOrderInvoice(order, opts) {
 }
 /* 商品ラベル本文（mC-Label3想定）：商品名・価格（セール優先・税別表示）・Code128（番号はバー下印字）。
    ラベル用紙・カット位置は実機の用紙設定に依存するため、末尾はカットコマンドで終える */
-function buildProductLabel(product) {
+function buildProductLabel(product, variant) {
   const p = product || {};
+  const v = variant || defaultVariant(p);
   const b = createStarBuilder();
   const excl = effectiveTaxMode(p, db.settings.taxMode) === 'excl';
-  b.line(p.name || '', { align: 'center', bold: true });
-    b.line(p.pointsOnly ? (yen(p.requiredPoints).toLocaleString('ja-JP') + 'ポイント限定') : (starYen(effectivePrice(p)) + (excl ? '（税別）' : '')), { align: 'center', bold: true });
-  b.barcode(p.barcode || '');
+  b.line(orderItemName(p, v), { align: 'center', bold: true });
+    b.line(p.pointsOnly ? (yen(p.requiredPoints).toLocaleString('ja-JP') + 'ポイント限定') : (starYen(variantEffectivePrice(v)) + (excl ? '（税別）' : '')), { align: 'center', bold: true });
+  b.barcode((v && v.barcode) || p.barcode || '');
   b.cut();
   return b.build();
 }
@@ -4752,7 +5007,7 @@ function handleLinkInventoryEvent(type, payload) {
   if (type === 'inventory-reversal') {
     if (!prod) return { applied: false, reason: '連携商品が見つかりません' };
     const before = prod.stock;
-    prod.stock = Math.max(0, prod.stock - qty);
+    adjustVariantStock(prod, '', -qty);
     if (qty > before) prod.linkWarning = '返送分 ' + qty + ' 点のうち ' + (qty - before) + ' 点は既に販売済みのため在庫から引けませんでした';
     linkPushStock(prod);
     // 在庫が減って満たせなくなった未払い注文は強制キャンセルする
@@ -4784,7 +5039,7 @@ function handleLinkInventoryEvent(type, payload) {
     db.products.push(prod);
   } else {
     const before = prod.stock;
-    prod.stock += qty;
+    adjustVariantStock(prod, '', qty);
     if (cost > 0) {
       prod.costPrice = before > 0 && prod.costPrice > 0
         ? Math.round((prod.costPrice * before + cost * qty) / (before + qty)) : cost;
@@ -4797,7 +5052,7 @@ function handleLinkInventoryEvent(type, payload) {
 }
 route('GET', '/api/admin/link/products', async (req, res) => {
   if (!needAdmin(req, res)) return;
-  const products = db.products.filter((p) => p.linkKey).map(adminProduct);
+  const products = db.products.filter((p) => p.linkKey).map((p) => adminProduct(p));
   send(res, 200, { ok: true, products, drafts: products.filter((p) => p.linkDraft || !p.priceSet) });
 });
 route('POST', '/api/admin/link/products/:id/publish', async (req, res, p) => {
@@ -4807,7 +5062,9 @@ route('POST', '/api/admin/link/products/:id/publish', async (req, res, p) => {
   const b = await readBody(req);
   const price = Number(b.price);
   if (!Number.isInteger(price) || price < 1) return send(res, 400, { ok: false, error: '販売価格を1円以上の整数で入力してください' });
-  prod.price = price;
+  ensureProductVariants(prod);
+  prod.variants[0].price = price;
+  syncProductAggregates(prod);
   prod.priceSet = true;
   prod.linkDraft = false;
   prod.active = true;
@@ -4878,7 +5135,7 @@ route('GET', '/api/public', async (req, res) => {
     deliveryTimeSlots: DELIVERY_TIME_SLOTS, // 選べる希望時間帯（希望なしは空文字）
     rankTiers: rankTiersView(), // ランク名・条件（商品のランク制限バッジ表示とマイページ表示用）
     // 落札者専用の非公開商品（prizeFor 付き）は通常の商品一覧・カテゴリに出さない
-    products: db.products.filter((p) => p.active && !p.prizeFor).map(publicProduct),
+    products: (() => { const lm = likeCountsMap(); return db.products.filter((p) => p.active && !p.prizeFor).map((p) => publicProduct(p, lm)); })(),
     categories: [...new Set(db.products.filter((p) => p.active && !p.prizeFor).map((p) => p.category).filter(Boolean))],
     notices: db.notices.filter((n) => n.published)
       .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
@@ -4897,6 +5154,7 @@ function completeRegistration(profile, emailVerifiedAt) {
     passHash: profile.passHash, createdAt: new Date().toISOString(), agreedAt: profile.agreedAt || new Date().toISOString(),
     emailVerifiedAt: emailVerifiedAt || null,
     rankingHidden: false, // ランキング表示は初期値ON（マイページで非表示にできる）
+    favoriteProductIds: [], // いいね（お気に入り）した商品ID
     rankCarryCount: 0, rankCarryAmount: 0, // ランク繰越は複製用リセットの引き継ぎ時だけ設定される
     withdrawn: false, withdrawnAt: null,
   };
@@ -5100,6 +5358,32 @@ function memberInquiryList(req, res) {
   });
 }
 route('GET', '/api/member/inquiries', memberInquiryList);
+/* いいね（お気に入り）：会員はサーバー保存。{productId, favorite:true/false} で設定、
+   favorite省略時はトグル。ゲストは端末保存（localStorage）でこのAPIは使わない */
+route('POST', '/api/member/favorites', async (req, res) => {
+  const s = getSession(req, 'member');
+  const m = s ? db.members.find((x) => x.id === s.ownerId) : null;
+  if (!m || m.withdrawn) return send(res, 401, { ok: false, error: 'ログインが必要です' });
+  const b = await readBody(req);
+  const prod = db.products.find((x) => x.id === b.productId && x.active && !x.prizeFor);
+  if (!prod) return send(res, 404, { ok: false, error: '商品が見つかりません' });
+  if (!Array.isArray(m.favoriteProductIds)) m.favoriteProductIds = [];
+  const has = m.favoriteProductIds.includes(prod.id);
+  const want = typeof b.favorite === 'boolean' ? b.favorite : !has;
+  if (want && !has) m.favoriteProductIds.push(prod.id);
+  if (!want && has) m.favoriteProductIds = m.favoriteProductIds.filter((id) => id !== prod.id);
+  saveDB();
+  send(res, 200, { ok: true, productId: prod.id, favorite: want,
+    favoriteProductIds: [...m.favoriteProductIds], likeCount: likeCountOf(prod.id) });
+});
+route('GET', '/api/member/favorites', async (req, res) => {
+  const s = getSession(req, 'member');
+  const m = s ? db.members.find((x) => x.id === s.ownerId) : null;
+  if (!m || m.withdrawn) return send(res, 401, { ok: false, error: 'ログインが必要です' });
+  const ids = (Array.isArray(m.favoriteProductIds) ? m.favoriteProductIds : [])
+    .filter((id) => db.products.some((p) => p.id === id && p.active && !p.prizeFor));
+  send(res, 200, { ok: true, favoriteProductIds: ids });
+});
 route('GET', '/api/member/messages', memberInquiryList);
 function memberInquiryDetail(req, res, p) {
   const m = needMember(req, res);
@@ -5473,11 +5757,24 @@ function validateOrderItems(items) {
     const p = db.products.find((x) => x.id === it.productId);
     if (!p) return '商品が見つかりません';
     if (!p.active) return `「${p.name}」は現在販売を停止しています`;
+    const v = findVariant(p, it.variantId || '');
+    if (!v) return `「${p.name}」の状態が見つかりません`;
     const qty = parseInt(it.qty, 10);
-    if (!qty || qty < 1) return `「${p.name}」の数量が不正です`;
-    if (qty > p.stock) return `「${p.name}」の在庫が不足しています（在庫 ${p.stock} 点）`;
+    if (!qty || qty < 1) return `「${orderItemName(p, v)}」の数量が不正です`;
+    if (qty > Number(v.stock || 0)) return `「${orderItemName(p, v)}」の在庫が不足しています（在庫 ${v.stock} 点）`;
   }
   return null;
+}
+/* 注文明細を商品単位に合算した [{product, qty}]（個数・ランク制限／小型配送／梱包／
+   サイズアップ／配送方法制限は状態を分けず商品全体で判定する従来ルール） */
+function aggregateOrderEntries(mergedItems) {
+  const byProduct = new Map();
+  for (const it of mergedItems) {
+    const cur = byProduct.get(it.productId) || { product: db.products.find((x) => x.id === it.productId), qty: 0 };
+    cur.qty += it.qty;
+    byProduct.set(it.productId, cur);
+  }
+  return [...byProduct.values()];
 }
 route('POST', '/api/orders', async (req, res) => {
   const b = await readBody(req);
@@ -5519,13 +5816,18 @@ route('POST', '/api/orders', async (req, res) => {
   const deliveryTimeSlot = slotParsed.slot;
   const rawErr = validateOrderItems(b.items || []);
   if (rawErr) return send(res, 400, { ok: false, error: rawErr });
-  // 同じ商品が複数行に分かれている場合は合算してから在庫・個数制限・ランク制限を判定する
-  // （行を分けて上限をすり抜けられないようにする）
+  // 同じ商品・同じ状態が複数行に分かれている場合は合算してから在庫を判定する。
+  // 状態が違えば別明細のまま（価格・在庫が状態ごとに違うため）。
+  // 個数制限・ランク制限は商品全体の合計で判定する（行を分けて上限をすり抜けられないようにする）
   const mergedMap = new Map();
   for (const it of b.items || []) {
-    const cur = mergedMap.get(it.productId) || { productId: it.productId, qty: 0 };
+    const p0 = db.products.find((x) => x.id === it.productId);
+    const v0 = p0 ? findVariant(p0, it.variantId || '') : null;
+    const variantId = v0 ? v0.id : (it.variantId || '');
+    const key = it.productId + '\u0000' + variantId;
+    const cur = mergedMap.get(key) || { productId: it.productId, variantId, qty: 0 };
     cur.qty += parseInt(it.qty, 10) || 0;
-    mergedMap.set(it.productId, cur);
+    mergedMap.set(key, cur);
   }
   const mergedItems = [...mergedMap.values()];
   const err = validateOrderItems(mergedItems);
@@ -5553,7 +5855,7 @@ route('POST', '/api/orders', async (req, res) => {
       if (e.deadlineAt && Date.now() >= new Date(e.deadlineAt).getTime()) {
         return send(res, 400, { ok: false, error: '抽選当選分の購入期限を過ぎています。当選は無効になりました' });
       }
-      if (!lotteryCombineAllowed(l) && mergedItems.length > 1) {
+      if (!lotteryCombineAllowed(l) && new Set(mergedItems.map((x) => x.productId)).size > 1) {
         return send(res, 400, { ok: false, error: 'この抽選の当選分は他の商品と同梱購入できません。当選分だけでご注文ください' });
       }
     }
@@ -5566,15 +5868,14 @@ route('POST', '/api/orders', async (req, res) => {
     }
   }
   // 個数制限・ランク制限（サーバー側で必ず判定。落札分は対象外）
-  const limitErr = purchaseLimitError(
-    mergedItems.map((it) => ({ product: db.products.find((x) => x.id === it.productId), qty: it.qty })), m);
+  const limitErr = purchaseLimitError(aggregateOrderEntries(mergedItems), m);
   if (limitErr) return send(res, 400, { ok: false, error: limitErr });
   // 小型配送不可の商品・個数しきい値に達した商品・合計点数しきい値に達した注文では、
   // 小型扱いの配送方法は選べない（判定は合算済み明細で行う）
   // 商品ごとの発送可能配送方法の制限（サーバー側で必ず判定）。
   // カート内全商品に共通して許可された配送方法が1つも無い場合は、その旨を返す
   {
-    const entries = mergedItems.map((it) => ({ product: db.products.find((x) => x.id === it.productId), qty: it.qty }));
+    const entries = aggregateOrderEntries(mergedItems);
     const anyAllowed = activeDeliveryMethods().some((d) => !deliveryMethodRestrictionError(entries, d));
     if (!anyAllowed) {
       return send(res, 400, { ok: false, error: 'カート内の商品をまとめて発送できる配送方法がありません。商品を分けてご注文ください' });
@@ -5583,17 +5884,19 @@ route('POST', '/api/orders', async (req, res) => {
     if (restrictErr) return send(res, 400, { ok: false, error: restrictErr });
   }
   if (method.small) {
-    const smallErr = smallDeliveryError(mergedItems.map((it) => ({ product: db.products.find((x) => x.id === it.productId), qty: it.qty })), method);
+    const smallErr = smallDeliveryError(aggregateOrderEntries(mergedItems), method);
     if (smallErr) return send(res, 400, { ok: false, error: smallErr });
   }
   const siteTaxMode = taxModeOf(db.settings.taxMode);
   const items = mergedItems.map((it) => {
     const p = db.products.find((x) => x.id === it.productId);
+    const v = findVariant(p, it.variantId || '');
     // 明細ごとに注文時点の有効区分（商品設定優先・無ければ全体設定）と
-    // 梱包料金の設定をスナップショットする
+    // 梱包料金の設定をスナップショットする。単価は状態ごとの価格、明細名には状態名を併記する
     // ポイント限定商品はお金の単価0円・必要ポイント数をスナップショットする（税区分は税込み扱いで課税しない）
-    return { productId: p.id, name: p.name, qty: parseInt(it.qty, 10),
-      unitPrice: p.pointsOnly ? 0 : effectivePrice(p), image: p.image || '',
+    return { productId: p.id, variantId: v ? v.id : '', variantName: v ? (v.name || '') : '',
+      name: orderItemName(p, v), qty: parseInt(it.qty, 10),
+      unitPrice: p.pointsOnly ? 0 : variantEffectivePrice(v), image: p.image || '',
       taxMode: p.pointsOnly ? 'incl' : effectiveTaxMode(p, siteTaxMode),
       pointsOnly: !!p.pointsOnly,
       requiredPoints: p.pointsOnly ? (Number.isInteger(p.requiredPoints) && p.requiredPoints > 0 ? p.requiredPoints : 0) : 0,
@@ -5604,14 +5907,14 @@ route('POST', '/api/orders', async (req, res) => {
   // 荷物サイズ＝60サイズ以上の商品を体積単位で合算して決める
   // （60=1単位、80=2、100=4…。小型は60以上と一緒なら5個で1単位、小型のみなら3個で1単位。無効時は最大サイズのみ）。
   // サイズ別表のある方法は実効サイズ×エリアの料金
-  const sizeUp = cartSizeUp(mergedItems.map((it) => ({ product: db.products.find((x) => x.id === it.productId), qty: it.qty })));
+  const sizeUp = cartSizeUp(aggregateOrderEntries(mergedItems));
   const parcelSize = sizeUp.baseSize;
   const shippingSize = methodSizeTable(method) ? sizeUp.effectiveSize : '';
   const shippingFee = shippingForOrder(method, subtotal, cust.prefecture, sizeUp.effectiveSize);
   // 梱包料金：配送方法分（1注文1回）＋商品ごとの指定分（1点ごと）。
   // 送料無料の条件を満たしても梱包料金は請求する。内訳もスナップショット保存する
   const { packingFee, breakdown: packingBreakdown } = packingForOrder(method,
-    mergedItems.map((it) => ({ product: db.products.find((x) => x.id === it.productId), qty: it.qty })));
+    aggregateOrderEntries(mergedItems));
   /* ポイント利用（会員のみ・1ポイント=1円）：商品小計に対する上限%まで。
      送料・梱包料金には使えない。値引きは税別／税込明細へ金額比で按分し、
      税別分だけ課税対象額を減らして消費税を計算し直す。
@@ -6235,6 +6538,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.settings.stripeFeeRatePercent = 3.6; // 純売上集計の概算手数料率も初期値に戻す
   db.settings.stockRuleV2Migrated = true; // 在庫ルール移行は済んだものとして扱う（リセット後に旧方式の在庫戻しをしない）
   db.settings.compactDeliveryMethodMigrated = true; // 宅急便コンパクトは初期プリセット／保持設定側で扱い、移行で再追加しない
+  db.settings.deliveryDescriptionMigrated = true; // 配送方法の説明文は初期プリセット／保持設定側で扱い、移行で再投入しない
   db.settings.autoCancelThreadsCompletedMigrated = true; // 強制キャンセル注文のメッセージ完了移行も済んだものとして扱う（再オープン分を完了へ戻さない）
   db.settings.thankYouMessage = DEFAULT_THANK_YOU_MESSAGE; // お礼メッセージも初期文に戻す
   db.settings.packingNotice = DEFAULT_PACKING_NOTICE; // 梱包についてのお知らせも初期文に戻す
@@ -6365,6 +6669,7 @@ route('POST', '/api/admin/clone-reset', async (req, res) => {
   s.shipFrom = s.originPrefecture;
   s.stockRuleV2Migrated = true;
   s.compactDeliveryMethodMigrated = true; // 残した配送方法を移行で上書き・再追加しない
+  s.deliveryDescriptionMigrated = true; // 残した配送方法の説明文を移行で上書き・再投入しない
   s.autoCancelThreadsCompletedMigrated = true;
   s.pointEarnRate300Migrated = true; // 残したポイント付与レートを移行で上書きしない
   db.rankTiers = keptRankTiers;
@@ -6558,7 +6863,7 @@ function executeSelectiveDelete(keys) {
         // 未購入の当選枠（在庫が残っている専用商品）は、抽選時に減らした対象商品の在庫に戻す
         if (e.status === 'winner' && Number(prod.stock || 0) >= 1 && !e.orderDeleted) {
           const src = db.products.find((x) => x.id === l.productId);
-          if (src) { src.stock = Number(src.stock || 0) + 1; extra.lotteryStockRestored = (extra.lotteryStockRestored || 0) + 1; }
+          if (src) { adjustVariantStock(src, '', 1); extra.lotteryStockRestored = (extra.lotteryStockRestored || 0) + 1; }
         }
         db.products = db.products.filter((x) => x.id !== prod.id);
         extra.prizeProducts = (extra.prizeProducts || 0) + 1;
@@ -6817,7 +7122,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
   const s = db.settings;
   send(res, 200, {
     ok: true,
-    products: db.products.map(adminProduct),
+    products: (() => { const lm = likeCountsMap(); return db.products.map((p) => adminProduct(p, lm)); })(),
     labelUndo: labelUndoView(),
     markdownUndo: markdownUndoView(),
     orders: [...db.orders].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(orderAdminView),
@@ -6916,6 +7221,16 @@ route('POST', '/api/admin/members/:id/points', async (req, res, p) => {
     entry: pointHistoryOf(m.id).find((e) => e.id === entry.id),
   });
 });
+/* バーコードから商品と状態を引く（状態ごとにバーコードが分かれる。
+   旧ラベルの商品バーコードは先頭状態のバーコードと一致するためそのまま引ける） */
+function findProductByBarcode(code) {
+  for (const p of db.products) {
+    const v = variantsOf(p).find((x) => x.barcode && x.barcode === code);
+    if (v) return { prod: p, variant: v };
+    if (p.barcode === code) return { prod: p, variant: defaultVariant(p) };
+  }
+  return null;
+}
 /* 統一スキャン照会（店舗管理のみ）：読み取ったコードを接頭辞で振り分ける。
    P…＝商品バーコード → 商品（管理表現）を返す。画面側は店頭レジへ遷移して明細に追加する。
    M…＝会員番号 → 会員を返す。画面側は会員詳細＋ポイント、または店頭レジへの会員紐付けに使う。
@@ -6925,9 +7240,10 @@ route('GET', '/api/admin/scan', async (req, res) => {
   const code = normalizeScanCode(new URL(req.url, 'http://localhost').searchParams.get('q'));
   if (!code) return send(res, 400, { ok: false, error: 'バーコードを読み取ってください' });
   if (code.startsWith('P')) {
-    const prod = db.products.find((x) => x.barcode === code);
-    if (!prod) return send(res, 404, { ok: false, type: 'product', code, error: `商品バーコード「${code}」の商品は見つかりませんでした` });
-    return send(res, 200, { ok: true, type: 'product', code, product: adminProduct(prod) });
+    const found = findProductByBarcode(code);
+    if (!found) return send(res, 404, { ok: false, type: 'product', code, error: `商品バーコード「${code}」の商品は見つかりませんでした` });
+    return send(res, 200, { ok: true, type: 'product', code, product: adminProduct(found.prod),
+      variantId: found.variant ? found.variant.id : '', variantName: found.variant ? (found.variant.name || '') : '' });
   }
   if (code.startsWith('M')) {
     const m = db.members.find((x) => x.memberNumber === code);
@@ -6950,21 +7266,26 @@ const TERMINAL_PAYMENT_METHOD = 'Stripe Terminal（カード）';
    失敗時は { errorStatus, error } を返す */
 function prepareRegisterSale(b) {
   if (!Array.isArray(b.items) || !b.items.length) return { errorStatus: 400, error: '商品が読み取られていません' };
-  // 明細を商品ごとに合算する（同じ商品を複数回読み取った分・重複行をまとめる）
+  // 明細を商品＋状態ごとに合算する（同じ状態を複数回読み取った分・重複行をまとめる。
+  // 状態が違えば価格・在庫が違うため別明細にする。バーコードは状態を特定する）
   const merged = new Map();
   for (const it of b.items) {
     const code = normalizeScanCode(it && it.barcode);
-    const prod = code ? db.products.find((x) => x.barcode === code)
+    const found = code ? findProductByBarcode(code) : null;
+    const prod = code ? (found && found.prod)
       : db.products.find((x) => x.id === (it && it.productId));
     if (!prod) return { errorStatus: 404, error: code ? `商品バーコード「${code}」の商品は見つかりませんでした` : '商品が見つかりません' };
+    const variant = code ? found.variant : findVariant(prod, (it && it.variantId) || '');
+    if (!variant) return { errorStatus: 400, error: `「${prod.name}」の状態が見つかりません` };
     if (prod.prizeFor) return { errorStatus: 400, error: `「${prod.name}」はオークション落札分のため店頭レジで販売できません` };
     if (prod.linkDraft || (prod.linkKey && !prod.priceSet)) return { errorStatus: 400, error: `「${prod.name}」は販売価格未設定の下書きのため店頭レジで販売できません。連携商品一覧で価格を設定して公開してください` };
     const qty = Number(it.qty);
-    if (!Number.isInteger(qty) || qty < 1 || qty > 999) return { errorStatus: 400, error: `「${prod.name}」の数量が不正です` };
-    merged.set(prod.id, { prod, qty: (merged.get(prod.id) ? merged.get(prod.id).qty : 0) + qty });
+    if (!Number.isInteger(qty) || qty < 1 || qty > 999) return { errorStatus: 400, error: `「${orderItemName(prod, variant)}」の数量が不正です` };
+    const key = prod.id + '\u0000' + variant.id;
+    merged.set(key, { prod, variant, qty: (merged.get(key) ? merged.get(key).qty : 0) + qty });
   }
-  for (const { prod, qty } of merged.values()) {
-    if (qty > prod.stock) return { errorStatus: 400, error: `「${prod.name}」の在庫が不足しています（在庫 ${prod.stock} 点・会計 ${qty} 点）。数量を減らすか在庫を直してください` };
+  for (const { prod, variant, qty } of merged.values()) {
+    if (qty > Number(variant.stock || 0)) return { errorStatus: 400, error: `「${orderItemName(prod, variant)}」の在庫が不足しています（在庫 ${variant.stock} 点・会計 ${qty} 点）。数量を減らすか在庫を直してください` };
   }
   // 会員の紐付け（任意）：会員番号（バーコード読取）または会員IDで指定する
   let member = null;
@@ -6986,9 +7307,10 @@ function prepareRegisterSale(b) {
     if (pointsOnlyPoints > bal) return { errorStatus: 400, error: `ポイントが不足しています（必要 ${pointsOnlyPoints.toLocaleString('ja-JP')} ポイント・残高 ${bal.toLocaleString('ja-JP')} ポイント）` };
   }
   const siteTaxMode = taxModeOf(db.settings.taxMode);
-  const items = [...merged.values()].map(({ prod, qty }) => ({
-    productId: prod.id, name: prod.name, qty,
-    unitPrice: prod.pointsOnly ? 0 : effectivePrice(prod), image: prod.image || '',
+  const items = [...merged.values()].map(({ prod, variant, qty }) => ({
+    productId: prod.id, variantId: variant.id, variantName: variant.name || '',
+    name: orderItemName(prod, variant), qty,
+    unitPrice: prod.pointsOnly ? 0 : variantEffectivePrice(variant), image: prod.image || '',
     taxMode: prod.pointsOnly ? 'incl' : effectiveTaxMode(prod, siteTaxMode),
     pointsOnly: !!prod.pointsOnly,
     requiredPoints: prod.pointsOnly ? (Number.isInteger(prod.requiredPoints) && prod.requiredPoints > 0 ? prod.requiredPoints : 0) : 0,
@@ -7006,8 +7328,9 @@ function prepareRegisterSale(b) {
 function finalizeRegisterSale(prep, paymentMethod, stripePaymentIntentId) {
   for (const it of prep.items) {
     const prod = db.products.find((x) => x.id === it.productId);
-    if (!prod || it.qty > prod.stock) {
-      return { error: `「${it.name}」の在庫が不足しています（在庫 ${prod ? prod.stock : 0} 点・会計 ${it.qty} 点）。数量を減らすか在庫を直してください` };
+    const variant = prod ? findVariant(prod, it.variantId || '') : null;
+    if (!prod || !variant || it.qty > Number(variant.stock || 0)) {
+      return { error: `「${it.name}」の在庫が不足しています（在庫 ${variant ? variant.stock : 0} 点・会計 ${it.qty} 点）。数量を減らすか在庫を直してください` };
     }
   }
   const member = prep.member;
@@ -7307,10 +7630,23 @@ function productFromBody(b, base) {
   const p = base || {};
   if (b.name !== undefined) p.name = String(b.name).trim();
   if (b.category !== undefined) p.category = String(b.category).trim();
-  if (b.price !== undefined) p.price = yen(b.price);
-  if (b.salePrice !== undefined) p.salePrice = optPriceOrNull(b.salePrice);
-  if (b.stock !== undefined) p.stock = Math.max(0, parseInt(b.stock, 10) || 0);
-  if (b.condition !== undefined) p.condition = String(b.condition);
+  if (b.rarity !== undefined) p.rarity = String(b.rarity).trim().slice(0, 100);
+  if (b.productCode !== undefined) p.productCode = String(b.productCode).trim().slice(0, 100);
+  if (b.series !== undefined) p.series = String(b.series).trim().slice(0, 100);
+  if (b.variants !== undefined) {
+    // 状態別価格・在庫（検証は呼び出し側の validateProductLimits で済ませる）
+    const parsed = parseVariantsInput(b.variants, p);
+    if (!parsed.error) p.variants = parsed.variants;
+  } else if (b.price !== undefined || b.salePrice !== undefined || b.stock !== undefined || b.condition !== undefined) {
+    // 旧形式（単一価格・在庫・状態）：先頭状態へ反映する（単一状態商品は従来どおり）
+    ensureProductVariants(p);
+    const v = p.variants[0];
+    if (b.price !== undefined) v.price = yen(b.price);
+    if (b.salePrice !== undefined) v.salePrice = optPriceOrNull(b.salePrice);
+    if (b.stock !== undefined) v.stock = Math.max(0, parseInt(b.stock, 10) || 0);
+    if (b.condition !== undefined && p.variants.length === 1) v.name = String(b.condition).trim().slice(0, 50);
+  }
+  if (Array.isArray(p.variants) && p.variants.length) syncProductAggregates(p);
   if (b.description !== undefined) p.description = String(b.description);
   if (b.newBadge !== undefined) {
     if (!b.newBadge) { p.newBadge = false; p.newBadgeAt = null; }
@@ -7341,7 +7677,11 @@ function productFromBody(b, base) {
   return p;
 }
 /* 個数制限・ランク制限・梱包料金の入力検証（不正値は保存前に400で弾く） */
-function validateProductLimits(b) {
+function validateProductLimits(b, base) {
+  if (b.variants !== undefined) {
+    const parsed = parseVariantsInput(b.variants, base || {});
+    if (parsed.error) return parsed.error;
+  }
   for (const k of ['maxQtyPerOrder', 'maxQtyPerMember', 'smallDeliveryQtyThreshold']) {
     if (b[k] !== undefined && b[k] !== '' && b[k] !== null) {
       const v = Number(b[k]);
@@ -7376,10 +7716,10 @@ route('POST', '/api/admin/products', async (req, res) => {
   const b = await readBody(req);
   if (!b.name || !String(b.name).trim()) return send(res, 400, { ok: false, error: '商品名が必要です' });
   if (b.taxMode !== undefined && !PRODUCT_TAX_MODES.includes(b.taxMode)) return send(res, 400, { ok: false, error: '消費税の区分が不正です' });
-  const limitErr = validateProductLimits(b);
+  const limitErr = validateProductLimits(b, null);
   if (limitErr) return send(res, 400, { ok: false, error: limitErr });
   const p = productFromBody(b, {
-    id: uid(), name: '', category: '', price: 0, salePrice: null, stock: 0,
+    id: uid(), name: '', category: '', rarity: '', productCode: '', series: '', price: 0, salePrice: null, stock: 0,
     condition: '', description: '', newBadge: false, noSmallDelivery: false, parcelSize: 'small', taxMode: '',
     maxQtyPerOrder: 0, maxQtyPerMember: 0, minRank: '', smallDeliveryQtyThreshold: 0,
     packingFeeMode: '', packingFee: 0, allowedDeliveryMethodIds: null, pointsOnly: false, requiredPoints: 0, active: true, image: imageUrlOrEmpty(b.image),
@@ -7390,8 +7730,9 @@ route('POST', '/api/admin/products', async (req, res) => {
     try { p.image = await fetchImageToUploads(b.imageUrl, 'product-' + p.id); }
     catch (e) { return send(res, 400, { ok: false, error: '画像URLから読み込めませんでした：' + e.message }); }
   }
-  // 商品バーコードは登録時に自動発行する（入力での指定・変更は受け付けない）
-  p.barcode = nextProductBarcode();
+  // 商品バーコードは登録時に自動発行する（入力での指定・変更は受け付けない）。
+  // 状態ごとのバーコードもここで発行し、先頭状態が商品バーコードになる
+  ensureProductVariants(p); // 先頭状態のバーコードが商品バーコードになる
   db.products.push(p); saveDB();
   send(res, 200, { ok: true, product: adminProduct(p) });
 });
@@ -7402,14 +7743,16 @@ route('PUT', '/api/admin/products/:id', async (req, res, p) => {
   const b = await readBody(req);
   if (b.name !== undefined && !String(b.name).trim()) return send(res, 400, { ok: false, error: '商品名が必要です' });
   if (b.taxMode !== undefined && !PRODUCT_TAX_MODES.includes(b.taxMode)) return send(res, 400, { ok: false, error: '消費税の区分が不正です' });
-  const limitErr = validateProductLimits(b);
+  const limitErr = validateProductLimits(b, prod);
   if (limitErr) return send(res, 400, { ok: false, error: limitErr });
   const priceBefore = effectivePrice(prod);
   productFromBody(b, prod);
+  ensureProductVariants(prod); // 新しく増えた状態へバーコードを発行し集計値を同期する
   if (effectivePrice(prod) !== priceBefore) recordPriceChange(prod, '価格を変更', priceBefore, effectivePrice(prod));
   // 連携下書きは価格が決まるまで公開できない。価格入力で priceSet、公開操作で下書き解除
   if (prod.linkKey) {
     if (b.price !== undefined && yen(b.price) >= 1) prod.priceSet = true;
+    if (Array.isArray(b.variants) && b.variants.some((v) => v && Number(v.price) >= 1)) prod.priceSet = true;
     if (prod.pointsOnly && Number.isInteger(prod.requiredPoints) && prod.requiredPoints >= 1) prod.priceSet = true;
     if (prod.active && prod.priceSet) prod.linkDraft = false;
     if (prod.active && !prod.priceSet) prod.active = false;
@@ -7573,21 +7916,39 @@ route('POST', '/api/admin/products/markdown', async (req, res) => {
     if (prod.prizeFor) { skipped.push({ id, name: prod.name, reason: 'オークション落札分は対象外です' }); continue; }
     if (prod.priceSet === false) { skipped.push({ id, name: prod.name, reason: '価格未設定の下書きは対象外です' }); continue; }
     if (prod.pointsOnly) { skipped.push({ id, name: prod.name, reason: 'ポイント限定商品は対象外です' }); continue; }
-    const cur = effectivePrice(prod);
-    let target;
-    if (mode === 'clear') {
-      if (prod.salePrice == null) { skipped.push({ id, name: prod.name, reason: 'セール価格が設定されていません' }); continue; }
-      target = null;
-    } else {
-      target = markdownTargetPrice(prod, mode, value, rounding);
-      if (target == null || target < 1) { skipped.push({ id, name: prod.name, reason: '値下げ後の価格が1円未満になります' }); continue; }
-      if (target >= yen(prod.price)) { skipped.push({ id, name: prod.name, reason: '通常価格以上になるため値下げになりません' }); continue; }
-      if (target === cur) { skipped.push({ id, name: prod.name, reason: '価格が変わりません' }); continue; }
+    // 状態ごとに値下げする（%引き・円引きは状態ごとの現在価格から、固定額は全状態に同額。
+    // 通常価格以上になる状態・変わらない状態はその状態だけ対象外にする）
+    const variantChanges = [];
+    for (const v of variantsOf(prod)) {
+      const cur = variantEffectivePrice(v);
+      let target;
+      if (mode === 'clear') {
+        if (v.salePrice == null) continue;
+        target = null;
+      } else {
+        target = markdownTargetPrice(v, mode, value, rounding);
+        if (target == null || target < 1 || target >= yen(v.price) || target === cur) continue;
+      }
+      variantChanges.push({ variantId: v.id, variantName: v.name || '', price: yen(v.price),
+        currentPrice: cur, prevSalePrice: v.salePrice == null ? null : yen(v.salePrice),
+        newSalePrice: target, afterPrice: target == null ? yen(v.price) : target });
     }
-    const after = target == null ? yen(prod.price) : target;
-    items.push({ id, name: prod.name, price: yen(prod.price), currentPrice: cur,
-      prevSalePrice: prod.salePrice == null ? null : yen(prod.salePrice), newSalePrice: target,
-      afterPrice: after, discountPercent: yen(prod.price) > 0 ? Math.round((1 - after / yen(prod.price)) * 100) : 0 });
+    if (!variantChanges.length) {
+      skipped.push({ id, name: prod.name, reason: mode === 'clear'
+        ? 'セール価格が設定されていません' : '値下げできる状態がありません（通常価格以上・価格が変わらない等）' });
+      continue;
+    }
+    const curMin = Math.min(...variantsOf(prod).map(variantEffectivePrice));
+    const afterMin = Math.min(...variantsOf(prod).map((v) => {
+      const c = variantChanges.find((x) => x.variantId === v.id);
+      return c ? c.afterPrice : variantEffectivePrice(v);
+    }));
+    const cheap = cheapestVariant(prod);
+    items.push({ id, name: prod.name, price: yen(cheap.price), currentPrice: curMin,
+      prevSalePrice: cheap.salePrice == null ? null : yen(cheap.salePrice),
+      newSalePrice: (variantChanges.find((x) => x.variantId === cheap.id) || {}).newSalePrice ?? (cheap.salePrice == null ? null : yen(cheap.salePrice)),
+      afterPrice: afterMin, variants: variantChanges,
+      discountPercent: yen(cheap.price) > 0 ? Math.round((1 - afterMin / yen(cheap.price)) * 100) : 0 });
   }
   if (b.dryRun === true) {
     return send(res, 200, { ok: true, dryRun: true, label, count: items.length, items, skipped, markdownUndo: markdownUndoView() });
@@ -7598,8 +7959,14 @@ route('POST', '/api/admin/products/markdown', async (req, res) => {
   const snapshot = [];
   for (const it of items) {
     const prod = db.products.find((x) => x.id === it.id);
-    snapshot.push({ id: it.id, prevSalePrice: it.prevSalePrice, newSalePrice: it.newSalePrice });
-    prod.salePrice = it.newSalePrice;
+    ensureProductVariants(prod);
+    snapshot.push({ id: it.id, prevSalePrice: it.prevSalePrice, newSalePrice: it.newSalePrice,
+      variants: it.variants.map((c) => ({ variantId: c.variantId, prevSalePrice: c.prevSalePrice, newSalePrice: c.newSalePrice })) });
+    for (const c of it.variants) {
+      const v = prod.variants.find((x) => x.id === c.variantId);
+      if (v) v.salePrice = c.newSalePrice;
+    }
+    syncProductAggregates(prod);
     recordPriceChange(prod, label, it.currentPrice, it.afterPrice);
   }
   if (!Array.isArray(db.markdownHistory)) db.markdownHistory = [];
@@ -7621,16 +7988,27 @@ route('POST', '/api/admin/products/markdown/undo', async (req, res) => {
   for (const it of h.items) {
     const prod = db.products.find((x) => x.id === it.id);
     if (!prod) { skipped.push({ id: it.id, reason: '商品が見つかりません' }); continue; }
-    const curSale = prod.salePrice == null ? null : yen(prod.salePrice);
-    if (curSale !== it.newSalePrice) { skipped.push({ id: it.id, name: prod.name, reason: 'その後に価格が変更されているため戻しませんでした' }); continue; }
+    ensureProductVariants(prod);
+    // 状態別スナップショットがあれば状態ごとに、旧形式は先頭状態で戻す
+    const changes = Array.isArray(it.variants) && it.variants.length ? it.variants
+      : [{ variantId: prod.variants[0].id, prevSalePrice: it.prevSalePrice, newSalePrice: it.newSalePrice }];
+    const stale = changes.some((c) => {
+      const v = prod.variants.find((x) => x.id === c.variantId);
+      return !v || (v.salePrice == null ? null : yen(v.salePrice)) !== c.newSalePrice;
+    });
+    if (stale) { skipped.push({ id: it.id, name: prod.name, reason: 'その後に価格が変更されているため戻しませんでした' }); continue; }
     const before = effectivePrice(prod);
-    prod.salePrice = it.prevSalePrice;
+    for (const c of changes) {
+      const v = prod.variants.find((x) => x.id === c.variantId);
+      if (v) v.salePrice = c.prevSalePrice;
+    }
+    syncProductAggregates(prod);
     recordPriceChange(prod, (h.label || '一括値下げ') + 'を取り消し', before, effectivePrice(prod));
     updated.push(prod);
   }
   saveDB();
   send(res, 200, { ok: true, label: h.label || '', count: updated.length, skipped,
-    products: updated.map(adminProduct), markdownUndo: markdownUndoView() });
+    products: updated.map((p) => adminProduct(p)), markdownUndo: markdownUndoView() });
 });
 /* 商品一覧からのインライン価格変更（通常価格＋セール価格だけを保存する） */
 route('POST', '/api/admin/products/:id/price', async (req, res, p) => {
@@ -7651,9 +8029,14 @@ route('POST', '/api/admin/products/:id/price', async (req, res, p) => {
     }
     if (salePrice >= price) return send(res, 400, { ok: false, error: 'セール価格は通常価格より安くしてください' });
   }
+  ensureProductVariants(prod);
+  if (prod.variants.length > 1) {
+    return send(res, 400, { ok: false, error: '状態が複数ある商品は、編集画面で状態ごとに価格を変更してください' });
+  }
   const before = effectivePrice(prod);
-  prod.price = price;
-  prod.salePrice = salePrice;
+  prod.variants[0].price = price;
+  prod.variants[0].salePrice = salePrice;
+  syncProductAggregates(prod);
   // 連携下書きは価格が決まるまで公開できない（編集画面と同じ扱い）
   if (prod.linkKey) {
     if (price >= 1) prod.priceSet = true;
@@ -8283,6 +8666,10 @@ function deliveryMethodFromBody(b, base) {
   if (b.packingFee !== undefined && b.packingFee !== '' && b.packingFee !== null) d.packingFee = Number(b.packingFee);
   if (b.small !== undefined) d.small = !!b.small;
   if (b.active !== undefined) d.active = !!b.active;
+  // 説明文（補償等）。指定があればそのまま保存（空欄＝表示なし）。
+  // 新規追加で未指定のときだけ、方法名から初期値を入れる
+  if (b.description !== undefined) d.description = normalizeDeliveryDescription(b.description);
+  else if (d.description === undefined) d.description = defaultDeliveryDescription(d);
   // 宅急便コンパクトは専用BOX前提のため、種類・小型扱い・サイズ別表は固定する
   // （名前・エリア別送料・梱包料金・有効／無効は管理画面で編集できる）
   if (isCompactDeliveryMethod(d)) { d.compact = true; d.type = 'regional'; d.small = true; d.sizeTable = null; }
@@ -9012,28 +9399,44 @@ route('POST', '/api/admin/cloudprnt/print-labels', async (req, res) => {
   const b = await readBody(req);
   const r = cloudPrntRole('label');
   if (!r || !r.enabled) return send(res, 400, { ok: false, error: 'ラベルプリンターが無効です。店舗情報のCloudPRNT設定で有効にしてください' });
-  let products;
+  // ラベルは状態ごとに別項目。items:[{id,variantId}]／productIds（その商品の全状態）／
+  // all=true（在庫のある全状態。売り切れ状態は対象外という従来ルール）を受け付ける
+  let targets;
   if (b.all === true) {
-    products = db.products.filter((x) => !x.prizeFor && Number(x.stock || 0) > 0); // 全商品送信でも売り切れ（在庫0）は対象外
+    targets = db.products.filter((x) => !x.prizeFor)
+      .flatMap((prod) => variantsOf(prod).filter((v) => Number(v.stock || 0) > 0).map((variant) => ({ prod, variant })));
+  } else if (Array.isArray(b.items) && b.items.length) {
+    targets = [];
+    for (const it of b.items) {
+      const prod = db.products.find((x) => x.id === (it && (it.id || it.productId)));
+      if (!prod) return send(res, 404, { ok: false, error: '商品が見つかりません' });
+      const variant = findVariant(prod, (it && it.variantId) || '');
+      if (!variant) return send(res, 400, { ok: false, error: `「${prod.name}」の状態が見つかりません` });
+      if (!targets.some((t) => t.prod === prod && t.variant === variant)) targets.push({ prod, variant });
+    }
   } else if (Array.isArray(b.productIds)) {
-    products = [];
+    targets = [];
     for (const id of b.productIds) {
       const prod = db.products.find((x) => x.id === id);
       if (!prod) return send(res, 404, { ok: false, error: '商品が見つかりません' });
-      if (!products.includes(prod)) products.push(prod);
+      for (const variant of variantsOf(prod)) {
+        if (!targets.some((t) => t.prod === prod && t.variant === variant)) targets.push({ prod, variant });
+      }
     }
   } else {
     return send(res, 400, { ok: false, error: '印刷する商品を指定してください' });
   }
-  if (!products.length) return send(res, 400, { ok: false, error: '印刷できる商品がありません（商品を選んでください）' });
-  if (products.length > 200) return send(res, 400, { ok: false, error: '一度に印刷できるラベルは200件までです' });
+  if (!targets.length) return send(res, 400, { ok: false, error: '印刷できる商品がありません（商品を選んでください）' });
+  if (targets.length > 200) return send(res, 400, { ok: false, error: '一度に印刷できるラベルは200件までです' });
   const jobs = [];
   const labelBefore = [];
-  for (const prod of products) {
-    if (!prod.barcode) continue;
-    const built = buildProductLabel(prod);
-    const job = enqueuePrintJob('label', 'product-label', '商品ラベル：' + prod.name, built.buffer, built.textPreview);
-    if (job) { jobs.push(printJobView(job)); labelBefore.push(labelSnapshotOf(prod)); markLabelPrinted(prod); } // 送信（キュー投入）成功時点で印刷済みとして記録
+  for (const { prod, variant } of targets) {
+    if (!variant.barcode) continue;
+    ensureProductVariants(prod);
+    const v = prod.variants.find((x) => x.id === variant.id) || variant;
+    const built = buildProductLabel(prod, v);
+    const job = enqueuePrintJob('label', 'product-label', '商品ラベル：' + orderItemName(prod, v), built.buffer, built.textPreview);
+    if (job) { jobs.push(printJobView(job)); labelBefore.push(labelSnapshotOf(prod, v)); markLabelPrinted(prod, undefined, v); } // 送信（キュー投入）成功時点で印刷済みとして記録
   }
   if (!jobs.length) return send(res, 400, { ok: false, error: 'バーコードが発行された商品がありません' });
   pushLabelHistory('print', labelBefore);
@@ -9051,23 +9454,26 @@ route('POST', '/api/admin/labels/mark-printed', async (req, res) => {
   const updated = [];
   const labelBefore = [];
   for (const it of b.items) {
-    const prod = db.products.find((x) => x.id === (it && it.id));
+    const prod = db.products.find((x) => x.id === (it && (it.id || it.productId)));
     if (!prod) return send(res, 404, { ok: false, error: '商品が見つかりません' });
-    if (prod.prizeFor || !prod.barcode) continue;
-    if (!labelBefore.some((x) => x.id === prod.id)) labelBefore.push(labelSnapshotOf(prod));
+    if (prod.prizeFor) continue;
+    ensureProductVariants(prod);
+    const variant = findVariant(prod, (it && it.variantId) || '');
+    if (!variant || !variant.barcode) continue;
+    if (!labelBefore.some((x) => x.id === prod.id && x.variantId === variant.id)) labelBefore.push(labelSnapshotOf(prod, variant));
     let price;
     if (it.price === null) price = null;
     else if (it.price !== undefined) {
       if (!Number.isInteger(it.price) || it.price < 0) return send(res, 400, { ok: false, error: '印字価格が不正です' });
       price = it.price;
     }
-    markLabelPrinted(prod, price);
-    updated.push(adminProduct(prod));
+    markLabelPrinted(prod, price, variant);
+    if (!updated.some((u) => u.id === prod.id)) updated.push(adminProduct(prod));
   }
   if (!updated.length) return send(res, 400, { ok: false, error: 'ラベル印刷の対象商品がありません' });
   pushLabelHistory('print', labelBefore);
   saveDB();
-  send(res, 200, { ok: true, count: updated.length, products: updated, labelUndo: labelUndoView() });
+  send(res, 200, { ok: true, count: labelBefore.length, products: updated, labelUndo: labelUndoView() });
 });
 
 /* ラベル印刷記録をリセットして「未印刷」に戻す（店舗管理のみ）。
@@ -9076,22 +9482,41 @@ route('POST', '/api/admin/labels/mark-printed', async (req, res) => {
 route('POST', '/api/admin/labels/reset', async (req, res) => {
   if (!needAdmin(req, res)) return;
   const b = await readBody(req);
-  const raw = Array.isArray(b.ids) ? b.ids : (Array.isArray(b.productIds) ? b.productIds : []);
-  const ids = [...new Set(raw.map((x) => String(x)))];
-  if (!ids.length) return send(res, 400, { ok: false, error: 'リセットする商品を指定してください' });
-  if (ids.length > 1000) return send(res, 400, { ok: false, error: '一度にリセットできるのは1000件までです' });
+  // items:[{id,variantId}]（状態別）／ids・productIds（その商品の全状態）を受け付ける
   const targets = [];
-  for (const id of ids) {
-    const prod = db.products.find((x) => x.id === id);
-    if (!prod) return send(res, 404, { ok: false, error: '商品が見つかりません' });
-    if (!prod.prizeFor) targets.push(prod);
+  if (Array.isArray(b.items) && b.items.length) {
+    if (b.items.length > 1000) return send(res, 400, { ok: false, error: '一度にリセットできるのは1000件までです' });
+    for (const it of b.items) {
+      const prod = db.products.find((x) => x.id === (it && (it.id || it.productId)));
+      if (!prod) return send(res, 404, { ok: false, error: '商品が見つかりません' });
+      if (prod.prizeFor) continue;
+      ensureProductVariants(prod);
+      const variant = findVariant(prod, (it && it.variantId) || '');
+      if (variant && !targets.some((t) => t.prod === prod && t.variant === variant)) targets.push({ prod, variant });
+    }
+  } else {
+    const raw = Array.isArray(b.ids) ? b.ids : (Array.isArray(b.productIds) ? b.productIds : []);
+    const ids = [...new Set(raw.map((x) => String(x)))];
+    if (!ids.length) return send(res, 400, { ok: false, error: 'リセットする商品を指定してください' });
+    if (ids.length > 1000) return send(res, 400, { ok: false, error: '一度にリセットできるのは1000件までです' });
+    for (const id of ids) {
+      const prod = db.products.find((x) => x.id === id);
+      if (!prod) return send(res, 404, { ok: false, error: '商品が見つかりません' });
+      if (prod.prizeFor) continue;
+      ensureProductVariants(prod);
+      for (const variant of prod.variants) targets.push({ prod, variant });
+    }
   }
-  const changed = targets.filter((prod) => prod.labelPrintedAt || prod.labelPrintedPrice != null);
-  const labelBefore = changed.map(labelSnapshotOf);
-  for (const prod of changed) { prod.labelPrintedAt = null; prod.labelPrintedPrice = null; }
+  const changed = targets.filter(({ variant }) => variant.labelPrintedAt || variant.labelPrintedPrice != null);
+  const labelBefore = changed.map(({ prod, variant }) => labelSnapshotOf(prod, variant));
+  for (const { prod, variant } of changed) {
+    variant.labelPrintedAt = null; variant.labelPrintedPrice = null;
+    syncProductAggregates(prod);
+  }
   pushLabelHistory('reset', labelBefore);
   saveDB();
-  send(res, 200, { ok: true, count: changed.length, products: targets.map(adminProduct), labelUndo: labelUndoView() });
+  const targetProducts = [...new Set(targets.map((t) => t.prod))];
+  send(res, 200, { ok: true, count: changed.length, products: targetProducts.map((p) => adminProduct(p)), labelUndo: labelUndoView() });
 });
 
 /* ラベル印刷記録の直前の変更（印刷記録／リセット）を1つ戻す（店舗管理のみ）。
@@ -9105,9 +9530,12 @@ route('POST', '/api/admin/labels/undo', async (req, res) => {
   for (const it of h.items) {
     const prod = db.products.find((x) => x.id === it.id);
     if (!prod) continue;
-    prod.labelPrintedAt = typeof it.at === 'string' ? it.at : null;
-    prod.labelPrintedPrice = Number.isInteger(it.price) ? it.price : null;
-    updated.push(adminProduct(prod));
+    ensureProductVariants(prod);
+    const variant = (it.variantId && prod.variants.find((x) => x.id === it.variantId)) || prod.variants[0];
+    variant.labelPrintedAt = typeof it.at === 'string' ? it.at : null;
+    variant.labelPrintedPrice = Number.isInteger(it.price) ? it.price : null;
+    syncProductAggregates(prod);
+    if (!updated.some((u) => u.id === prod.id)) updated.push(adminProduct(prod));
   }
   saveDB();
   send(res, 200, { ok: true, count: updated.length, undoneType: h.type, products: updated, labelUndo: labelUndoView() });
