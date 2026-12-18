@@ -3846,13 +3846,16 @@ function messageTemplateText(key,order,methods,area){
       if(diff>0)diffText='送料の差額は'+diff.toLocaleString('ja-JP')+'円です。';
       else diffText='送料の差額はかかりません。';
     }
-    return 'ご注文ありがとうございます。'+(count>0?count+'点':'◯点')+'ご購入いただいたため、'+current+'には入らず、60サイズ（'+suggestedName+'）への変更をお願いできますでしょうか。'+diffText+'ご了承いただけましたら、このメッセージにご返信ください。';
+    return (count>0?count+'点':'◯点')+'ご購入いただいたため、'+current+'には入らず、60サイズ（'+suggestedName+'）への変更をお願いできますでしょうか。'+diffText+'ご了承いただけましたら、このメッセージにご返信ください。';
   }
   if(key==='shipping-delay'){
-    return 'ご注文ありがとうございます。注文番号'+orderNumber+'の商品につきまして、発送が予定より遅れており、誠に申し訳ございません。発送が完了しましたら、改めてご連絡いたします。今しばらくお待ちいただけますと幸いです。';
+    return '注文番号'+orderNumber+'の商品につきまして、発送が予定より遅れており、誠に申し訳ございません。発送が完了しましたら、改めてご連絡いたします。今しばらくお待ちいただけますと幸いです。';
+  }
+  if(key==='shipping-tomorrow'){
+    return '本日発送予定とお伝えしておりましたが、発送が明日になってしまいます。お待たせしてしまい、申し訳ございません。発送しましたら追跡番号とあわせてご連絡いたします。';
   }
   if(key==='address-check'){
-    return 'ご注文ありがとうございます。注文番号'+orderNumber+'のお届け先住所の確認のため、ご連絡いたしました。ご登録の住所にお間違いがないか、このメッセージにご返信いただけますでしょうか。よろしくお願いいたします。';
+    return '注文番号'+orderNumber+'のお届け先住所の確認のため、ご連絡いたしました。ご登録の住所にお間違いがないか、このメッセージにご返信いただけますでしょうか。よろしくお願いいたします。';
   }
   return '';
 }
@@ -3860,6 +3863,7 @@ function messageTemplateSubject(key,order){
   const orderNumber=order&&order.number?'（注文番号 '+order.number+'）':'';
   if(key==='shipping-change')return '配送方法変更のお願い'+orderNumber;
   if(key==='shipping-delay')return '発送遅延のお詫び'+orderNumber;
+  if(key==='shipping-tomorrow')return '発送日変更のお詫び'+orderNumber;
   if(key==='address-check')return 'お届け先住所のご確認'+orderNumber;
   return '';
 }
@@ -4098,6 +4102,7 @@ function adminMessageComposerHtml(prefix,orderId,memberId,memberOrders){
       <option value="">定型文を選ぶ</option>
       <option value="shipping-change">配送方法の変更（レターパック→60サイズ）</option>
       <option value="shipping-delay">発送遅延のお詫び</option>
+      <option value="shipping-tomorrow">発送が明日になる</option>
       <option value="address-check">お届け先住所の確認</option>
     </select>
     <label>件名（任意）</label><input id="${prefix}-subject" maxlength="100" placeholder="例：配送方法変更のお願い">
