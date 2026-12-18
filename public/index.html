@@ -1317,7 +1317,7 @@ tr.memberExact td{background:var(--acc-soft)}
           <button class="btn primary" id="sSave">設定を保存</button>
         </div>
         <h3>配送方法</h3>
-        <p class="mut">配送方法ごとに「地域別（エリア別送料表）／全国一律／無料」と有効／無効、梱包料金（1注文につき1回。初期値は小型配送50円・大型配送160円・店頭受取0円）を設定できます。地域別の送料は、発送元に合わせた初期値をボタンで一括入力できます（初期値は目安です。実際の送料に合わせて変更してください）。商品ごとに梱包料金の追加・指定もできます（商品の登録・編集欄）。宅配便・ゆうパック等の地域別方法では「サイズ別送料」を有効にすると、荷物サイズ（60〜160）×エリアで送料を設定できます。宅配便の初期値はヤマト宅急便（関西発・キャッシュレス決済・税込）の公式運賃です（2026-12-17確認。東北は北東北運賃、東海は中部運賃。持込割引100円・同一県内運賃は未反映）。発送元が関西以外の場合や契約料金がある場合は表を編集してください。ゆうパックの初期値は日本郵便「ゆうパック基本運賃表（兵庫）」の公式運賃です（2026-12-17確認。関西エリアは兵庫県を含むため、兵庫宛のみの安い運賃ではなく近畿（兵庫除く）の運賃を使っています）。その他の地域別方法の初期値は現在のエリア別送料を全サイズにコピーしたものなので、実際の料金に合わせて確認・変更してください（要確認）。注文の荷物サイズは、60サイズ以上の商品を体積単位（60＝1、80＝2、100＝4、120＝8、140＝16、160＝32）で合算して決まります（上の「合算でサイズアップ」設定。初期値は有効、最大160サイズ）。小型商品は60サイズ以上の商品と一緒なら5個で1単位、小型のみなら3個で1単位として数えます（小型のみ3〜5個で60サイズ扱い、6個で80サイズ扱い）。</p>
+        <p class="mut">配送方法ごとに「地域別（エリア別送料表）／全国一律／無料」と有効／無効、梱包料金（1注文につき1回。初期値は小型配送50円・宅急便コンパクト100円（専用BOX代込み想定）・大型配送160円・店頭受取0円）を設定できます。宅急便コンパクトの初期送料はヤマト運輸公式「宅急便運賃一覧表（キャッシュレス決済）」関西発・税込（2026-12-19確認。東北は北東北運賃、東海は中部運賃。専用資材70円は運賃に含まず梱包料金側で想定）で、小型商品のみ・専用BOXに入る大きさまで選べ、配送希望時間帯も受け付けます。地域別の送料は、発送元に合わせた初期値をボタンで一括入力できます（初期値は目安です。実際の送料に合わせて変更してください）。商品ごとに梱包料金の追加・指定もできます（商品の登録・編集欄）。宅配便・ゆうパック等の地域別方法では「サイズ別送料」を有効にすると、荷物サイズ（60〜160）×エリアで送料を設定できます。宅配便の初期値はヤマト宅急便（関西発・キャッシュレス決済・税込）の公式運賃です（2026-12-17確認。東北は北東北運賃、東海は中部運賃。持込割引100円・同一県内運賃は未反映）。発送元が関西以外の場合や契約料金がある場合は表を編集してください。ゆうパックの初期値は日本郵便「ゆうパック基本運賃表（兵庫）」の公式運賃です（2026-12-17確認。関西エリアは兵庫県を含むため、兵庫宛のみの安い運賃ではなく近畿（兵庫除く）の運賃を使っています）。その他の地域別方法の初期値は現在のエリア別送料を全サイズにコピーしたものなので、実際の料金に合わせて確認・変更してください（要確認）。注文の荷物サイズは、60サイズ以上の商品を体積単位（60＝1、80＝2、100＝4、120＝8、140＝16、160＝32）で合算して決まります（上の「合算でサイズアップ」設定。初期値は有効、最大160サイズ）。小型商品は60サイズ以上の商品と一緒なら5個で1単位、小型のみなら3個で1単位として数えます（小型のみ3〜5個で60サイズ扱い、6個で80サイズ扱い）。</p>
         <div id="dmList"></div>
         <div class="card">
           <h4 style="margin:0 0 6px">配送方法を追加</h4>
@@ -1640,7 +1640,7 @@ const deliveryMethodDisplayName=(d,parcelSize)=>{const info=sizeUpInfoOf(parcelS
   return methodHasSizeTable(d)?(info&&info.sizedUp?`${d.name}（合算で${effectiveParcelSizeClient(d,sz)}サイズ扱い）`:`${d.name}（${effectiveParcelSizeClient(d,sz)}サイズ）`):d.name;};
 /* 配送方法の選択肢に出す料金表示（送料＋梱包料金）。サイズ別表のある方法はサイズも出す */
 const deliveryMethodFeeLabel=(d,parcelSize)=>{const info=sizeUpInfoOf(parcelSize);const sz=info?info.effectiveSize:parcelSize;
-  return `${d.type==='regional'?(methodHasSizeTable(d)?`（${effectiveParcelSizeClient(d,sz)}サイズ・地域別送料）`:'（地域別送料）'):d.type==='flat'?`（全国一律 ${yen(d.flatFee)}）`:'（無料）'}${Number(d.packingFee||0)>0?`・梱包料金 ${yen(d.packingFee)}`:'・梱包料金なし'}${d.small?'・小型配送':''}`;};
+  return `${d.type==='regional'?(methodHasSizeTable(d)?`（${effectiveParcelSizeClient(d,sz)}サイズ・地域別送料）`:'（地域別送料）'):d.type==='flat'?`（全国一律 ${yen(d.flatFee)}）`:'（無料）'}${Number(d.packingFee||0)>0?`・梱包料金 ${yen(d.packingFee)}`:'・梱包料金なし'}${d.compact?'・専用BOXに入る大きさまで':d.small?'・小型配送':''}`;};
 /* ---- 商品ごとの発送可能配送方法の制限（表示用。確定判定はサーバー側で行う） ----
    allowedDeliveryMethodIds が null／空＝全て可。配列がある場合はその方法のみ発送可。
    注文ではカート内全商品に共通して許可された方法だけが選べる */
@@ -6372,7 +6372,7 @@ function renderDmList(){
   const box=$('#dmList');
   const typeLabel={regional:'地域別',flat:'全国一律',free:'無料'};
   box.innerHTML=adminData.deliveryMethods.map(d=>`<div class="card" style="margin-bottom:8px">
-    <div class="row" style="justify-content:space-between"><b>${esc(d.name)}</b><span class="mut">${typeLabel[d.type]||d.type}${d.small?'／小型配送':''}／${d.active?'有効':'無効'}</span></div>
+    <div class="row" style="justify-content:space-between"><b>${esc(d.name)}</b><span class="mut">${typeLabel[d.type]||d.type}${d.compact?'／専用BOXに入る大きさまで':d.small?'／小型配送':''}／${d.active?'有効':'無効'}</span></div>
     <label>名前</label><input id="dmn-${d.id}" value="${esc(d.name)}">
     <div class="row">
       <div style="flex:1"><label>種類</label><select id="dmt-${d.id}"><option value="regional" ${d.type==='regional'?'selected':''}>地域別</option><option value="flat" ${d.type==='flat'?'selected':''}>全国一律</option><option value="free" ${d.type==='free'?'selected':''}>無料</option></select></div>
@@ -6381,9 +6381,9 @@ function renderDmList(){
     </div>
     <div id="dmtable-${d.id}" class="${d.type==='regional'?'':'hidden'}">
       ${dmTableInputsHtml(d)}
-      <button class="btn" onclick="fillDmDefaults('${d.id}')">発送元（${esc(adminData.settings.originPrefecture)}）に合わせて送料の初期値を入れる</button>
+      ${d.compact?'<p class="mut">宅急便コンパクトは専用BOXのエリア別送料で計算します（サイズ別送料は使いません）。小型商品のみ・専用BOXに入る大きさまで選べ、配送希望時間帯を受け付けます。</p>':`<button class="btn" onclick="fillDmDefaults('${d.id}')">発送元（${esc(adminData.settings.originPrefecture)}）に合わせて送料の初期値を入れる</button>
       <span class="mut">※押した時だけ上の表に目安の初期値が入ります。保存するまで反映されません。</span>
-      <label style="margin-top:8px"><input type="checkbox" id="dmuse-size-${d.id}" style="width:auto" ${d.sizeTable?'checked':''}> サイズ別送料を使う（宅急便60〜160サイズ×エリア）</label>
+      <label style="margin-top:8px"><input type="checkbox" id="dmuse-size-${d.id}" style="width:auto" ${d.sizeTable?'checked':''}> サイズ別送料を使う（宅急便60〜160サイズ×エリア）</label>`}
       <div id="dmsizetable-${d.id}" class="${d.sizeTable?'':'hidden'}">
         <p class="mut">荷物サイズ（商品ごとに登録。注文では60サイズ以上の商品を合算してサイズが決まる）ごとに送料を設定します。小型商品だけの注文は、合算が有効なら3個で60サイズ扱い、6個で80サイズ扱いになります（1〜2個は60サイズ基準）。チェックを外して保存すると、従来のエリア別送料が全サイズに適用されます。</p>
         <button class="btn" onclick="applyYamatoPreset('${d.id}')">ヤマト宅急便（関西発・キャッシュレス税込）の公式運賃を適用</button>
