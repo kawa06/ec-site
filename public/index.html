@@ -425,6 +425,11 @@ tr.memberExact td{background:var(--acc-soft)}
 .trackScanCandidates .btn{text-align:left;word-break:break-all}
 .trackScanZoom{display:flex;align-items:center;gap:10px;margin:10px 0}
 .trackScanZoom input[type=range]{flex:1;min-height:36px}
+.siteSwitch{display:flex;gap:0;margin:10px 0 2px;border:1px solid var(--line);border-radius:999px;overflow:hidden;background:#fff}
+.siteSwitch>*{flex:1;text-align:center;padding:10px 6px;font-size:14px;font-weight:700;text-decoration:none;color:var(--mut)}
+.siteSwitch .on{background:var(--acc,#c8102e);color:#fff}
+.siteSwitch a:active{opacity:.7}
+.siteSwitch.hidden{display:none}
 </style>
 </head>
 <body>
@@ -444,6 +449,7 @@ tr.memberExact td{background:var(--acc-soft)}
     <button data-view="inquiry">お問い合わせ <span id="drawerInquiryBadge"></span></button>
     <button data-view="mypage" id="mypageBtn">マイページ <span id="drawerMsgBadge"></span></button>
     <button data-view="auth" id="authBtn">会員登録／ログイン</button>
+    <button id="sisterDrawerLink" class="hidden">買取サイトへ移動</button>
     <button data-view="terms">利用規約</button>
     <button data-view="privacy">プライバシーポリシー</button>
     <button id="drawerLogout" class="hidden">ログアウト</button>
@@ -470,6 +476,7 @@ tr.memberExact td{background:var(--acc-soft)}
     <button data-t="aSecMembers">お客様一覧</button>
     <button data-t="aSecSettings">店舗情報・送料設定</button>
     <button data-t="aSecSecurity">セキュリティ</button>
+    <button id="sisterAdminLink" class="hidden">買取サイトの管理画面へ</button>
     <button id="adminBack">お客様画面に戻る</button>
     <button id="adminLogout2">管理ログアウト</button>
   </nav>
@@ -481,6 +488,7 @@ tr.memberExact td{background:var(--acc-soft)}
   <!-- 商品リスト -->
   <section id="view-list">
     <div class="shopHead"><div class="shopNameWrap" id="shopNameWrap"><div class="shopName" id="topShopName" onclick="show('list')">カードショップ</div></div><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
+<div class="siteSwitch hidden" id="siteSwitch"><span class="on">販売サイト</span><a id="sisterSiteLink" href="#">買取サイトへ →</a></div>
     <div class="stickyBar">
       <div class="searchWrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg><input id="q" placeholder="商品名で検索" aria-label="商品名で検索"></div>
       <div class="chipRow" id="catChips"></div>
@@ -1809,6 +1817,19 @@ function show(view){
   syncBottomNav(view);
 }
 document.querySelectorAll('#custNav button[data-view]').forEach(b=>b.onclick=()=>show(b.dataset.view));
+function sisterSiteUrl(pub){
+  const u=pub&&pub.shop&&pub.shop.sisterSiteUrl;
+  if(u)return u.replace(/\/?$/,'/');
+  if(location.hostname==='ec-site-18wo.onrender.com')return 'https://buyback-site.onrender.com/';
+  return '';
+}
+function updateSisterSite(pub){
+  const url=sisterSiteUrl(pub); if(!url)return;
+  const sw=$('#siteSwitch'); if(sw)sw.classList.remove('hidden');
+  const a=$('#sisterSiteLink'); if(a)a.href=url;
+  const d=$('#sisterDrawerLink'); if(d){d.classList.remove('hidden');d.onclick=()=>{location.href=url;};}
+  const ad=$('#sisterAdminLink'); if(ad){ad.classList.remove('hidden');ad.onclick=()=>{location.href=url+'#shop-admin';};}
+}
 $('#shopTitle').onclick=()=>show('list');
 
 /* お客様用メニューのドロワー（商品リスト見出し右の3本線ボタンから右側にスライド表示） */
@@ -1872,6 +1893,7 @@ async function loadPublic(){
   $('#shopTitle').textContent=pub.shop.name+' トレカ販売';
   $('#footShop').textContent=pub.shop.name;
   const tsn=$('#topShopName'); if(tsn)tsn.textContent=pub.shop.name;
+  updateSisterSite(pub);
   renderShopIcon(pub.shop.icon||'');
   renderLegal();
   const dmNames=pub.deliveryMethods.map(d=>d.name).join('／');
