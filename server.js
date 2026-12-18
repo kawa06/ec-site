@@ -298,15 +298,38 @@ function shippingDefaultsForOrigin(originArea) {
   return table;
 }
 
+/* 宅急便コンパクト運賃プリセット（関西発・現金決済・税込）。
+   出典：ヤマト運輸公式「宅急便等運賃一覧表」（現金運賃、2026-12-19確認）。
+   公式区分を当サイト11エリアへ対応付けた：
+   東北＝北東北運賃（南東北より高い安全側）、東海＝中部運賃。
+   専用資材（税込70円）は運賃に含まれないため、梱包料金100円（専用BOX代込み想定）
+   として別途請求する初期値にした。持込割引・契約料金は未反映で管理画面で編集可 */
+const YAMATO_KANSAI_COMPACT_TABLE = {
+  '関西': 650, '北陸': 650, '東海': 650, '中国': 650, '四国': 650,
+  '関東': 710, '信越': 710, '東北': 820, '九州': 710, '北海道': 1040, '沖縄': 870,
+};
+const yamatoKansaiCompactTable = () => ({ ...YAMATO_KANSAI_COMPACT_TABLE });
+const COMPACT_DELIVERY_METHOD_ID = 'dm-takkyubin-compact';
+const isCompactDeliveryMethod = (d) => !!(d && (d.compact === true || d.id === COMPACT_DELIVERY_METHOD_ID));
+function defaultCompactDeliveryMethod() {
+  return { id: COMPACT_DELIVERY_METHOD_ID, name: '宅急便コンパクト', type: 'regional',
+    table: yamatoKansaiCompactTable(), sizeTable: null, flatFee: 0, small: true,
+    compact: true, active: true, packingFee: 100 };
+}
+
 /* 配送方法の初期プリセット（金額は目安の初期値。すべて管理画面で変更・追加・削除できる）。
    type: regional=エリア別送料表 / flat=全国一律 / free=無料。
    small: 小型配送として扱う方法（「小型配送不可」の商品がある注文では選べない）。
-   packingFee: 梱包料金（1注文につき1回。初期値は小型配送50円・大型配送160円・店頭受取0円） */
+   packingFee: 梱包料金（1注文につき1回。初期値は小型配送50円・宅急便コンパクト100円
+   （専用BOX代込み想定）・大型配送160円・店頭受取0円）。
+   compact: 宅急便コンパクト専用フラグ。小型配送ルール（小型商品のみ・個数しきい値・
+   合算サイズアップ時は不可）を適用しつつ、宅配便として配送希望時間帯を受け付ける */
 function defaultDeliveryMethods() {
   const regionalTable = () => ({ ...DEFAULT_SHIPPING_TABLE });
   return [
     { id: 'dm-takkyubin', name: '宅配便', type: 'regional', table: regionalTable(), sizeTable: yamatoKansaiSizeTable(), flatFee: 0, small: false, active: true, packingFee: 160 },
     { id: 'dm-yupack', name: 'ゆうパック', type: 'regional', table: regionalTable(), sizeTable: yuPackHyogoSizeTable(), flatFee: 0, small: false, active: true, packingFee: 160 },
+    defaultCompactDeliveryMethod(),
     { id: 'dm-nekopos', name: 'ネコポス', type: 'flat', table: null, sizeTable: null, flatFee: 385, small: true, active: true, packingFee: 50 },
     { id: 'dm-clickpost', name: 'クリックポスト', type: 'flat', table: null, sizeTable: null, flatFee: 185, small: true, active: true, packingFee: 50 },
     { id: 'dm-letterpack-plus', name: 'レターパックプラス', type: 'flat', table: null, sizeTable: null, flatFee: 600, small: false, active: false, packingFee: 160 },
@@ -333,6 +356,7 @@ const PRODUCT_PACKING_MODES = ['', 'add', 'only', 'none'];
 const productPackingModeOf = (v) => (PRODUCT_PACKING_MODES.includes(v) ? v : '');
 function defaultPackingFeeForMethod(d) {
   if (!d || d.type === 'free') return 0;
+  if (isCompactDeliveryMethod(d)) return 100; // 専用BOX代込み想定（小型梱包材料金）
   return d.small ? 50 : 160;
 }
 function isValidPackingFee(v) {
@@ -480,7 +504,7 @@ const YAMATO_KANSAI_SIZE_TABLE = {
   '160': { '関西': 3014, '北陸': 3014, '東海': 3014, '中国': 3014, '四国': 3014, '関東': 3157, '信越': 3157, '東北': 3476, '九州': 3157, '北海道': 4180, '沖縄': 4675 },
 };
 const yamatoKansaiSizeTable = () => JSON.parse(JSON.stringify(YAMATO_KANSAI_SIZE_TABLE));
-const isTakkyubinMethod = (d) => !!(d && d.type === 'regional' && !d.small && /宅配便|宅急便/.test(String(d.name || '')));
+const isTakkyubinMethod = (d) => !!(d && d.type === 'regional' && !d.small && !isCompactDeliveryMethod(d) && /宅配便|宅急便/.test(String(d.name || '')));
 /* ゆうパックサイズ別運賃プリセット（兵庫発・基本運賃・税込）。
    出典：日本郵便「ゆうパック基本運賃表（兵庫）」
    https://www.post.japanpost.jp/service/domestic/charge/list/yu-pack/28.html
@@ -595,6 +619,7 @@ function defaultDB() {
       shipFrom: '兵庫県',   // 発送元住所（初期値は発送元都道府県のみ）
       originPrefecture: '兵庫県', // 発送元都道府県（送料初期値の計算と表示に使う）
       deliveryMethods: defaultDeliveryMethods(), // 配送方法（地域別／全国一律／無料、管理画面で編集可能）
+      compactDeliveryMethodMigrated: false, // 宅急便コンパクト追加の移行済みフラグ（旧データ補完用。新規作成時はtrueで保存。削除後は復活させない）
       freeShippingThreshold: 0, // 送料無料になる購入金額（0=送料無料設定なし・全配送方法共通）
       smallDeliveryTotalQtyThreshold: 0, // 注文の合計点数がこの数以上で小型配送不可（0=しきい値なし）
       sizeUpEnabled: true, // 合算サイズアップ（60=1単位・80=2・100=4…の体積合算。初期値は有効）
@@ -664,7 +689,7 @@ function loadDB() {
       try { if (fs.existsSync(DB_FILE)) fs.renameSync(DB_FILE, DB_FILE + '.corrupt-' + Date.now()); } catch {}
     }
   }
-  if (!loaded) { db = defaultDB(); db.settings.pointEarnRate300Migrated = true; saveDB(); return; } // 新規は初期値300円のため移行不要
+  if (!loaded) { db = defaultDB(); db.settings.pointEarnRate300Migrated = true; db.settings.compactDeliveryMethodMigrated = true; saveDB(); return; } // 新規は初期値300円・宅急便コンパクト入りプリセットのため移行不要
   db = loaded;
   try {
     db.settings = Object.assign(defaultDB().settings, db.settings);
@@ -901,6 +926,20 @@ function loadDB() {
     db.markdownHistory = db.markdownHistory.filter((h) => h && typeof h === 'object' && Array.isArray(h.items)).slice(-20);
     // 配送方法が壊れていたらプリセットに戻す
     if (!Array.isArray(db.settings.deliveryMethods)) { db.settings.deliveryMethods = defaultDeliveryMethods(); migrated = true; }
+    // 宅急便コンパクトは後から追加した配送方法。既存DBには一度だけ追加する
+    // （同名の方法を手動追加済みの場合は重複させず、その設定を上書きしない。
+    // 管理画面で削除した後はフラグにより再追加しない）
+    if (db.settings.compactDeliveryMethodMigrated !== true) {
+      const hasCompact = db.settings.deliveryMethods.some((d) => d && typeof d === 'object'
+        && (d.id === COMPACT_DELIVERY_METHOD_ID || String(d.name || '').trim() === '宅急便コンパクト'));
+      if (!hasCompact) {
+        const insertAt = db.settings.deliveryMethods.findIndex((d) => d && d.id === 'dm-yupack');
+        if (insertAt >= 0) db.settings.deliveryMethods.splice(insertAt + 1, 0, defaultCompactDeliveryMethod());
+        else db.settings.deliveryMethods.unshift(defaultCompactDeliveryMethod());
+      }
+      db.settings.compactDeliveryMethodMigrated = true;
+      migrated = true;
+    }
     // 配送方法ごとの梱包料金は後から追加した項目。旧データ・不正値は
     // 小型配送50円・大型配送160円・無料（店頭受取等）0円の初期値で補完する
     // （明示的に設定された0円は有効値としてそのまま保持する）
@@ -1455,14 +1494,15 @@ function shippingForOrder(method, subtotal, prefecture, parcelSize) {
 /* ---- 配送希望時間帯（日付指定なし・時間帯のみ） ----
    お客様が注文時に希望時間帯を選べる（任意）。確実にその時間帯に届く保証ではなく、
    画面・メールでは「ご希望に添えない場合があります」と案内する。
-   対象は宅配便・ゆうパック等の地域別（regional）で小型扱いでない方法だけ。
+   対象は宅配便・ゆうパック等の地域別（regional）で小型扱いでない方法と、
+   宅急便コンパクト（小型ルール適用だが宅配便のため時間帯指定可）。
    店頭受取（free）・ネコポス／クリックポスト／レターパック等の全国一律（flat）は対象外 */
 const DELIVERY_TIME_SLOTS = ['午前中', '14〜16時', '16〜18時', '18〜20時', '20〜21時'];
 function deliveryTimeSlotEnabled() {
   return !db || !db.settings || db.settings.deliveryTimeSlotEnabled !== false;
 }
 function deliveryMethodAcceptsTimeSlot(d) {
-  return !!d && d.type === 'regional' && !d.small;
+  return !!d && d.type === 'regional' && (!d.small || isCompactDeliveryMethod(d));
 }
 /* 注文の希望時間帯を検証する。受付OFF・対象外の配送方法では黙って無視（空文字）。
    対象方法で不正な値が来た場合だけエラー文字列を返す */
@@ -1480,7 +1520,7 @@ function deliveryTimeSlotText(order) {
 /* お客様向けの配送方法表現（送料表など金額情報は公開価格なのでそのまま出す） */
 function deliveryMethodPublic(d) {
   return { id: d.id, name: d.name, type: d.type, table: d.table || null, sizeTable: methodSizeTable(d), flatFee: yen(d.flatFee), small: !!d.small, active: !!d.active,
-    packingFee: packingFeeOf(d.packingFee, defaultPackingFeeForMethod(d)),
+    packingFee: packingFeeOf(d.packingFee, defaultPackingFeeForMethod(d)), compact: isCompactDeliveryMethod(d),
     acceptsTimeSlot: deliveryMethodAcceptsTimeSlot(d) };
 }
 function deductStock(order) {
@@ -6194,6 +6234,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.settings.unpaidOrderExpiryHours = 48; // 未払い注文の支払い期限も初期値（48時間）に戻す
   db.settings.stripeFeeRatePercent = 3.6; // 純売上集計の概算手数料率も初期値に戻す
   db.settings.stockRuleV2Migrated = true; // 在庫ルール移行は済んだものとして扱う（リセット後に旧方式の在庫戻しをしない）
+  db.settings.compactDeliveryMethodMigrated = true; // 宅急便コンパクトは初期プリセット／保持設定側で扱い、移行で再追加しない
   db.settings.autoCancelThreadsCompletedMigrated = true; // 強制キャンセル注文のメッセージ完了移行も済んだものとして扱う（再オープン分を完了へ戻さない）
   db.settings.thankYouMessage = DEFAULT_THANK_YOU_MESSAGE; // お礼メッセージも初期文に戻す
   db.settings.packingNotice = DEFAULT_PACKING_NOTICE; // 梱包についてのお知らせも初期文に戻す
@@ -6323,6 +6364,7 @@ route('POST', '/api/admin/clone-reset', async (req, res) => {
   if (!PREFECTURES.includes(s.originPrefecture)) s.originPrefecture = '兵庫県';
   s.shipFrom = s.originPrefecture;
   s.stockRuleV2Migrated = true;
+  s.compactDeliveryMethodMigrated = true; // 残した配送方法を移行で上書き・再追加しない
   s.autoCancelThreadsCompletedMigrated = true;
   s.pointEarnRate300Migrated = true; // 残したポイント付与レートを移行で上書きしない
   db.rankTiers = keptRankTiers;
@@ -8241,6 +8283,9 @@ function deliveryMethodFromBody(b, base) {
   if (b.packingFee !== undefined && b.packingFee !== '' && b.packingFee !== null) d.packingFee = Number(b.packingFee);
   if (b.small !== undefined) d.small = !!b.small;
   if (b.active !== undefined) d.active = !!b.active;
+  // 宅急便コンパクトは専用BOX前提のため、種類・小型扱い・サイズ別表は固定する
+  // （名前・エリア別送料・梱包料金・有効／無効は管理画面で編集できる）
+  if (isCompactDeliveryMethod(d)) { d.compact = true; d.type = 'regional'; d.small = true; d.sizeTable = null; }
   // 梱包料金が未指定・不正値なら初期値（小型50円・大型160円・無料0円）にする
   if (!isValidPackingFee(d.packingFee)) d.packingFee = defaultPackingFeeForMethod(d);
   if (b.table !== undefined && b.table && typeof b.table === 'object') {
@@ -8252,7 +8297,7 @@ function deliveryMethodFromBody(b, base) {
   // サイズ別送料表：null＝無効（従来料金）、オブジェクト＝有効（欠けた分は現在の表で補完）。
   // 地域別以外では使わないため常に null にする
   if (b.sizeTable !== undefined) d.sizeTable = b.sizeTable === null ? null : normalizeSizeTable(b.sizeTable, d.table);
-  if (d.type !== 'regional') d.sizeTable = null;
+  if (d.type !== 'regional' || isCompactDeliveryMethod(d)) d.sizeTable = null;
   else if (d.sizeTable) d.sizeTable = normalizeSizeTable(d.sizeTable, d.table);
   return d;
 }
@@ -8302,6 +8347,7 @@ route('POST', '/api/admin/delivery-methods/:id/yamato-preset', async (req, res, 
   if (!needAdmin(req, res)) return;
   const d = deliveryMethodById(p.id);
   if (!d) return send(res, 404, { ok: false, error: '配送方法が見つかりません' });
+  if (isCompactDeliveryMethod(d)) return send(res, 400, { ok: false, error: '宅急便コンパクトは専用BOXのエリア別送料で計算するため、サイズ別送料は使えません' });
   if (d.type !== 'regional') return send(res, 400, { ok: false, error: 'サイズ別送料は地域別の配送方法にだけ適用できます' });
   d.sizeTable = yamatoKansaiSizeTable();
   saveDB();
