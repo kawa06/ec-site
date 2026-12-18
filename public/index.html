@@ -425,6 +425,24 @@ tr.memberExact td{background:var(--acc-soft)}
 .msgBubble.fromCustomer{align-self:flex-end;background:var(--acc-soft)}
 .unreadBadge{display:inline-block;min-width:20px;padding:0 6px;border-radius:999px;background:var(--acc);color:#fff;font-size:12px;font-weight:700;text-align:center;vertical-align:middle}
 .msgListItem{width:100%;text-align:left;cursor:pointer}
+.compactItem{margin-bottom:8px;padding:0;overflow:hidden}
+.compactHead{display:flex;align-items:center;gap:8px;padding:10px 12px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.compactMain{flex:1;min-width:0}
+.compactTitle{font-weight:700;word-break:break-all}
+.compactSub{color:#666;font-size:13px;margin-top:2px;word-break:break-all}
+.compactChev{flex:none;color:#999;font-size:14px}
+.compactDetail{border-top:1px solid var(--line);padding:10px 12px}
+.compactDetail>.card{border:none;box-shadow:none;padding:0;margin:0}
+.tabRow{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.miniBadge{display:inline-block;padding:1px 7px;border-radius:999px;font-size:12px;font-weight:700;vertical-align:middle;margin-left:4px}
+.miniBadge.warn{background:#fff3e0;color:#b26a00}
+.miniBadge.danger{background:#fdecea;color:#c8102e}
+.miniBadge.ok{background:#e6f4ea;color:#137333}
+.miniBadge.info{background:#e8f0fe;color:#1a56db}
+.miniBadge.gray{background:#eee;color:#666}
+.stBadge{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:700;vertical-align:middle;margin-left:4px}
+.stRecv{background:#fff3e0;color:#b26a00}.stPaid{background:#e6f4ea;color:#137333}
+.stShip{background:#e8f0fe;color:#1a56db}.stDone{background:#eee;color:#666}.stCancel{background:#fdecea;color:#c8102e}
 .bnMsgCount{top:2px;right:calc(50% - 26px)}
 .msgComposer{border-top:1px dashed var(--line);margin-top:10px;padding-top:10px}
 /* 追跡番号のカメラ読み取り（店舗管理・注文カード） */
@@ -600,6 +618,11 @@ tr.memberExact td{background:var(--acc-soft)}
       <label>住所 *</label><input id="zAddress">
       <label>配送方法 *</label>
       <div id="zMethodArea"></div>
+      <div id="zSlotWrap" class="hidden">
+        <label>配送希望時間帯（任意）</label>
+        <select id="zDeliveryTimeSlot"></select>
+        <p class="mut" style="margin:4px 0 0">ご希望に添えない場合があります。確実にその時間帯にお届けできるものではありません。</p>
+      </div>
       <label>備考</label><textarea id="zNote" rows="2"></textarea>
       <div id="prizePointsArea"></div>
       <div id="prizeSummary"></div>
@@ -626,6 +649,11 @@ tr.memberExact td{background:var(--acc-soft)}
         <label>住所 *</label><input id="cAddress">
         <label>配送方法 *</label>
         <div id="cMethodArea"></div>
+        <div id="cSlotWrap" class="hidden">
+          <label>配送希望時間帯（任意）</label>
+          <select id="cDeliveryTimeSlot"></select>
+          <p class="mut" style="margin:4px 0 0">ご希望に添えない場合があります。確実にその時間帯にお届けできるものではありません。</p>
+        </div>
         <label>備考</label><textarea id="cNote" rows="2"></textarea>
         <div id="pointsArea"></div>
         <div id="orderSummary"></div>
@@ -1116,7 +1144,9 @@ tr.memberExact td{background:var(--acc-soft)}
           <button class="btn primary" id="auAdd">出品する</button>
         </div>
         <h3>出品一覧</h3>
-        <div id="aAuctions"></div>
+        <div class="tabRow" id="aAuctionTabs"></div>
+        <input id="aAuctionSearch" placeholder="タイトル・入札者・落札者で検索">
+        <div id="aAuctions" style="margin-top:8px"></div>
         <div id="aAuctionEdit" class="hidden">
           <h3>出品を編集</h3>
           <div class="card">
@@ -1148,7 +1178,9 @@ tr.memberExact td{background:var(--acc-soft)}
           <button class="btn primary" id="lotAdd">抽選を作成</button>
         </div>
         <h3>抽選一覧</h3>
-        <div id="aLotteries"></div>
+        <div class="tabRow" id="aLotteryTabs"></div>
+        <input id="aLotterySearch" placeholder="タイトル・応募者名・メールで検索">
+        <div id="aLotteries" style="margin-top:8px"></div>
         <div id="aLotteryEdit" class="hidden">
           <h3>抽選を編集</h3>
           <div class="card">
@@ -1191,23 +1223,30 @@ tr.memberExact td{background:var(--acc-soft)}
       <div id="aSecInquiries">
         <h3>お問い合わせ・メッセージ</h3>
         <p class="mut">お客様からのお問い合わせと、店舗から送ったメッセージのやり取りです。メールは送信されません。返信・メッセージは、お客様がサイトを見た時に表示されます（会員はマイページ、ゲストのお問い合わせは受付番号＋電話番号、ゲスト注文宛ては注文状況の確認で読めます）。</p>
-        <div class="row"><label style="margin:0">ステータスで絞り込み</label><select id="aInquiryFilter" style="width:auto"><option value="">すべて</option><option>未対応</option><option>対応中</option><option>完了</option></select><button type="button" class="btn" id="aInquiryReload">更新</button></div>
+        <div class="tabRow" id="aInquiryTabs"></div>
+        <div class="row" style="align-items:center"><input id="aInquirySearch" placeholder="名前・受付番号・注文番号・件名・本文で検索" style="flex:1;margin:0"><button type="button" class="btn" id="aInquiryReload">更新</button></div>
         <div id="aInquiries"></div>
         <div id="aInquiryDetail"></div>
       </div>
       <div id="aSecOrders">
         <h3>注文一覧</h3>
-        <div class="row"><label style="margin:0">ステータスで絞り込み</label><select id="aOrderFilter" style="width:auto"><option value="">すべて</option></select></div>
+        <p class="mut" style="margin:4px 0">1注文1行で表示します。行をタップすると詳細（ステータス変更・追跡番号・領収書・追加請求・メッセージ・送料レシート・梱包）が開きます。</p>
+        <div class="tabRow" id="aOrderTabs"></div>
+        <input id="aOrderSearch" placeholder="注文番号・お客様名・電話番号・メールで検索">
+        <p class="mut" id="aOrderTabNote" style="margin:4px 0"></p>
         <div id="aOrders"></div>
       </div>
       <div id="aSecHistory">
         <h3>履歴（完了した注文）</h3>
-        <div id="aHistory"></div>
+        <p class="mut" style="margin:4px 0">行をタップすると詳細が開きます。</p>
+        <input id="aHistorySearch" placeholder="注文番号・お客様名・電話番号・メールで検索">
+        <div id="aHistory" style="margin-top:8px"></div>
       </div>
       <div id="aSecAddCharges">
         <h3>追加請求</h3>
         <p class="mut">注文への追加請求（送料差額など）の一覧です。未払いが上に赤く出ます。作成は注文一覧の注文カード「追加請求を作成」から行えます。お客様は注文詳細から支払えます。</p>
         <p id="aAddChargeSummary" style="font-weight:700"></p>
+        <div class="tabRow" id="aAddChargeTabs"></div>
         <input id="aAddChargeSearch" placeholder="注文番号・お客様名・理由で検索">
         <div id="aAddChargeList" style="margin-top:10px"></div>
       </div>
@@ -1259,6 +1298,9 @@ tr.memberExact td{background:var(--acc-soft)}
           <label style="font-weight:400"><input type="checkbox" id="sReceiptStoreCopy" style="width:auto"> 領収書は店用控えも印刷する（1回でお客様用＋店用控えの2枚。初期値は有効）</label>
           <label style="font-weight:400"><input type="checkbox" id="sRegisterReceiptStoreCopy" style="width:auto"> 店頭レジレシートも店用控えを印刷する（会計時・再印刷・プリンター送信。初期値は無効＝1枚）</label>
           <p class="mut">領収書はA4印刷でもプリンター送信でも、1回で2枚出ます（2枚目に「店用控え」と印字）。店頭レシートは会計を止めないため初期値は1枚で、必要な場合だけ有効にしてください。</p>
+          <label>配送希望時間帯</label>
+          <label style="font-weight:400"><input type="checkbox" id="sDeliveryTimeSlotEnabled" style="width:auto"> 配送希望時間帯を受け付ける（初期値は有効）</label>
+          <p class="mut">注文画面で、お客様が希望時間帯（午前中／14〜16時／16〜18時／18〜20時／20〜21時）を選べるようになります。日付の指定はありません。対象は宅配便・ゆうパック等の地域別配送のみで、店頭受取・ネコポス／クリックポスト／レターパック等では表示されません。画面には「ご希望に添えない場合があります」と案内します。</p>
           <label>ランキング</label>
           <label style="font-weight:400"><input type="checkbox" id="sRankingEnabled" style="width:auto"> ランキングを表示する（初期値は有効）</label>
           <p class="mut">お客様メニューに「ランキング」を表示し、購入数・購入金額・オークション落札数・落札金額・抽選当選数・ポイント獲得数を全期間／今月で切り替えて上位20名まで表示します。名前はニックネーム（未設定は氏名の頭1文字）で、会員はマイページで非表示にできます。チェックを外すとメニューとページを隠します。</p>
@@ -2635,6 +2677,7 @@ function updatePrizeSummary(){
   const box=$('#prizeSummary'); if(!box||!prizeEntry)return;
   const subtotal=prizeEntry.prizePrice||0;
   const method=selectedPrizeMethod();
+  renderDeliverySlot('z',method);
   const prizeSize=prizeEntry&&PARCEL_SIZES_CLIENT.includes(prizeEntry.prizeParcelSize)?prizeEntry.prizeParcelSize:'60';
   const ship=method?clientShipping(method,subtotal,$('#zPrefecture').value,prizeSize):null;
   let shipText;
@@ -2666,7 +2709,7 @@ $('#prizeSubmit').onclick=async()=>{
   if(!method){msg('配送方法を選択してください');return;}
   const btn=$('#prizeSubmit'); btn.disabled=true;
   try{
-    const r=await api('/api/orders',{method:'POST',headers:mHead(),body:JSON.stringify({items:[{productId:prizeEntry.prizeProductId,qty:1}],customer,deliveryMethodId:method.id,pointsUsed:readPointsUsed('zPointsUsed')})});
+    const r=await api('/api/orders',{method:'POST',headers:mHead(),body:JSON.stringify({items:[{productId:prizeEntry.prizeProductId,qty:1}],customer,deliveryMethodId:method.id,deliveryTimeSlot:selectedDeliverySlot('z',method),pointsUsed:readPointsUsed('zPointsUsed')})});
     const o=r.order;
     myMember=null; loadPublic();
     if(r.checkoutUrl){
@@ -2674,7 +2717,7 @@ $('#prizeSubmit').onclick=async()=>{
       location.href=r.checkoutUrl;
       return;
     }
-    let html=`<div class="ok">ご注文を受け付けました。注文番号：<b>${o.number}</b><br>配送方法：${esc(o.deliveryMethodName)}<br>総合計：${yen(o.total)}（送料 ${yen(o.shippingFee)}${Number(o.packingFee||0)>0?`・梱包料金 ${yen(o.packingFee)}`:''} 込み）</div>`+thankYouHtml();
+    let html=`<div class="ok">ご注文を受け付けました。注文番号：<b>${o.number}</b><br>配送方法：${esc(o.deliveryMethodName)}${deliverySlotLineHtml(o)}<br>総合計：${yen(o.total)}（送料 ${yen(o.shippingFee)}${Number(o.packingFee||0)>0?`・梱包料金 ${yen(o.packingFee)}`:''} 込み）</div>`+thankYouHtml();
     if(r.stripeEnabled){
       html+=(r.checkoutError?`<div class="err">${esc(r.checkoutError)}</div>`:'')
         +`<p>お支払いはまだ完了していません。下のボタンからカード決済にお進みください。</p><button class="btn primary" onclick="startCheckout('${o.number}','${esc(o.customer.phone)}')">カードで支払う（${yen(o.total)}）</button>`;
@@ -2743,6 +2786,32 @@ function addToCart(id,qty){
   }
   cart[id]=next; saveCart(); updateCartCount();
   msg('カートに入れました',1);
+}
+/* 配送希望時間帯（日付指定なし・時間帯のみ・任意）。
+   宅配便・ゆうパック等の地域別で小型扱いでない方法のときだけ欄を出す。
+   店頭受取・ネコポス／クリックポスト／レターパック等では隠し、送信もしない */
+function deliverySlotVisible(method){
+  return !!(pub&&pub.deliveryTimeSlotEnabled!==false&&method&&method.acceptsTimeSlot);
+}
+function renderDeliverySlot(prefix,method){
+  const wrap=$('#'+prefix+'SlotWrap'),sel=$('#'+prefix+'DeliveryTimeSlot');
+  if(!wrap||!sel)return;
+  const show=deliverySlotVisible(method);
+  wrap.classList.toggle('hidden',!show);
+  if(!show){sel.value='';return;}
+  const slots=(pub&&Array.isArray(pub.deliveryTimeSlots)&&pub.deliveryTimeSlots.length)
+    ?pub.deliveryTimeSlots:['午前中','14〜16時','16〜18時','18〜20時','20〜21時'];
+  const cur=sel.value;
+  sel.innerHTML='<option value="">希望なし</option>'+slots.map(s=>`<option value="${escAttr(s)}">${esc(s)}</option>`).join('');
+  sel.value=slots.includes(cur)?cur:'';
+}
+function selectedDeliverySlot(prefix,method){
+  if(!deliverySlotVisible(method))return '';
+  const sel=$('#'+prefix+'DeliveryTimeSlot');
+  return sel?sel.value:'';
+}
+function deliverySlotLineHtml(o){
+  return o&&o.deliveryTimeSlot?`<br>配送希望時間帯：${esc(o.deliveryTimeSlot)}<span class="mut">（ご希望に添えない場合があります）</span>`:'';
 }
 /* 送料のクライアント側計算（表示用。確定計算はサーバー側で行う。梱包料金は clientPackingFee）。
    地域別で都道府県が未選択の場合は null（未確定）を返す */
@@ -2824,6 +2893,7 @@ function updateOrderSummary(){
   const subtotal=cartMoneySubtotal();
   const pointsOnlyTotal=cartPointsOnlyTotal();
   const method=selectedMethod();
+  renderDeliverySlot('c',method);
   const pref=$('#cPrefecture').value;
   const cartSize=cartSizeUpClient(entries);
   const ship=clientShipping(method,subtotal,pref,cartSize.effectiveSize);
@@ -2956,7 +3026,7 @@ $('#submitOrder').onclick=async()=>{
   if(!method){msg('配送方法を選択してください');return;}
   const btn=$('#submitOrder'); btn.disabled=true;
   try{
-    const r=await api('/api/orders',{method:'POST',headers:memberToken?mHead():{},body:JSON.stringify({items,customer,deliveryMethodId:method.id,pointsUsed:readPointsUsed('cPointsUsed')})});
+    const r=await api('/api/orders',{method:'POST',headers:memberToken?mHead():{},body:JSON.stringify({items,customer,deliveryMethodId:method.id,deliveryTimeSlot:selectedDeliverySlot('c',method),pointsUsed:readPointsUsed('cPointsUsed')})});
     cart={}; cartPrizes={}; saveCart(); saveCartPrizes(); updateCartCount(); myMember=null; loadPublic();
     const o=r.order;
     // Stripe有効で決済URLが返ってきた場合は、ボタンを押さなくても自動で決済ページへ進む
@@ -2968,7 +3038,7 @@ $('#submitOrder').onclick=async()=>{
       location.href=r.checkoutUrl;
       return;
     }
-    let html=`<div class="ok">ご注文を受け付けました。注文番号：<b>${o.number}</b><br>配送方法：${esc(o.deliveryMethodName)}<br>総合計：${yen(o.total)}（送料 ${yen(o.shippingFee)}${Number(o.packingFee||0)>0?`・梱包料金 ${yen(o.packingFee)}`:''} 込み）<br>注文状況は「注文状況の確認」から、注文番号と電話番号で確認できます。</div>`+thankYouHtml();
+    let html=`<div class="ok">ご注文を受け付けました。注文番号：<b>${o.number}</b><br>配送方法：${esc(o.deliveryMethodName)}${deliverySlotLineHtml(o)}<br>総合計：${yen(o.total)}（送料 ${yen(o.shippingFee)}${Number(o.packingFee||0)>0?`・梱包料金 ${yen(o.packingFee)}`:''} 込み）<br>注文状況は「注文状況の確認」から、注文番号と電話番号で確認できます。</div>`+thankYouHtml();
     if(r.stripeEnabled){
       // 決済ページへの自動遷移に失敗した場合：注文は残っているので、理由と従来の支払いボタンを出す
       html+=(r.checkoutError?`<div class="err">${esc(r.checkoutError)}</div>`:'')
@@ -3558,7 +3628,7 @@ function orderHtml(o,allowPay){
   return `<div class="card" style="margin-bottom:10px">
     <b>注文番号 ${esc(o.number)}</b> <span class="mut">${fmtDate(o.createdAt)}</span><br>
     ステータス：<b>${esc(o.status)}</b>／ ${payLine}${unpaidNote}<br>
-    ${o.channel==='store'?`店頭販売／ 支払い方法：${esc(o.paymentMethod||'現金')}${Number(o.pointsGranted)>0?`／ 付与ポイント：${Number(o.pointsGranted).toLocaleString('ja-JP')}`:''}`:`配送方法：${esc(o.deliveryMethodName||'―')}／ 配送先：${esc(o.customer.prefecture||'')} ${esc(o.customer.address||'')}`}
+    ${o.channel==='store'?`店頭販売／ 支払い方法：${esc(o.paymentMethod||'現金')}${Number(o.pointsGranted)>0?`／ 付与ポイント：${Number(o.pointsGranted).toLocaleString('ja-JP')}`:''}`:`配送方法：${esc(o.deliveryMethodName||'―')}／ 配送先：${esc(o.customer.prefecture||'')} ${esc(o.customer.address||'')}${deliverySlotLineHtml(o)}`}
     ${trackingLineHtml(o)}
     ${o.shipMemo?`<br>発送メモ：${esc(o.shipMemo)}`:''}
     <table><tr><th>商品</th><th>価格</th><th>数量</th><th>小計</th></tr>${items}</table>
@@ -3944,10 +4014,24 @@ async function loadAdminInquiries(){
     if(box)box.innerHTML=`<div class="err">${esc(e.message)}</div>`;
   }
 }
+let inquiryTab='attention';
+let inquirySearch='';
+const INQUIRY_TABS=[['attention','要対応'],['未対応','未対応'],['対応中','対応中'],['完了','完了'],['all','すべて']];
+function inquiryTabMatch(t,k){
+  if(k==='all')return true;
+  if(k==='attention')return t.status==='未対応'||!!t.adminUnread;
+  return t.status===k;
+}
 function renderAdminInquiries(){
   const box=$('#aInquiries'); if(!box)return;
-  const filter=$('#aInquiryFilter')?$('#aInquiryFilter').value:'';
-  const list=adminInquiries.filter(t=>!filter||t.status===filter);
+  const counts={}; for(const [k] of INQUIRY_TABS)counts[k]=adminInquiries.filter(t=>inquiryTabMatch(t,k)).length;
+  const tabsBox=$('#aInquiryTabs');
+  if(tabsBox){tabsBox.innerHTML=tabRowHtml(INQUIRY_TABS,inquiryTab,'inquiry-tab',counts);
+    bindTabRow('aInquiryTabs','inquiry-tab',k=>{inquiryTab=k;renderAdminInquiries();});}
+  const q=inquirySearch.trim().toLowerCase();
+  const list=adminInquiries.filter(t=>inquiryTabMatch(t,inquiryTab)
+    &&(!q||[t.name,t.number,t.orderNumber,t.subject,t.lastMessage,t.phone,t.email,t.memberNumber,inquiryTitle(t)]
+      .some(v=>String(v||'').toLowerCase().includes(q))));
   if(!list.length){box.innerHTML='<p class="mut">該当するお問い合わせ・メッセージはありません。</p>';return;}
   box.innerHTML=list.map(t=>`<button type="button" class="btn msgListItem" data-admin-msg="${escAttr(t.id)}" style="margin-bottom:8px">
     <b>${esc(inquiryTitle(t))}</b> ${inquiryStatusBadge(t)}${t.adminUnread?' <span class="unreadBadge">未読</span>':''}<br>
@@ -3998,7 +4082,8 @@ async function openAdminInquiry(id,keepScroll){
     else box.scrollIntoView({behavior:'smooth',block:'start'});
   }catch(e){box.innerHTML=`<div class="err">${esc(e.message)}</div>`;}
 }
-$('#aInquiryFilter').onchange=renderAdminInquiries;
+const aInquirySearchEl=document.getElementById('aInquirySearch');
+if(aInquirySearchEl)aInquirySearchEl.oninput=()=>{inquirySearch=aInquirySearchEl.value;renderAdminInquiries();};
 $('#aInquiryReload').onclick=loadAdminInquiries;
 
 /* ---- 管理：会員詳細・注文詳細からの新規メッセージ（定型文付き） ---- */
@@ -4065,6 +4150,30 @@ window.toggleOrderMessageComposer=orderId=>{
   const el=document.getElementById('ordmsg-'+orderId+'-wrap');
   if(el)el.classList.toggle('hidden');
 };
+
+/* ---- 管理一覧のコンパクト表示（1件1行＋タップで詳細開閉） ----
+   開閉状態は再描画・保存後の再読み込みでも保持する（複数同時オープン可） */
+const compactOpen={order:new Set(),history:new Set(),addCharge:new Set(),auction:new Set(),lottery:new Set(),receipt:new Set(),product:new Set()};
+window.toggleCompact=(kind,id,ev)=>{
+  if(ev&&ev.target.closest('input,button,select,textarea,a,label'))return;
+  const set=compactOpen[kind]; if(!set)return;
+  if(set.has(id))set.delete(id); else set.add(id);
+  const d=document.getElementById('cd-'+kind+'-'+id);
+  if(d)d.classList.toggle('hidden',!set.has(id));
+  const c=document.getElementById('cc-'+kind+'-'+id);
+  if(c)c.textContent=set.has(id)?'▲':'▼';
+};
+function compactWrap(kind,id,headHtml,detailHtml,anchorId){
+  const open=!!(compactOpen[kind]&&compactOpen[kind].has(id));
+  return `<div class="card compactItem"${anchorId?` id="${anchorId}"`:''}><div class="compactHead" onclick="toggleCompact('${kind}','${id}',event)"><div class="compactMain">${headHtml}</div><span class="compactChev" id="cc-${kind}-${id}">${open?'▲':'▼'}</span></div><div class="compactDetail${open?'':' hidden'}" id="cd-${kind}-${id}">${detailHtml}</div></div>`;
+}
+function tabRowHtml(tabs,current,attr,counts){
+  return tabs.map(([k,t])=>`<button type="button" class="btn${current===k?' primary':''}" data-${attr}="${k}">${t}（${counts[k]||0}）</button>`).join('');
+}
+function bindTabRow(boxId,attr,onPick){
+  const box=document.getElementById(boxId); if(!box)return;
+  box.querySelectorAll('[data-'+attr+']').forEach(b=>b.onclick=()=>onPick(b.dataset[attr.replace(/-([a-z])/g,(m,c)=>c.toUpperCase())]));
+}
 
 /* ---- 店舗管理 ---- */
 let adminData=null;
@@ -4378,17 +4487,19 @@ function renderAdminProducts(){
     box.innerHTML=`<p class="mut">${productSearch.trim()?'検索に当てはまる商品はありません。':labelFilter!=='all'?'このラベル絞り込みに当てはまる商品はありません。':`「${tabName}」の商品はありません。`}</p>`;
     return;
   }
-  box.innerHTML=shown.map(p=>`<div class="card" style="margin-bottom:8px">
+  box.innerHTML=shown.map(p=>{
+    const head=`${p.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${p.image}" alt=""> `:''}<span class="compactTitle">${esc(p.name)}</span>${p.active?'':'<span class="miniBadge gray">停止</span>'}${Number(p.stock||0)<=0&&!p.prizeFor?'<span class="miniBadge danger">売り切れ</span>':''}<div class="compactSub">${isPointsOnly(p)?pointsText(requiredPointsOf(p))+'限定':yen(p.salePrice!=null?p.salePrice:p.price)}／在庫 ${p.stock}点${p.category?'／'+esc(p.category):''}</div>
+      <div class="row" style="margin-top:4px">${p.prizeFor?'':`<label style="margin:0;font-weight:400"><input type="checkbox" class="mdSel" data-id="${p.id}" style="width:auto" ${markdownSelectedIds.has(p.id)?'checked':''}> 値下げ</label>
+        <label style="margin:0;font-weight:400"><input type="checkbox" class="labelSel" data-id="${p.id}" style="width:auto" ${labelSelectedIds.has(p.id)?'checked':''}> ラベル</label>`}
+        <label style="margin:0;font-weight:400"><input type="checkbox" class="bulkDelSel" data-id="${p.id}" style="width:auto" ${bulkDeleteSelectedIds.has(p.id)?'checked':''}> 削除</label></div>`;
+    const detail=`<div class="card" style="margin-bottom:8px">
     <div class="row" style="justify-content:space-between">
       <div>${p.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${p.image}" alt="">`:''} <b>${esc(p.name)}</b> <span class="mut">${esc(p.category||'')}</span>
       <br>${isPointsOnly(p)?`<span class="badge sale">${pointsText(requiredPointsOf(p))}限定</span> ポイント限定商品`:p.salePrice!=null?`<span class="oldprice">${yen(p.price)}</span><span class="saleprice">${yen(p.salePrice)}</span>${discountPercentOf(p)?` <span class="badge sale">${discountPercentOf(p)}%引き</span>`:''}`:yen(p.price)}${!isPointsOnly(p)&&itemTaxExcl(p)?'（税別）':''}${p.prizeFor||isPointsOnly(p)?'':` <button type="button" class="btn" onclick="toggleQuickPrice('${p.id}')">価格を変更</button>`}
       ／ 在庫 ${p.stock} 点${p.soldOut?'（売り切れ）':''} ／ ${p.active?'公開中':'停止'} ／ 消費税：${p.taxMode==='excl'?'税別':(p.taxMode==='incl'?'税込み':'全体設定に従う')}${Number(p.maxQtyPerOrder||0)>0?` ／ お一人様${Number(p.maxQtyPerOrder)}点まで`:''}${Number(p.maxQtyPerMember||0)>0?` ／ 累計${Number(p.maxQtyPerMember)}点まで`:''}${p.minRank?` ／ ${rankIconHtml(rankTierById(p.minRank),'rankIconSm')}${esc(minRankLabel(p))}`:''}${p.newBadge?' ／ 新着'+(p.newBadgeExpiresAt?'（'+fmtDate(p.newBadgeExpiresAt)+'まで）':''):''}${parcelSizeOfProduct(p)!=='small'?` ／ 荷物サイズ${parcelSizeOfProduct(p)}（小型配送不可）`:' ／ 荷物サイズ小型'}${Number(p.smallDeliveryQtyThreshold||0)>0?` ／ ${Number(p.smallDeliveryQtyThreshold)}点以上は小型配送不可`:''}${(()=>{const n=allowedMethodNames(p,adminData.deliveryMethods);return n?` ／ 発送方法：${n.length?esc(n.join('・'))+'のみ':'制限あり'}`:'';})()}${p.packingFeeMode==='add'?` ／ 梱包料金追加 ${yen(p.packingFee)}/点`:p.packingFeeMode==='only'?` ／ 梱包料金 ${yen(p.packingFee)}/点のみ`:p.packingFeeMode==='none'?' ／ 梱包料金なし':''}${p.prizeFor?' ／ オークション落札分（落札者専用・非公開）':''}${labelBadgeHtml(p)}
       <br>商品バーコード：<span class="productBarcode" ${p.barcode?`data-barcode-zoom="${escAttr(p.barcode)}" data-barcode-label="${escAttr(p.name)}" role="button" tabindex="0" title="タップで大きく表示"`:''}>${esc(p.barcode||'―')}</span>${p.lastPriceChange?`<br><span class="mut">最終価格変更：${esc(p.lastPriceChange.note||'')} ${p.lastPriceChange.from!=null?yen(p.lastPriceChange.from)+' → ':''}${p.lastPriceChange.to!=null?yen(p.lastPriceChange.to):''}（${esc(fmtDate(p.lastPriceChange.at))}）</span>`:''}</div>
       <div class="row">
-        ${p.prizeFor?'':`<label style="margin:0;font-weight:400"><input type="checkbox" class="mdSel" data-id="${p.id}" style="width:auto" ${markdownSelectedIds.has(p.id)?'checked':''}> 値下げ</label>
-        <label style="margin:0;font-weight:400"><input type="checkbox" class="labelSel" data-id="${p.id}" style="width:auto" ${labelSelectedIds.has(p.id)?'checked':''}> ラベル</label>
-        <button class="btn" onclick="printProductLabel('${p.id}')">ラベル印刷</button>${cloudPrntEnabled('label')?`<button class="btn" onclick="queueProductLabel('${p.id}')">ラベルをプリンターへ送信</button>`:''}${p.labelPrintedAt?`<button class="btn danger" onclick="resetLabelRecord('${p.id}')">リセット</button>`:''}`}
-        <label style="margin:0;font-weight:400"><input type="checkbox" class="bulkDelSel" data-id="${p.id}" style="width:auto" ${bulkDeleteSelectedIds.has(p.id)?'checked':''}> 削除</label>
+        ${p.prizeFor?'':`<button class="btn" onclick="printProductLabel('${p.id}')">ラベル印刷</button>${cloudPrntEnabled('label')?`<button class="btn" onclick="queueProductLabel('${p.id}')">ラベルをプリンターへ送信</button>`:''}${p.labelPrintedAt?`<button class="btn danger" onclick="resetLabelRecord('${p.id}')">リセット</button>`:''}`}
         <button class="btn" onclick="editProduct('${p.id}')">編集</button>
         <button class="btn" onclick="delProduct('${p.id}')">削除</button>
       </div>
@@ -4399,7 +4510,9 @@ function renderAdminProducts(){
       <button class="btn" onclick="setProductImage('${p.id}')">画像を設定（切り取り）</button>
       <button class="btn" onclick="delProductImage('${p.id}')">画像を削除</button>
     </div>
-  </div>`).join('');
+  </div>`;
+    return compactWrap('product',p.id,head,detail);
+  }).join('');
   box.querySelectorAll('.labelSel').forEach(cb=>cb.onchange=()=>{if(cb.checked)labelSelectedIds.add(cb.dataset.id);else labelSelectedIds.delete(cb.dataset.id);renderLabelDangerButtons();});
   box.querySelectorAll('.mdSel').forEach(cb=>cb.onchange=()=>{if(cb.checked)markdownSelectedIds.add(cb.dataset.id);else markdownSelectedIds.delete(cb.dataset.id);renderMarkdownPanel();});
   box.querySelectorAll('.bulkDelSel').forEach(cb=>cb.onchange=()=>{if(cb.checked)bulkDeleteSelectedIds.add(cb.dataset.id);else bulkDeleteSelectedIds.delete(cb.dataset.id);renderBulkDeletePanel();});
@@ -4976,9 +5089,9 @@ function renderReceiptOrderPicker(selectedIds){
 window.jumpToAdminOrder=orderId=>{
   const o=adminData?adminData.orders.find(x=>x.id===orderId):null;
   if(!o){msg('注文が見つかりません');return;}
-  if(o.status==='完了'){showAdminSec('aSecHistory');renderAdminHistory();}
+  if(o.status==='完了'){compactOpen.history.add(orderId);historySearch='';const hs=$('#aHistorySearch');if(hs)hs.value='';showAdminSec('aSecHistory');renderAdminHistory();}
   else{
-    const f=$('#aOrderFilter'); if(f)f.value='';
+    compactOpen.order.add(orderId);orderTab='all';orderSearch='';const os=$('#aOrderSearch');if(os)os.value='';
     showAdminSec('aSecOrders');renderAdminOrders();
   }
   const el=document.getElementById((o.status==='完了'?'ahistory-':'aorder-')+orderId);
@@ -5014,7 +5127,9 @@ async function loadPurchaseReceipts(){
 function renderReceiptList(){
   const box=$('#rList'); if(!box)return;
   if(!purchaseReceipts.length){box.innerHTML='<p class="mut">この区分のレシートはまだありません。上のフォームから登録してください。</p>';return;}
-  box.innerHTML=purchaseReceipts.map(r=>`<div class="card" style="margin-bottom:8px">
+  box.innerHTML=purchaseReceipts.map(r=>{
+    const head=`<span class="badge${r.category!=='purchase'?' newb':''}">${receiptCategoryLabel(r)}</span> <span class="compactTitle">${esc(r.number||r.store||r.item||'（番号なし・画像のみ）')}</span>${r.amount?` ${yen(r.amount)}`:''}<div class="compactSub">${r.date?esc(r.date)+'／':''}${r.store&&r.number?esc(r.store)+'／':''}${r.imageCount?'画像'+r.imageCount+'枚':'画像なし'}${r.category==='purchase'?'／紐付け商品 '+(r.products?r.products.length:0)+'件':''}${r.category==='shipping'?'／紐付け注文 '+((r.orders&&r.orders.length)||0)+'件':''}</div>`;
+    const detail=`<div class="card" style="margin-bottom:8px">
     <div class="row" style="align-items:flex-start">
       ${r.hasImage?receiptThumbStrip(r):'<span class="mut" style="width:72px;text-align:center">画像なし</span>'}
       <div style="flex:1;min-width:200px">
@@ -5030,7 +5145,9 @@ function renderReceiptList(){
         <button class="btn" onclick="delPurchaseReceipt('${r.id}')">削除</button>
       </div>
     </div>
-  </div>`).join('');
+  </div>`;
+    return compactWrap('receipt',r.id,head,detail);
+  }).join('');
   hydrateReceiptThumbs(box);
 }
 window.viewReceiptImage=async (id,index)=>{
@@ -5544,12 +5661,12 @@ function adminOrderCardHtml(o,interactive){
   const packedLine=!isStore&&o.status!=='キャンセル'&&(o.packedAt||packable)
     ?`<div class="row" style="margin-top:6px;align-items:center">${o.packedAt?`<span class="badge newb" style="margin:0">梱包済み</span><span class="mut">${fmtDate(o.packedAt)}（管理画面だけに表示）</span>`:'<span class="mut">梱包待ち（管理画面だけに表示）</span>'}${interactive&&packable?`<button type="button" class="btn" onclick="toggleOrderPacked('${o.id}',${o.packedAt?'false':'true'})">${o.packedAt?'梱包済みを取り消す':'梱包済みにする'}</button>`:''}</div>`:'';
 
-  return `<div class="card" id="${interactive?'aorder':'ahistory'}-${o.id}" style="margin-bottom:10px">
+  return `<div class="card" style="margin-bottom:10px">
     <b>${esc(o.number)}</b> <span class="mut">${fmtDate(o.createdAt)}</span> ／ <b>${esc(o.status)}</b> ／ ${payLine}${addUnpaidBadge}${isStore?' ／ <b>店頭販売</b>':''}${unpaidAdminNote}${cancelAdminNote}${refundAdminNote}<br>
     ${packedLine}
     お客様：${esc(o.customer.name)}${o.customer.phone?`（${esc(o.customer.phone)}${o.customer.email?`／${esc(o.customer.email)}`:''}）`:''}<br>
     ${isStore?`支払い方法：${esc(o.paymentMethod||'現金')}${o.memberNumber?`／会員番号：${esc(o.memberNumber)}`:''}${Number(o.pointsGranted)>0?`／付与ポイント：${Number(o.pointsGranted).toLocaleString('ja-JP')}`:''}${o.status==='キャンセル'&&o.voidedAt?`／取消：${fmtDate(o.voidedAt)}`:''}${o.stripePaymentIntentId?`<br>Stripe決済ID：${esc(o.stripePaymentIntentId)}${o.stripeRefundId?'／返金済み（'+esc(o.stripeRefundId)+'）':''}`:''}`:`配送先：〒${esc(o.customer.postal||'')} ${esc(o.customer.prefecture||'')} ${esc(o.customer.address||'')}<br>
-    配送方法：${esc(o.deliveryMethodName||'―')}${o.parcelSize?`／荷物サイズ：${o.parcelSize==='small'?'小型':esc(o.parcelSize)+'サイズ'}`:''}${Number(o.parcelSizeUnits||0)>0&&o.effectiveParcelSize&&o.parcelSize&&o.effectiveParcelSize!==o.parcelSize?`／実効サイズ：${esc(o.effectiveParcelSize)}サイズ（合算 ${Number(o.parcelSizeUnits)} 単位のためサイズアップ）`:''}`}
+    配送方法：${esc(o.deliveryMethodName||'―')}${o.parcelSize?`／荷物サイズ：${o.parcelSize==='small'?'小型':esc(o.parcelSize)+'サイズ'}`:''}${Number(o.parcelSizeUnits||0)>0&&o.effectiveParcelSize&&o.parcelSize&&o.effectiveParcelSize!==o.parcelSize?`／実効サイズ：${esc(o.effectiveParcelSize)}サイズ（合算 ${Number(o.parcelSizeUnits)} 単位のためサイズアップ）`:''}${o.deliveryTimeSlot?`<br><b>配送希望時間帯：${esc(o.deliveryTimeSlot)}</b><span class="mut">（ご希望に添えない場合があります）</span>`:''}`}
     ${!isStore&&o.customer.note?`<br>備考：${esc(o.customer.note)}`:''}
     <table><tr><th>商品</th><th>価格</th><th>数量</th><th>小計</th></tr>${items}</table>
     <p style="text-align:right">商品小計：${yen(o.subtotal)}${orderSubtotalTaxSuffix(o)}<br>${isStore?'':`送料：${yen(o.shippingFee)}${orderShippingTaxSuffix(o)}<br>${orderPackingLine(o)}`}${isStore?'':orderPointsLines(o)}${orderTaxLine(o)}<b>総合計：${yen(o.total)}</b></p>
@@ -5742,7 +5859,7 @@ window.printReceipt=id=>{
       ${taxExclOrder?`<tr><td colspan="3">消費税（10%）</td><td class="r-num">${yen(tax)}</td></tr>`:''}
       <tr class="r-total"><td colspan="3">合計（税込）</td><td class="r-num">${yen(grandTotal)}</td></tr>
     </table>
-    <p class="r-note">内訳：10%対象 ${yen(taxExclOrder?taxBase+paidChargeTotal:grandTotal)}（${taxExclOrder?'消費税':'内消費税'} ${yen(tax)}）<br>お支払い方法：${payLabel}</p>
+    <p class="r-note">内訳：10%対象 ${yen(taxExclOrder?taxBase+paidChargeTotal:grandTotal)}（${taxExclOrder?'消費税':'内消費税'} ${yen(tax)}）<br>お支払い方法：${payLabel}${o.deliveryTimeSlot?`<br>配送希望時間帯：${esc(o.deliveryTimeSlot)}（ご希望に添えない場合があります）`:''}</p>
     <div class="r-issuer">
       <div class="r-shop">${esc(s.shopName||'カードショップ')}</div>
       ${s.address?`<div>${esc(s.address)}</div>`:''}
@@ -5775,36 +5892,76 @@ window.toggleOrderPacked=async (id,packed)=>{
     await reloadAdminKeepingPlace('aorder-'+id);
   }catch(e){msg(e.message);}
 };
-function renderAdminOrders(){
-  const fsel=$('#aOrderFilter');
-  const cur=fsel.value;
-  /* 梱包作業の絞り込み（件数付き）：梱包待ち＝支払い済み・未発送・未梱包、
-     梱包済み＝支払い済み・未発送・梱包済み（発送済み・完了は含めない。
-     発送後の梱包済み日時は注文カードの履歴表示だけに残る） */
-  const isPackWait=o=>o.channel!=='store'&&o.paid&&o.status==='支払い済み'&&!o.packedAt;
-  const isPacked=o=>o.channel!=='store'&&o.paid&&o.status==='支払い済み'&&!!o.packedAt;
-  const packWaitCount=adminData.orders.filter(isPackWait).length;
-  const packedCount=adminData.orders.filter(isPacked).length;
-  const isAddUnpaid=o=>o.channel!=='store'&&o.status!=='キャンセル'&&Number(o.additionalChargesUnpaidTotal||0)>0;
-  const addUnpaidCount=adminData.orders.filter(o=>o.status!=='完了'&&isAddUnpaid(o)).length;
-  /* 追加請求が未払いの注文は「支払い済み」のグループに入れない（分からなくなるため）。
-     「追加請求未払い」絞り込み側だけに出し、支払い・取消で支払い済みに戻る */
-  const paidCleanCount=adminData.orders.filter(o=>o.status==='支払い済み'&&!isAddUnpaid(o)).length;
-  fsel.innerHTML='<option value="">すべて</option>'+adminData.statuses.filter(s=>s!=='完了').map(s=>`<option value="${s}">${s==='支払い済み'?s+'（'+paidCleanCount+'件）':s}</option>`).join('')
-    +`<option value="__pack_wait">梱包待ち（${packWaitCount}件）</option><option value="__packed">梱包済み（${packedCount}件）</option><option value="__add_unpaid">追加請求未払い（${addUnpaidCount}件）</option>`;
-  fsel.value=[...fsel.options].some(o=>o.value===cur)?cur:'';
-  let list=adminData.orders.filter(o=>o.status!=='完了'&&(
-    fsel.value==='支払い済み'?(o.status==='支払い済み'&&!isAddUnpaid(o))
-    :(!fsel.value||o.status===fsel.value
-    ||(fsel.value==='__pack_wait'&&isPackWait(o))||(fsel.value==='__packed'&&isPacked(o))
-    ||(fsel.value==='__add_unpaid'&&isAddUnpaid(o)))));
-  // 梱包待ちは支払いが古い順（先に払った人から梱包できるように）
-  if(fsel.value==='__pack_wait')list=[...list].sort((a,b)=>String(a.paidAt||a.createdAt).localeCompare(String(b.paidAt||b.createdAt)));
-  $('#aOrders').innerHTML=list.length?list.map(o=>adminOrderCardHtml(o,true)).join(''):'<p class="mut">注文はありません。</p>';
-  hydrateReceiptThumbs($('#aOrders')); // 注文カードの送料レシートのサムネイル
+/* 注文一覧タブ：要対応／未払い／梱包待ち／発送待ち／発送済み／すべて（完了は履歴側）。
+   梱包待ち＝支払い済み・未梱包・未発送、発送待ち＝支払い済み・梱包済み・未発送。
+   梱包済みフラグが一度も使われていない店では、支払い済み未発送を発送待ちにも含める */
+let orderTab='attention';
+let orderSearch='';
+let historySearch='';
+const ORDER_TABS=[['attention','要対応'],['unpaid','未払い'],['packWait','梱包待ち'],['shipWait','発送待ち'],['shipped','発送済み'],['all','すべて']];
+function orderFlags(o){
+  const anyPacked=(adminData?adminData.orders:[]).some(x=>x.packedAt);
+  const f={};
+  f.unpaid=o.channel!=='store'&&!o.paid&&o.status!=='キャンセル'&&o.status!=='完了';
+  f.packWait=o.channel!=='store'&&o.paid&&o.status==='支払い済み'&&!o.packedAt;
+  f.shipWait=o.channel!=='store'&&o.paid&&o.status==='支払い済み'&&(!!o.packedAt||!anyPacked);
+  f.shipped=o.status==='発送済み';
+  f.addUnpaid=o.channel!=='store'&&o.status!=='キャンセル'&&o.status!=='完了'&&Number(o.additionalChargesUnpaidTotal||0)>0;
+  f.refund=!!o.refundRequired;
+  f.attention=o.status!=='完了'&&(f.unpaid||f.packWait||f.shipWait||f.addUnpaid||f.refund);
+  f.all=o.status!=='完了';
+  return f;
 }
-$('#aOrderFilter').onchange=renderAdminOrders;
+function orderSearchMatch(o,q){
+  if(!q)return true;
+  const c=o.customer||{};
+  return [o.number,c.name,c.phone,c.email].some(v=>String(v||'').toLowerCase().includes(q));
+}
+function orderStatusBadge(o){
+  const cls={'注文受付':'stRecv','支払い済み':'stPaid','発送済み':'stShip','完了':'stDone','キャンセル':'stCancel'}[o.status]||'stDone';
+  return `<span class="stBadge ${cls}">${esc(o.status)}</span>`;
+}
+function orderCompactHead(o){
+  const f=orderFlags(o);
+  const name=(o.customer&&o.customer.name)||'';
+  let badges=orderStatusBadge(o);
+  if(o.channel==='store')badges+='<span class="miniBadge gray">店頭販売</span>';
+  if(f.unpaid)badges+='<span class="miniBadge danger">未払い</span>';
+  if(f.addUnpaid)badges+=`<span class="miniBadge danger">追加請求未払い ${yen(o.additionalChargesUnpaidTotal)}</span>`;
+  if(f.refund)badges+='<span class="miniBadge danger">要返金</span>';
+  if(f.packWait)badges+='<span class="miniBadge warn">梱包待ち</span>';
+  if(o.channel!=='store'&&o.paid&&o.status==='支払い済み'&&o.packedAt)badges+='<span class="miniBadge ok">梱包済み</span>';
+  if(o.deliveryTimeSlot)badges+=`<span class="miniBadge info">希望 ${esc(o.deliveryTimeSlot)}</span>`;
+  const qty=(o.items||[]).reduce((a,i)=>a+Number(i.qty||0),0);
+  return `<span class="compactTitle">${esc(o.number)} ${esc(name)}様 ${yen(o.total)}</span>${badges}<div class="compactSub">${esc(fmtDate(o.createdAt))}／商品${qty}点${o.trackingNumber?'／追跡 '+esc(o.trackingNumber):''}</div>`;
+}
+function renderAdminOrders(){
+  if(!adminData)return;
+  const base=adminData.orders.filter(o=>o.status!=='完了');
+  const counts={}; for(const [k] of ORDER_TABS)counts[k]=base.filter(o=>orderFlags(o)[k]).length;
+  const tabsBox=$('#aOrderTabs');
+  if(tabsBox){tabsBox.innerHTML=tabRowHtml(ORDER_TABS,orderTab,'order-tab',counts);
+    bindTabRow('aOrderTabs','order-tab',k=>{orderTab=k;renderAdminOrders();});}
+  const anyPacked=adminData.orders.some(x=>x.packedAt);
+  const note=$('#aOrderTabNote');
+  if(note)note.textContent=anyPacked
+    ?'梱包待ち＝支払い済み・未梱包、発送待ち＝梱包済み・未発送。要対応＝未払い・梱包待ち・発送待ち・追加請求未払い・要返金のいずれか。'
+    :'梱包待ち＝支払い済み・未梱包、発送待ち＝支払い済み・未発送（梱包済みを付け始めると、梱包済みの注文だけが発送待ちに移ります）。要対応＝未払い・梱包待ち・発送待ち・追加請求未払い・要返金のいずれか。';
+  const q=orderSearch.trim().toLowerCase();
+  let list=base.filter(o=>orderFlags(o)[orderTab]&&orderSearchMatch(o,q));
+  if(orderTab==='packWait')list=[...list].sort((a,b)=>String(a.paidAt||a.createdAt).localeCompare(String(b.paidAt||b.createdAt)));
+  $('#aOrders').innerHTML=list.length
+    ?list.map(o=>compactWrap('order',o.id,orderCompactHead(o),adminOrderCardHtml(o,true),'aorder-'+o.id)).join('')
+    :`<p class="mut">${q?'検索に当てはまる注文はありません。':'このタブの注文はありません。'}</p>`;
+  hydrateReceiptThumbs($('#aOrders'));
+}
+const aOrderSearchEl=document.getElementById('aOrderSearch');
+if(aOrderSearchEl)aOrderSearchEl.oninput=()=>{orderSearch=aOrderSearchEl.value;renderAdminOrders();};
+const aHistorySearchEl=document.getElementById('aHistorySearch');
+if(aHistorySearchEl)aHistorySearchEl.oninput=()=>{historySearch=aHistorySearchEl.value;renderAdminHistory();};
 /* ---- 管理：追加請求の専用欄（未払いを上に赤く・合計と件数バッジ付き） ---- */
+let addChargeTab='all';
+const ADD_CHARGE_TABS=[['unpaid','未払い'],['paid','支払い済み'],['cancelled','取消'],['all','すべて']];
 function renderAdminAdditionalCharges(){
   const listBox=$('#aAddChargeList'); if(!listBox||!adminData)return;
   const rows=[];
@@ -5819,21 +5976,26 @@ function renderAdminAdditionalCharges(){
   if(summary)summary.innerHTML=unpaid.length
     ?`<span style="color:#c8102e">未払い ${unpaid.length}件・合計 ${yen(unpaidTotal)}</span>`
     :'未払いの追加請求はありません。';
+  const counts={all:rows.length,unpaid:rows.filter(r=>r.c.status==='unpaid').length,
+    paid:rows.filter(r=>r.c.status==='paid').length,cancelled:rows.filter(r=>r.c.status==='cancelled').length};
+  const tabsBox=$('#aAddChargeTabs');
+  if(tabsBox){tabsBox.innerHTML=tabRowHtml(ADD_CHARGE_TABS,addChargeTab,'add-charge-tab',counts);
+    bindTabRow('aAddChargeTabs','add-charge-tab',k=>{addChargeTab=k;renderAdminAdditionalCharges();});}
   const q=($('#aAddChargeSearch').value||'').trim().toLowerCase();
   const rank=r=>r.c.status==='unpaid'?0:(r.c.status==='paid'?1:2);
   const shown=rows
-    .filter(r=>!q||[r.o.number,(r.o.customer&&r.o.customer.name)||'',r.c.reason||'',r.c.number||'']
-      .some(v=>String(v).toLowerCase().includes(q)))
+    .filter(r=>(addChargeTab==='all'||r.c.status===addChargeTab)
+      &&(!q||[r.o.number,(r.o.customer&&r.o.customer.name)||'',r.c.reason||'',r.c.number||'']
+      .some(v=>String(v).toLowerCase().includes(q))))
     .sort((a,b)=>rank(a)-rank(b)||String(b.c.createdAt).localeCompare(String(a.c.createdAt)));
   if(!shown.length){
-    listBox.innerHTML='<p class="mut">'+(rows.length?'検索に合う追加請求がありません。':'追加請求はまだありません。注文一覧の注文カード「追加請求を作成」から作成できます。')+'</p>';
+    listBox.innerHTML='<p class="mut">'+(rows.length?'このタブ・検索に合う追加請求がありません。':'追加請求はまだありません。注文一覧の注文詳細「追加請求を作成」から作成できます。')+'</p>';
     return;
   }
   listBox.innerHTML=shown.map(({c,o})=>{
     const isUnpaid=c.status==='unpaid';
-    return `<div class="card" style="margin-bottom:8px;${isUnpaid?'border:2px solid #c8102e':''}">
-      ${isUnpaid?`<span class="badge" style="background:#c8102e;color:#fff;margin:0">未払い</span> `:''}<b>${yen(c.amount)}</b>／${esc(c.reason||'追加分')}／${additionalChargeStatusLabel(c)}${c.number?`／${esc(c.number)}`:''}<br>
-      注文：<button type="button" class="btn" style="padding:2px 8px" onclick="jumpToAdminOrder('${o.id}')">${esc(o.number)}</button>
+    const head=`<span class="compactTitle">${esc(o.number)} ${esc((o.customer&&o.customer.name)||'')}様 ${yen(c.amount)}</span>${isUnpaid?'<span class="miniBadge danger">未払い</span>':c.status==='paid'?'<span class="miniBadge ok">支払い済み</span>':'<span class="miniBadge gray">取消</span>'}<div class="compactSub">${esc(c.reason||'追加分')}${c.number?'／'+esc(c.number):''}／作成 ${esc(fmtDate(c.createdAt))}</div>`;
+    const detail=`注文：<button type="button" class="btn" style="padding:2px 8px" onclick="jumpToAdminOrder('${o.id}')">${esc(o.number)}</button>
       お客様：${esc((o.customer&&o.customer.name)||'')}／注文ステータス：${esc(o.status)}／作成：${fmtDate(c.createdAt)}
       ${c.status==='paid'&&c.paidAt?`<br>支払い：${fmtDate(c.paidAt)}・${c.payMethod==='stripe'?'Stripe決済':'入金確認（手動）'}`:''}
       ${c.status==='cancelled'&&c.cancelledAt?`<br>取り消し：${fmtDate(c.cancelledAt)}`:''}
@@ -5841,8 +6003,8 @@ function renderAdminAdditionalCharges(){
         ${isUnpaid?`<button type="button" class="btn primary" onclick="markAdditionalChargePaid('${escAttr(c.id)}')">入金確認（支払い済みにする）</button>
         <button type="button" class="btn danger" onclick="cancelAdditionalCharge('${escAttr(c.id)}')">追加請求を取り消す</button>`:''}
         ${(o.memberId||(o.customer&&o.customer.phone))&&!o.memberWithdrawn?`<button type="button" class="btn" onclick="messageCustomerForOrder('${o.id}')">お客様へメッセージ</button>`:''}
-      </div>
-    </div>`;
+      </div>`;
+    return compactWrap('addCharge',c.id,head,detail);
   }).join('');
 }
 $('#aAddChargeSearch').addEventListener('input',()=>renderAdminAdditionalCharges());
@@ -5853,8 +6015,12 @@ window.messageCustomerForOrder=orderId=>{
   if(el)el.classList.remove('hidden');
 };
 function renderAdminHistory(){
-  const list=adminData.orders.filter(o=>o.status==='完了');
-  $('#aHistory').innerHTML=list.length?list.map(o=>adminOrderCardHtml(o,false)).join(''):'<p class="mut">完了した注文はまだありません。</p>';
+  if(!adminData)return;
+  const q=historySearch.trim().toLowerCase();
+  const list=adminData.orders.filter(o=>o.status==='完了'&&orderSearchMatch(o,q));
+  $('#aHistory').innerHTML=list.length
+    ?list.map(o=>compactWrap('history',o.id,orderCompactHead(o),adminOrderCardHtml(o,false),'ahistory-'+o.id)).join('')
+    :`<p class="mut">${q?'検索に当てはまる注文はありません。':'完了した注文はまだありません。'}</p>`;
   hydrateReceiptThumbs($('#aHistory'));
 }
 /* 会員番号検索の正規化（サーバー側と同じ：空白・ハイフン除去＋大文字化） */
@@ -5994,7 +6160,7 @@ function renderAdminSettings(){
   $('#sName').value=s.shopName; renderShopIconAdmin(); $('#sAddress').value=s.address; $('#sHours').value=s.hours;
   $('#sPhone').value=s.phone||''; $('#sInvoice').value=s.invoiceNumber||'';
   $('#sLegal').value=s.legal; $('#sThankYou').value=s.thankYouMessage||''; $('#sPackingNotice').value=s.packingNotice||''; $('#sShipFrom').value=s.shipFrom;
-  $('#sReceiptStoreCopy').checked=s.receiptStoreCopyEnabled!==false; $('#sRegisterReceiptStoreCopy').checked=s.registerReceiptStoreCopyEnabled===true; $('#sRankingEnabled').checked=s.rankingEnabled!==false;
+  $('#sReceiptStoreCopy').checked=s.receiptStoreCopyEnabled!==false; $('#sRegisterReceiptStoreCopy').checked=s.registerReceiptStoreCopyEnabled===true; $('#sRankingEnabled').checked=s.rankingEnabled!==false; $('#sDeliveryTimeSlotEnabled').checked=s.deliveryTimeSlotEnabled!==false;
   $('#sOrigin').innerHTML=adminData.prefectures.map(p=>`<option ${p===s.originPrefecture?'selected':''}>${p}</option>`).join('');
   $('#sFreeTh').value=s.freeShippingThreshold; $('#sSmallTotalTh').value=Number(s.smallDeliveryTotalQtyThreshold||0); $('#sSizeUpEnabled').checked=s.sizeUpEnabled!==false; $('#sUnpaidExpiryHours').value=Number(s.unpaidOrderExpiryHours||48); $('#sStripeFeeRate').value=(s.stripeFeeRatePercent!=null?s.stripeFeeRatePercent:3.6);
   $('#sTaxMode').value=s.taxMode==='excl'?'excl':'incl';
@@ -6151,7 +6317,7 @@ $('#sIconDel').onclick=async()=>{
 };
 $('#sSave').onclick=async()=>{
   try{
-    await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddress').value,hours:$('#sHours').value,phone:$('#sPhone').value.trim(),invoiceNumber:$('#sInvoice').value.trim(),legal:$('#sLegal').value,thankYouMessage:$('#sThankYou').value,packingNotice:$('#sPackingNotice').value,receiptStoreCopyEnabled:$('#sReceiptStoreCopy').checked,registerReceiptStoreCopyEnabled:$('#sRegisterReceiptStoreCopy').checked,rankingEnabled:$('#sRankingEnabled').checked,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0),smallDeliveryTotalQtyThreshold:Number($('#sSmallTotalTh').value||0),sizeUpEnabled:$('#sSizeUpEnabled').checked,unpaidOrderExpiryHours:Number($('#sUnpaidExpiryHours').value||48),stripeFeeRatePercent:Number($('#sStripeFeeRate').value||0),taxMode:$('#sTaxMode').value,pointsEnabled:$('#sPointsEnabled').checked,pointEarnAmount:Number($('#sPointEarnAmount').value||0),pointEarnPoints:Number($('#sPointEarnPoints').value||0),onlinePointsEarnEnabled:$('#sOnlinePointsEarn').checked,onlinePointsRedeemEnabled:$('#sOnlinePointsRedeem').checked,pointRedeemMin:Number($('#sPointRedeemMin').value||0),pointRedeemMaxPercent:Number($('#sPointRedeemMaxPercent').value||0)})});
+    await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddress').value,hours:$('#sHours').value,phone:$('#sPhone').value.trim(),invoiceNumber:$('#sInvoice').value.trim(),legal:$('#sLegal').value,thankYouMessage:$('#sThankYou').value,packingNotice:$('#sPackingNotice').value,receiptStoreCopyEnabled:$('#sReceiptStoreCopy').checked,registerReceiptStoreCopyEnabled:$('#sRegisterReceiptStoreCopy').checked,rankingEnabled:$('#sRankingEnabled').checked,deliveryTimeSlotEnabled:$('#sDeliveryTimeSlotEnabled').checked,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0),smallDeliveryTotalQtyThreshold:Number($('#sSmallTotalTh').value||0),sizeUpEnabled:$('#sSizeUpEnabled').checked,unpaidOrderExpiryHours:Number($('#sUnpaidExpiryHours').value||48),stripeFeeRatePercent:Number($('#sStripeFeeRate').value||0),taxMode:$('#sTaxMode').value,pointsEnabled:$('#sPointsEnabled').checked,pointEarnAmount:Number($('#sPointEarnAmount').value||0),pointEarnPoints:Number($('#sPointEarnPoints').value||0),onlinePointsEarnEnabled:$('#sOnlinePointsEarn').checked,onlinePointsRedeemEnabled:$('#sOnlinePointsRedeem').checked,pointRedeemMin:Number($('#sPointRedeemMin').value||0),pointRedeemMaxPercent:Number($('#sPointRedeemMaxPercent').value||0)})});
     msg('設定を保存しました',1); reloadAdminKeepingPlace(); loadPublic();
   }catch(e){msg(e.message);}
 };
@@ -6757,17 +6923,36 @@ async function loadAdminAuctions(){
     renderAdminAuctions();
   }catch(e){ $('#aAuctions').innerHTML=`<div class="err">${esc(e.message)}</div>`; }
 }
+let auctionTab='active';
+let auctionSearch='';
+const AUCTION_TABS=[['active','開催中・開催前'],['live','開催中'],['before','開催前'],['ended','終了'],['all','すべて']];
+function auctionTabMatch(a,k){
+  if(k==='all')return true;
+  if(k==='active')return a.status==='開催中'||a.status==='開催前';
+  if(k==='live')return a.status==='開催中';
+  if(k==='before')return a.status==='開催前';
+  return a.status!=='開催中'&&a.status!=='開催前';
+}
 function renderAdminAuctions(){
   // 出品フォームの日時初期値（未入力のときだけ）：開始＝今、終了＝3日後
   if(!$('#auStartsAt').value)$('#auStartsAt').value=toLocalInput(new Date().toISOString());
   if(!$('#auEndsAt').value)$('#auEndsAt').value=toLocalInput(new Date(Date.now()+3*24*3600*1000).toISOString());
   const box=$('#aAuctions');
+  const counts={}; for(const [k] of AUCTION_TABS)counts[k]=adminAuctions.filter(a=>auctionTabMatch(a,k)).length;
+  const tabsBox=$('#aAuctionTabs');
+  if(tabsBox){tabsBox.innerHTML=tabRowHtml(AUCTION_TABS,auctionTab,'auction-tab',counts);
+    bindTabRow('aAuctionTabs','auction-tab',k=>{auctionTab=k;renderAdminAuctions();});}
   if(!adminAuctions.length){box.innerHTML='<p class="mut">出品はまだありません。</p>';return;}
-  box.innerHTML=adminAuctions.map(a=>{
+  const q=auctionSearch.trim().toLowerCase();
+  const shownAuctions=adminAuctions.filter(a=>auctionTabMatch(a,auctionTab)
+    &&(!q||[a.title,a.topBidderName,a.winnerName,a.orderNumber].some(v=>String(v||'').toLowerCase().includes(q))));
+  if(!shownAuctions.length){box.innerHTML='<p class="mut">このタブ・検索に合う出品はありません。</p>';return;}
+  box.innerHTML=shownAuctions.map(a=>{
     const bids=(a.bids||[]).length
       ? `<table><tr><th>入札者</th><th>金額</th><th>日時</th></tr>${[...a.bids].reverse().map(b=>`<tr><td>${esc(b.name)}${b.nickname?`（${esc(b.nickname)}）`:''}</td><td>${yen(b.amount)}</td><td>${fmtDate(b.at)}</td></tr>`).join('')}</table>`
       : '<p class="mut" style="margin:4px 0">入札はまだありません。</p>';
-    return `<div class="card" style="margin-bottom:10px">
+    const head=`${a.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${a.image}" alt=""> `:''}<span class="compactTitle">${esc(a.title)}</span> ${auctionStatusBadge(a)}<div class="compactSub">現在 ${yen(a.currentPrice)}／入札 ${a.bidCount}件${a.topBidderName?'／最高額 '+esc(a.topBidderName)+'様':''}／終了 ${esc(fmtDate(a.endsAt))}</div>`;
+    const detail=`<div class="card" style="margin-bottom:10px">
       <div class="row" style="justify-content:space-between">
         <div>${a.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${a.image}" alt="">`:''} <b>${esc(a.title)}</b> ${auctionStatusBadge(a)}<br>
         現在価格：<b>${yen(a.currentPrice)}</b> ／ 入札 ${a.bidCount} 件${a.topBidderName?` ／ 最高額入札者：${esc(a.topBidderName)}${a.topBidderNickname?`（${esc(a.topBidderNickname)}）`:''} 様`:''}<br>
@@ -6785,8 +6970,11 @@ function renderAdminAuctions(){
         <button class="btn" onclick="delAuctionImage('${a.id}')">画像を削除</button>
       </div>
     </div>`;
+    return compactWrap('auction',a.id,head,detail);
   }).join('');
 }
+const aAuctionSearchEl=document.getElementById('aAuctionSearch');
+if(aAuctionSearchEl)aAuctionSearchEl.oninput=()=>{auctionSearch=aAuctionSearchEl.value;renderAdminAuctions();};
 document.querySelectorAll('input[name="auEndMode"]').forEach(r=>r.onchange=()=>{
   const days=document.querySelector('input[name="auEndMode"]:checked').value==='days';
   $('#auEndDatetimeWrap').classList.toggle('hidden',days);
@@ -6875,15 +7063,33 @@ async function loadAdminLotteries(){
     renderAdminLotteries();
   }catch(e){ $('#aLotteries').innerHTML=`<div class="err">${esc(e.message)}</div>`; }
 }
+let lotteryTab='active';
+let lotterySearch='';
+const LOTTERY_TABS=[['active','受付中・受付前'],['drawn','抽選済み'],['ended','終了・中止'],['all','すべて']];
+function lotteryTabMatch(l,k){
+  if(k==='all')return true;
+  if(k==='active')return l.status==='受付中'||l.status==='受付前';
+  if(k==='drawn')return l.status==='抽選済み';
+  return l.status==='終了'||l.status==='中止';
+}
 function renderAdminLotteries(){
   const box=$('#aLotteries');
+  const counts={}; for(const [k] of LOTTERY_TABS)counts[k]=adminLotteries.filter(l=>lotteryTabMatch(l,k)).length;
+  const tabsBox=$('#aLotteryTabs');
+  if(tabsBox){tabsBox.innerHTML=tabRowHtml(LOTTERY_TABS,lotteryTab,'lottery-tab',counts);
+    bindTabRow('aLotteryTabs','lottery-tab',k=>{lotteryTab=k;renderAdminLotteries();});}
   if(!adminLotteries.length){box.innerHTML='<p class="mut">抽選はまだありません。</p>';return;}
+  const q=lotterySearch.trim().toLowerCase();
+  const shownLotteries=adminLotteries.filter(l=>lotteryTabMatch(l,lotteryTab)
+    &&(!q||[l.title,...(l.entries||[]).flatMap(e=>[e.name,e.email])].some(v=>String(v||'').toLowerCase().includes(q))));
+  if(!shownLotteries.length){box.innerHTML='<p class="mut">このタブ・検索に合う抽選はありません。</p>';return;}
   const entryStatusLabel={entered:'応募中',winner:'当選',waitlist:'落選（補欠）',declined:'辞退',expired:'期限切れ',cancelled:'取消'};
-  box.innerHTML=adminLotteries.map(l=>{
+  box.innerHTML=shownLotteries.map(l=>{
     const entries=(l.entries||[]).filter(e=>e.status!=='cancelled');
     const rows=entries.length?`<table><tr><th>氏名</th><th>メール</th><th>ランク</th><th>状態</th><th>応募日時</th></tr>${entries.map(e=>`<tr><td>${esc(e.name)}</td><td>${esc(e.email)}</td><td>${esc(e.rank)}</td><td>${esc(entryStatusLabel[e.status]||e.status)}${e.promoted?'（繰り上げ）':''}${e.ordered?'・購入済み':''}</td><td>${fmtDate(e.enteredAt)}</td></tr>`).join('')}</table>`:'<p class="mut" style="margin:4px 0">応募はまだありません。</p>';
     const editable=l.status==='受付前'||l.status==='受付中';
-    return `<div class="card" style="margin-bottom:10px">
+    const head=`${l.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${escAttr(l.image)}" alt=""> `:''}<span class="compactTitle">${esc(l.title)}</span> ${lotteryStatusBadge(l)}<div class="compactSub">${yen(l.price)}／当選 ${l.winnerCount}名／応募 ${l.entryCount}件／締切 ${esc(fmtDate(l.endsAt))}</div>`;
+    const detail=`<div class="card" style="margin-bottom:10px">
       ${l.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${escAttr(l.image)}" alt="">`:''} <b>${esc(l.title)}</b> ${lotteryStatusBadge(l)}${l.ownImage?' <span class="mut">（抽選専用画像）</span>':''}<br>
       価格：<b>${yen(l.price)}</b> ／ 当選 ${l.winnerCount} 名 ／ 応募 ${l.entryCount} 件${lotteryMinRankLabel(l)?' ／ '+esc(lotteryMinRankLabel(l)):''}<br>
       <span class="mut">応募期間：${fmtDate(l.startsAt)} 〜 ${fmtDate(l.endsAt)} ／ 購入期限：当選から${l.purchaseDeadlineHours}時間 ／ ${l.combineAllowed!==false?'同梱購入可':'当選分のみ個別購入'}${l.drawnAt?`<br>抽選日時：${fmtDate(l.drawnAt)}`:''}</span>
@@ -6894,8 +7100,11 @@ function renderAdminLotteries(){
       </div>
       ${rows}
     </div>`;
+    return compactWrap('lottery',l.id,head,detail);
   }).join('');
 }
+const aLotterySearchEl=document.getElementById('aLotterySearch');
+if(aLotterySearchEl)aLotterySearchEl.oninput=()=>{lotterySearch=aLotterySearchEl.value;renderAdminLotteries();};
 function lotteryImagePreview(inputId,imgId){
   const inp=$(inputId),img=$(imgId); if(!inp||!img)return;
   inp.onchange=()=>{const f=inp.files[0]; if(f){img.src=URL.createObjectURL(f);img.classList.remove('hidden');}else img.classList.add('hidden');};
