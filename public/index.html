@@ -1432,6 +1432,9 @@ tr.memberExact td{background:var(--acc-soft)}
           </div>
           <p class="mut">ランク設定は自動では同期されません。下のボタンで、相手サイトのランクの段数・名前・条件・アイコンをこのサイトへ取り込めます（会員連携ONで使えます）。このサイト固有のランク別ポイント付与レートは保持されます。初期ランクのIDはこのサイトのものが保持され、商品のランク制限に使われているランクが消える場合は取り込みを中止します。</p>
           <div class="row"><button type="button" class="btn" id="linkImportRanks" disabled>相手サイトのランク設定を取り込む</button></div>
+          <p class="mut">既存会員は通常、本人がログインしたときに相手サイトへ自動で作成・統一されます。ログインしていない既存会員を今すぐ相手サイトへ送る場合は、下のボタンで全会員（退会済みを除く）を一括同期できます。相手サイトに無い会員は作成され（ランク繰越も引き継がれます）、既にある会員はプロフィールだけ更新されます（相手サイトのパスワードとランク繰越は上書きしません。二重計上を防ぐためです）。会員連携ONのときだけ使えます。</p>
+          <div class="row"><button type="button" class="btn" id="linkSyncMembers" disabled>既存会員を今すぐ同期</button></div>
+          <div id="linkSyncResult"></div>
           <p class="mut" id="linkStatus">読み込み中…</p>
           <div id="linkExtra"></div>
         </div>
@@ -1451,6 +1454,15 @@ tr.memberExact td{background:var(--acc-soft)}
           <label>現在の管理パスワード（確認のため再入力）</label><input id="sdPw" type="password">
           <button class="btn danger" id="sdBtn">選んだ項目を削除</button>
           <p class="mut" id="sdResult"></p>
+        </div>
+        <h3>複製用リセット（設定を残して個人・店舗データを消去）</h3>
+        <div class="card dangerbox">
+          <p class="mut">このサイトを複製して別の店舗へ渡すときに使います。配送方法・送料表・サイズ別表・梱包料金・送料無料のしきい値・合算サイズアップ・発送元都道府県・配送希望時間帯、ランク設定（アイコン含む）、ポイント設定、税表示、ランキング表示、お礼・梱包メッセージ、メール通知のイベント別ON/OFFと会員登録メール認証のON/OFF、ラベル調整などの<b>設定は残ります</b>。</p>
+          <p class="mut">商品・注文・レシート保管・メッセージ／問い合わせ・抽選・オークション・お知らせ・追加請求・印刷ジョブ・各種履歴／ログ・仮登録は<b>すべて消えます</b>。店舗名・住所・特定商取引法表示・インボイス番号・店舗アイコン、StripeキーとTerminal登録、ResendのAPIキー・送信元・店舗宛て通知先・サイトURL、連携の相手URL・トークン・キュー（会員連携はOFFに戻ります）、CloudPRNT登録、管理パスワードも消え、次に開いた方が新しい管理パスワードを設定できます。商品カテゴリは設定として保存されていないため、商品と一緒に無くなります。元に戻せません。</p>
+          <label><input type="checkbox" id="crInherit" style="width:auto"> 会員を引き継ぐ（初期値OFF）</label>
+          <p class="mut">ONにすると会員アカウント（氏名・メールアドレス・電話番号・住所・ニックネーム・パスワード・会員番号）とポイント残高、ランク実績が残ります（注文・メッセージ・ポイント履歴は消え、残高は「繰越」として残ります。ランク実績＝購入回数・累計金額も繰り越されるため、現在のランクは維持されます。退会済み会員は退会済みのままです。全員のログイン状態は無効化されます）。<b>会員の個人情報が複製先の新しい運営者へ渡ることになります。</b>プライバシーポリシーへの記載や会員への事前通知など、個人情報の第三者提供に必要な手続きを事前に確認してください。OFFの場合は会員も全員削除されます。</p>
+          <label>現在の管理パスワード（確認のため再入力）</label><input id="crPw" type="password">
+          <button class="btn danger" id="crBtn">複製用リセットを実行</button>
         </div>
         <h3>譲渡用リセット</h3>
         <div class="card dangerbox">
@@ -1999,7 +2011,7 @@ function myRankHtml(member){
     : '最高ランクです';
   return `<div class="pointCard"><h3 style="margin-top:0">会員ランク</h3>
     <div class="pointBalance">ランク：${rankIconHtml(r.tier,'rankIconLg')}${esc(rankDisplayName(r.tier))}</div>
-    <p class="mut">購入実績：${Number(r.count||0)} 回・累計 ${yen(r.amount||0)}（支払い済み注文・店頭販売含む）<br>${nextText}${(()=>{const rate=myEarnRate();return '<br>ポイント付与レート：'+Number(rate.earnAmount).toLocaleString('ja-JP')+'円ごとに'+Number(rate.earnPoints).toLocaleString('ja-JP')+'ポイント'+(rate.rankOverride?'（'+esc(rankDisplayName(r.tier))+'のレート）':'');})()}</p></div>`;
+    <p class="mut">購入実績：${Number(r.count||0)} 回・累計 ${yen(r.amount||0)}（支払い済み注文・店頭販売含む${(Number(r.carryCount||0)>0||Number(r.carryAmount||0)>0)?'。うち引き継ぎ分 '+Number(r.carryCount||0)+' 回・累計 '+yen(r.carryAmount||0):''}）<br>${nextText}${(()=>{const rate=myEarnRate();return '<br>ポイント付与レート：'+Number(rate.earnAmount).toLocaleString('ja-JP')+'円ごとに'+Number(rate.earnPoints).toLocaleString('ja-JP')+'ポイント'+(rate.rankOverride?'（'+esc(rankDisplayName(r.tier))+'のレート）':'');})()}</p></div>`;
 }
 function myPointsHtml(points){
   if(!points)return '';
@@ -6097,6 +6109,7 @@ function renderAdminMemberDetail(r){
     <div class="mut">${esc(m.email)}${m.phone?`／${esc(m.phone)}`:''}／注文 ${m.orderCount}件／登録 ${fmtDate(m.createdAt)}</div>
     <div>${m.emailVerified?'<span class="badge">メール認証済み</span>'+(m.emailVerifiedAt?` <span class="mut">（${fmtDate(m.emailVerifiedAt)}）</span>`:''):'<span class="badge stop">メール未認証</span>'}</div>
     ${m.rank&&m.rank.tier?`<div>ランク：<span class="rankDesignBadge ${rankCardClass(memberRankLevel(m),rankCardTiers().length)}">${rankIconHtml(m.rank.tier)}<b>${esc(rankDisplayName(m.rank.tier))}</b></span>（購入実績 ${Number(m.rank.count||0)}回・累計 ${yen(m.rank.amount||0)}）</div>`:''}
+    ${(Number(m.rankCarryCount||0)>0||Number(m.rankCarryAmount||0)>0)?`<div class="mut">ランク繰越（複製用リセット等で引き継いだ実績分）：${Number(m.rankCarryCount||0)}回・累計 ${yen(m.rankCarryAmount||0)}（上の購入実績に含まれています。ランキングには含まれません）</div>`:''}
     <div class="pointBalance" style="margin-top:8px">${Number(r.balance||0).toLocaleString('ja-JP')} <small>ポイント</small></div>
     ${forms}
     <h4 style="margin:16px 0 4px">ポイント履歴</h4>
@@ -6669,6 +6682,12 @@ function renderLink(){
     importBtn.disabled=!canImport;
     importBtn.title=canImport?'':'相手サイトURL・連携トークンを設定し、会員連携を有効にすると使えます';
   }
+  const syncBtn=$('#linkSyncMembers');
+  if(syncBtn){
+    const canSync=!!(L.peerUrl&&L.secretSet&&L.memberEnabled);
+    syncBtn.disabled=!canSync;
+    syncBtn.title=canSync?'':'相手サイトURL・連携トークンを設定し、会員連携を有効にすると使えます';
+  }
   const parts=[];
   parts.push(L.peerName?`相手サイト：${L.peerName}`:'相手サイト未確認（接続テストで確認できます）');
   parts.push(L.lastSyncAt?`最終同期：${fmtDate(L.lastSyncAt)}`:'まだ同期していません');
@@ -6755,6 +6774,28 @@ window.linkUnpublish=async id=>{
       const r=await api('/api/admin/link/retry',{method:'POST',headers:aHead(),body:'{}'});
       linkState=r.link; renderLink(); linkMsg(`再送しました（未送信 ${r.link.pending}件）`,1);
     }catch(e){linkMsg(e.message);}
+  };
+  const syncBtn=$('#linkSyncMembers');
+  if(syncBtn)syncBtn.onclick=async()=>{
+    if(!linkState||!linkState.peerUrl||!linkState.secretSet||!linkState.memberEnabled){
+      linkMsg('既存会員の一括同期は、相手サイトを設定し会員連携を有効にすると使えます');return;
+    }
+    if(!confirm('既存会員（退会済みを除く全員）を今すぐ相手サイトへ同期しますか？\n相手サイトに無い会員は作成され、既にある会員はプロフィールだけ更新されます（相手サイトのパスワードは上書きしません）。'))return;
+    syncBtn.disabled=true;
+    const box=$('#linkSyncResult');
+    if(box)box.innerHTML='<p class="mut">同期中…</p>';
+    try{
+      const r=await api('/api/admin/link/sync-members',{method:'POST',headers:aHead(),body:'{}'});
+      linkState=r.link;
+      const failLines=(r.failures||[]).map(f=>`<br>・${esc(f.email||'(メールなし)')}：${esc(f.error)}`).join('');
+      const queuedNote=r.queued?`（失敗分${r.queued}件は自動再送キューに入れました）`:'';
+      if(box)box.innerHTML=`<div class="${r.failed?'err':'ok'}">同期結果：作成${r.created}件／更新${r.updated}件／失敗${r.failed}件（対象${r.total}人）${esc(queuedNote)}${failLines}</div>`;
+      linkMsg(`既存会員を同期しました（作成${r.created}件／更新${r.updated}件／失敗${r.failed}件）`,!r.failed);
+      renderLink();
+    }catch(e){
+      if(box)box.innerHTML=`<div class="err">同期できませんでした：${esc(e.message)}</div>`;
+      linkMsg(e.message);
+    }finally{renderLink();}
   };
   const importBtn=$('#linkImportRanks');
   if(importBtn)importBtn.onclick=async()=>{
@@ -6915,6 +6956,26 @@ $('#trBtn').onclick=async()=>{
   try{
     await api('/api/admin/transfer-reset',{method:'POST',headers:aHead(),body:JSON.stringify({currentPassword:$('#trPw').value,wipeData:wipe})});
     alert('リセットが完了しました。次に開いた方が新しい管理パスワードを設定できます。');
+    doAdminLogout();
+  }catch(e){msg(e.message);}
+};
+
+/* 複製用リセット：設定を残して個人・店舗データを消去する。確認ダイアログで
+   残るもの・消えるもの・会員引き継ぎのON/OFFを明示し、パスワード再入力で実行する */
+$('#crBtn').onclick=async()=>{
+  const inherit=$('#crInherit').checked;
+  if(!confirm('複製用リセットを実行します。元に戻せません。\n\n'
+    +'【残るもの】配送方法・送料表・サイズ別表・梱包料金・送料無料のしきい値・発送元都道府県・配送希望時間帯、ランク設定（アイコン含む）、ポイント設定、税表示、ランキング表示、お礼・梱包メッセージ、メール通知のイベント別ON/OFFと会員登録メール認証のON/OFF、ラベル調整\n'
+    +'【消えるもの】商品・注文・レシート保管・メッセージ／問い合わせ・抽選・オークション・お知らせ・追加請求・印刷ジョブ・各種履歴／ログ・仮登録、店舗名・住所・特定商取引法表示・インボイス番号・店舗アイコン、Stripeキー／Terminal登録、ResendのAPIキー・送信元・店舗宛て通知先・サイトURL、連携の相手URL・トークン・キュー（会員連携はOFF）、CloudPRNT登録、管理パスワード\n'
+    +(inherit
+      ? '【会員を引き継ぐ：ON】会員アカウントとポイント残高・ランク実績が残ります（注文・メッセージ・ポイント履歴は消えますが、購入回数・累計金額が繰り越され現在のランクは維持されます）。会員の個人情報が複製先の新しい運営者へ渡ります。プライバシーポリシーや会員への事前通知など、必要な手続きを確認しましたか？\n'
+      : '【会員を引き継ぐ：OFF】会員も全員削除されます。\n')
+    +'\n実行しますか？'))return;
+  try{
+    const r=await api('/api/admin/clone-reset',{method:'POST',headers:aHead(),body:JSON.stringify({currentPassword:$('#crPw').value,inheritMembers:inherit})});
+    alert('複製用リセットが完了しました。設定は残り、個人・店舗データは消去されました。'
+      +(r.inheritMembers?`会員${r.keptMembers}人を引き継ぎました（ポイント残高とランクも維持されます）。`:'会員も削除されました。')
+      +'次に開いた方が新しい管理パスワードを設定できます。');
     doAdminLogout();
   }catch(e){msg(e.message);}
 };
