@@ -2499,7 +2499,7 @@ maxQtyPerOrder: 0, maxQtyPerMember: 0, minRank: '', smallDeliveryQtyThreshold: 0
 packingFeeMode: productPackingModeOf(src.packingFeeMode), packingFee: packingFeeOf(src.packingFee, 0),
 allowedDeliveryMethodIds: productAllowedMethodIds(src),
 pointsOnly: false, requiredPoints: 0,
-image: src.image || '', createdAt: new Date().toISOString(),
+image: l.image || src.image || '', createdAt: new Date().toISOString(),
 barcode: nextProductBarcode(),
 prizeFor: 'lottery:' + l.id, prizeWinnerId: entry.memberId,
 lotteryFor: l.id, lotteryEntryId: entry.id,
@@ -2586,7 +2586,7 @@ function lotteryPublic(l) {
 const prod = db.products.find((x) => x.id === l.productId);
 return {
 id: l.id, productId: l.productId, title: l.title, description: l.description || '',
-image: prod? (prod.image || ''): '', price: yen(l.price),
+image: l.image || (prod? (prod.image || ''): ''), ownImage: l.image || '', price: yen(l.price),
 taxMode: prod? productTaxModeOf(prod.taxMode): '',
 winnerCount: Number(l.winnerCount) || 0,
 entryCount: (l.entries || []).filter((e) => e.status!== 'cancelled').length,
@@ -4544,7 +4544,7 @@ route('GET', '/api/member/lotteries', async (req, res) => {
     else if (e.status === 'declined') statusLabel = '辞退済み';
     else if (e.status === 'expired') statusLabel = '期限切れ';
     list.push({
-      id: l.id, title: l.title, image: prod ? (prod.image || '') : '', price: yen(l.price),
+      id: l.id, title: l.title, image: l.image || (prod ? (prod.image || '') : ''), price: yen(l.price),
       status: lotteryStatus(l), entryStatus: e.status, statusLabel,
       startsAt: l.startsAt, endsAt: l.endsAt, deadlineAt: e.deadlineAt || null, promoted: !!e.promoted,
       // 当選者専用商品の購入手続き（落札分と同じ画面を使う）
@@ -7031,6 +7031,10 @@ route('DELETE', '/api/admin/auctions/:id/image', async (req, res, p) => {
 });
 
 /* ---- 抽選販売管理 ---- */
+/* 抽選専用画像のファイル削除。当選分商品が同じ画像を参照している間は消さない */
+function deleteLotteryImageFile(l) {
+  if (l.image && !db.products.some((x) => x.image === l.image)) deleteUploadFile(l.image);
+}
 function lotteryFromBody(b, base) {
   const l = base;
   if (b.productId !== undefined) l.productId = String(b.productId);
@@ -7055,7 +7059,7 @@ route('POST', '/api/admin/lotteries', async (req, res) => {
   const b = await readBody(req);
   const prod = db.products.find((x) => x.id === b.productId);
   const l = lotteryFromBody(b, {
-    id: uid(), productId: '', title: '', description: '', price: 0, winnerCount: 1,
+    id: uid(), productId: '', title: '', description: '', image: imageUrlOrEmpty(b.image), price: 0, winnerCount: 1,
     startsAt: new Date().toISOString(), endsAt: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString(),
     purchaseDeadlineHours: 48, minRank: '', entries: [], drawnAt: null, cancelledAt: null,
     createdAt: new Date().toISOString(),
@@ -7063,6 +7067,10 @@ route('POST', '/api/admin/lotteries', async (req, res) => {
   if (prod) { if (!l.title) l.title = prod.name; l.price = effectivePrice(prod); }
   const err = validateLottery(l, true);
   if (err) return send(res, 400, { ok: false, error: err });
+  if (b.imageUrl) {
+    try { l.image = await fetchImageToUploads(b.imageUrl, 'lottery-' + l.id); }
+    catch (e) { return send(res, 400, { ok: false, error: '画像URLから読み込めませんでした：' + e.message }); }
+  }
   ensureLotteries().push(l); saveDB();
   send(res, 200, { ok: true, lottery: lotteryAdmin(l) });
 });
@@ -7081,6 +7089,14 @@ route('PUT', '/api/admin/lotteries/:id', async (req, res, p) => {
   }
   const err = validateLottery(l, false);
   if (err) { Object.assign(l, before); return send(res, 400, { ok: false, error: err }); }
+  if (b.image !== undefined) { const v = imageUrlOrEmpty(b.image); if (l.image && l.image !== v) deleteLotteryImageFile(l); l.image = v; }
+  if (b.imageUrl) {
+    try {
+      const v = await fetchImageToUploads(b.imageUrl, 'lottery-' + l.id);
+      if (l.image && l.image !== v) deleteLotteryImageFile(l);
+      l.image = v;
+    } catch (e) { return send(res, 400, { ok: false, error: '画像URLから読み込めませんでした：' + e.message }); }
+  }
   saveDB();
   send(res, 200, { ok: true, lottery: lotteryAdmin(l) });
 });
@@ -7106,6 +7122,31 @@ route('POST', '/api/admin/lotteries/:id/draw', async (req, res, p) => {
   if (!l) return send(res, 404, { ok: false, error: '抽選が見つかりません' });
   if (l.cancelledAt) return send(res, 400, { ok: false, error: '中止した抽選は抽選できません' });
   if (drawLottery(l)) saveDB(); // 抽選済みなら何もしない（冪等）
+  send(res, 200, { ok: true, lottery: lotteryAdmin(l) });
+});
+/* 抽選画像のアップロード（商品・オークション画像と同じ base64＋切り取り方式） */
+route('POST', '/api/admin/lotteries/:id/image', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const l = ensureLotteries().find((x) => x.id === p.id);
+  if (!l) return send(res, 404, { ok: false, error: '抽選が見つかりません' });
+  const b = await readBody(req);
+  const m = /^data:image\/(jpeg|png);base64,(.+)$/.exec(b.data || '');
+  if (!m) return send(res, 400, { ok: false, error: 'JPEG/PNG画像が必要です' });
+  const ext = m[1] === 'jpeg' ? 'jpg' : 'png';
+  const fname = `lottery-${l.id}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${ext}`;
+  fs.writeFileSync(path.join(UPLOAD_DIR, fname), Buffer.from(m[2], 'base64'));
+  deleteLotteryImageFile(l);
+  l.image = '/uploads/' + fname;
+  saveDB();
+  send(res, 200, { ok: true, url: l.image, lottery: lotteryAdmin(l) });
+});
+route('DELETE', '/api/admin/lotteries/:id/image', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const l = ensureLotteries().find((x) => x.id === p.id);
+  if (!l) return send(res, 404, { ok: false, error: '抽選が見つかりません' });
+  deleteLotteryImageFile(l);
+  l.image = '';
+  saveDB();
   send(res, 200, { ok: true, lottery: lotteryAdmin(l) });
 });
 
