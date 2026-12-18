@@ -308,13 +308,18 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ink);box
 .chipRow::-webkit-scrollbar{display:none}
 .chip{flex:none;min-height:40px;padding:8px 18px;border:1px solid var(--line);border-radius:4px;background:#fff;color:var(--ink);font-size:14px;cursor:pointer}
 .chip.on{background:#333;border-color:#333;color:#fff;font-weight:700}
+.rankRow{display:flex;align-items:center;gap:10px;padding:8px 2px;border-bottom:1px solid var(--line)}
+.rankRow:last-child{border-bottom:none}
+.rankPos{min-width:44px;text-align:center;font-weight:700;font-size:17px}
+.rankName{flex:1;min-width:0;overflow-wrap:anywhere}
+.rankVal{font-weight:700;white-space:nowrap}
 .catHidden{display:none}
 /* 縦長写真＋価格ピル＋バッジ重ね */
 .thumbWrap{position:relative;margin-bottom:8px;border-radius:8px;overflow:hidden;background:var(--bg-sub)}
 .thumbWrap img.thumb{width:100%;aspect-ratio:63/88;object-fit:cover;display:block;border:none;border-radius:0;margin:0;background:var(--bg-sub)}
 .thumbNone{aspect-ratio:63/88;display:flex;align-items:center;justify-content:center;color:#c4c4c4;font-size:42px;font-weight:800;background:var(--bg-sub)}
 .pricePill{position:absolute;left:8px;bottom:8px;max-width:calc(100% - 16px);background:rgba(0,0,0,.72);color:#fff;font-weight:700;font-size:14px;line-height:1.3;padding:3px 10px;border-radius:999px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
-.badgeRow{position:absolute;top:8px;left:8px;display:flex;flex-direction:column;align-items:flex-start;gap:4px;max-width:calc(100% - 16px)}
+.badgeRow{position:absolute;top:8px;left:8px;display:flex;flex-direction:column;align-items:flex-start;gap:4px;max-width:calc(100% - 16px);pointer-events:none}
 .badgeRow .badge{margin:0}
 .card.soldout .thumbWrap img.thumb,.card.soldout .thumbNone{opacity:.55}
 .cardGrid[data-cols="list"] .thumbWrap{max-width:260px}
@@ -444,6 +449,7 @@ tr.memberExact td{background:var(--acc-soft)}
     <button data-view="list">商品リスト</button>
     <button data-view="auctions">オークション</button>
     <button data-view="lotteries">抽選販売</button>
+    <button data-view="ranking" id="rankingBtn" class="hidden">ランキング</button>
     <button data-view="notices">お知らせ</button>
     <button data-view="cart">カート <span id="cartCount"></span></button>
     <button data-view="lookup">注文状況の確認</button>
@@ -499,7 +505,7 @@ tr.memberExact td{background:var(--acc-soft)}
     <div id="noticeArea"></div>
     <p style="margin:8px 0 0"><button class="btn" onclick="show('lotteries')">🎯 抽選販売はこちら</button></p>
     <div class="listHead"><h2>商品リスト</h2></div>
-    <div class="sortRow"><div class="viewSeg" id="viewSeg" style="margin:0"><span class="lbl">表示</span><button data-v="list">1列</button><button data-v="2">2列</button><button data-v="3">3列</button><button data-v="4">4列</button><button data-v="5">5列</button></div><select id="sortSel" aria-label="並び順"><option value="new">新着順</option><option value="priceAsc">価格の安い順</option><option value="priceDesc">価格の高い順</option></select></div>
+    <div class="sortRow"><div class="viewSeg" id="viewSeg" style="margin:0"><span class="lbl">表示</span><button data-v="list">1列</button><button data-v="2">2列</button><button data-v="3">3列</button><button data-v="4">4列</button><button data-v="5">5列</button></div><select id="sortSel" aria-label="並び順"><option value="new">新着順</option><option value="priceAsc">価格の安い順</option><option value="priceDesc">価格の高い順</option></select><button type="button" class="chip" id="newBannerBtn" aria-pressed="false">新着バナー</button></div>
     <div class="cardGrid" id="cardGrid" data-cols="3"></div>
     <h3>店舗情報（特定商取引法に基づく表示）</h3>
     <div class="card" id="shopInfo"></div>
@@ -532,6 +538,25 @@ tr.memberExact td{background:var(--acc-soft)}
     <p style="margin:0 0 6px"><button class="btn backToList">← 商品リストに戻る</button></p>
     <p class="mut">人気商品を抽選で販売します。応募は会員ログインが必要です（1人1回）。当選した方だけが購入できます。</p>
     <div id="lotteryList"></div>
+  </section>
+
+  <!-- ランキング -->
+  <section id="view-ranking" class="hidden">
+    <div class="listHead"><h2>ランキング</h2><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
+    <p style="margin:0 0 6px"><button class="btn backToList">← 商品リストに戻る</button></p>
+    <p class="mut">名前はニックネーム（未設定の方は氏名の頭1文字）で表示されます。表示したくない方はマイページの登録情報で「ランキングに表示しない」を選べます。</p>
+    <div class="chipRow" id="rankingTypeChips">
+      <button type="button" class="chip on" data-rtype="purchaseCount">購入数</button>
+      <button type="button" class="chip" data-rtype="purchaseAmount">購入金額</button>
+      <button type="button" class="chip" data-rtype="auctionCount">落札数</button>
+      <button type="button" class="chip" data-rtype="auctionAmount">落札金額</button>
+      <button type="button" class="chip" data-rtype="lotteryWins">抽選当選数</button>
+      <button type="button" class="chip" data-rtype="pointsEarned">ポイント獲得数</button>
+    </div>
+    <div class="viewSeg"><span class="lbl">期間</span><button type="button" data-rperiod="all" class="on">全期間</button><button type="button" data-rperiod="month">今月</button></div>
+    <div id="rankingOwn"></div>
+    <div id="rankingList"></div>
+    <p class="mut" id="rankingNote"></p>
   </section>
 
   <!-- 抽選販売詳細 -->
@@ -642,6 +667,7 @@ tr.memberExact td{background:var(--acc-soft)}
     <p style="margin:0 0 6px"><button class="btn backToList">← 商品リストに戻る</button></p>
     <div class="card">
       <label>お名前</label><input id="rName">
+      <label>ニックネーム（任意・20文字以内。オークションの入札者名・ランキングの表示名として使われます）</label><input id="rNickname" maxlength="20">
       <label>メールアドレス</label><input id="rEmail">
       <label>電話番号</label><input id="rPhone">
       <label>郵便番号（任意）</label><input id="rPostal">
@@ -874,7 +900,7 @@ tr.memberExact td{background:var(--acc-soft)}
                     <p class="mut">累計個数制限・ランク制限のある商品は、ログインした会員だけが購入できます（ゲスト注文不可）。店頭レジでは制限を適用しません。</p>
           <div class="row"><div style="flex:1"><label>在庫数</label><input id="aStock" type="number" min="0" value="1"></div><div style="flex:1"><label>状態（任意）</label><input id="aCondition" placeholder="例：美品／PSA10"></div></div>
           <label>説明（任意）</label><textarea id="aDesc" rows="3"></textarea>
-          <label><input type="checkbox" id="aNewBadge" style="width:auto"> 新着バッジを付ける</label>
+          <label><input type="checkbox" id="aNewBadge" style="width:auto"> 新着バッジを付ける（付けた日から3日で自動で消えます）</label>
           <label>荷物サイズ</label><select id="aParcelSize"><option value="small">小型（ネコポス等）</option><option value="60">60サイズ（3辺合計60cm・2kgまで）</option><option value="80">80サイズ（3辺合計80cm・5kgまで）</option><option value="100">100サイズ（3辺合計100cm・10kgまで）</option><option value="120">120サイズ（3辺合計120cm・15kgまで）</option><option value="140">140サイズ（3辺合計140cm・20kgまで）</option><option value="160">160サイズ（3辺合計160cm・25kgまで）</option></select>
 <p class="mut">荷物サイズは宅急便等のサイズ区分です。60サイズ以上を選ぶと小型配送（ネコポス等）は選べなくなります。注文の送料は、60サイズ以上の商品を合算して決まります（60サイズが2個で80サイズ扱い、80サイズが2個で100サイズ扱い。小型のみの注文は3個で60サイズ扱い、6個で80サイズ扱い。「店舗情報・送料設定」で合算を止めることもできます）。サイズ別送料は「店舗情報・送料設定＞配送方法」で設定できます。</p>
           <label><input type="checkbox" id="aNoSmall" style="width:auto"> 小型配送不可（ネコポス等の小型配送を選べなくします）</label>
@@ -969,7 +995,7 @@ tr.memberExact td{background:var(--acc-soft)}
                       <p class="mut">累計個数制限・ランク制限のある商品は、ログインした会員だけが購入できます（ゲスト注文不可）。店頭レジでは制限を適用しません。</p>
             <div class="row"><div style="flex:1"><label>在庫数</label><input id="eStock" type="number" min="0"></div><div style="flex:1"><label>状態（任意）</label><input id="eCondition"></div></div>
             <label>説明（任意）</label><textarea id="eDesc" rows="3"></textarea>
-            <label><input type="checkbox" id="eNewBadge" style="width:auto"> 新着バッジを付ける</label>
+            <label><input type="checkbox" id="eNewBadge" style="width:auto"> 新着バッジを付ける（付けた日から3日で自動で消えます）</label><p class="mut" id="eNewBadgeNote"></p>
             <label>荷物サイズ</label><select id="eParcelSize"><option value="small">小型（ネコポス等）</option><option value="60">60サイズ（3辺合計60cm・2kgまで）</option><option value="80">80サイズ（3辺合計80cm・5kgまで）</option><option value="100">100サイズ（3辺合計100cm・10kgまで）</option><option value="120">120サイズ（3辺合計120cm・15kgまで）</option><option value="140">140サイズ（3辺合計140cm・20kgまで）</option><option value="160">160サイズ（3辺合計160cm・25kgまで）</option></select>
 <p class="mut">荷物サイズは宅急便等のサイズ区分です。60サイズ以上を選ぶと小型配送（ネコポス等）は選べなくなります。注文の送料は、60サイズ以上の商品を合算して決まります（60サイズが2個で80サイズ扱い、80サイズが2個で100サイズ扱い。小型のみの注文は3個で60サイズ扱い、6個で80サイズ扱い。「店舗情報・送料設定」で合算を止めることもできます）。サイズ別送料は「店舗情報・送料設定＞配送方法」で設定できます。</p>
             <label><input type="checkbox" id="eNoSmall" style="width:auto"> 小型配送不可（ネコポス等の小型配送を選べなくします）</label>
@@ -1211,6 +1237,9 @@ tr.memberExact td{background:var(--acc-soft)}
           <label style="font-weight:400"><input type="checkbox" id="sReceiptStoreCopy" style="width:auto"> 領収書は店用控えも印刷する（1回でお客様用＋店用控えの2枚。初期値は有効）</label>
           <label style="font-weight:400"><input type="checkbox" id="sRegisterReceiptStoreCopy" style="width:auto"> 店頭レジレシートも店用控えを印刷する（会計時・再印刷・プリンター送信。初期値は無効＝1枚）</label>
           <p class="mut">領収書はA4印刷でもプリンター送信でも、1回で2枚出ます（2枚目に「店用控え」と印字）。店頭レシートは会計を止めないため初期値は1枚で、必要な場合だけ有効にしてください。</p>
+          <label>ランキング</label>
+          <label style="font-weight:400"><input type="checkbox" id="sRankingEnabled" style="width:auto"> ランキングを表示する（初期値は有効）</label>
+          <p class="mut">お客様メニューに「ランキング」を表示し、購入数・購入金額・オークション落札数・落札金額・抽選当選数・ポイント獲得数を全期間／今月で切り替えて上位20名まで表示します。名前はニックネーム（未設定は氏名の頭1文字）で、会員はマイページで非表示にできます。チェックを外すとメニューとページを隠します。</p>
           <label>発送元都道府県</label><select id="sOrigin"></select>
           <label>発送元住所</label><input id="sShipFrom">
           <label>送料無料になる購入金額（円・0=なし。全配送方法共通。梱包料金は送料無料でも請求されます）</label><input id="sFreeTh" type="number" min="0">
@@ -1885,6 +1914,7 @@ function show(view){
   if(view==='admin')initAdmin();
   if(view==='auctions')loadAuctions();
   if(view==='lotteries')loadLotteries();
+  if(view==='ranking')loadRanking();
   if(view==='notices')renderNoticesPage();
   if(view==='inquiry')prefillInquiryForm();
   syncBottomNav(view);
@@ -1967,6 +1997,7 @@ async function loadPublic(){
   $('#footShop').textContent=pub.shop.name;
   const tsn=$('#topShopName'); if(tsn)tsn.textContent=pub.shop.name;
   updateSisterSite(pub);
+  {const rb=$('#rankingBtn'); if(rb)rb.classList.toggle('hidden',pub.rankingEnabled===false);}
   renderShopIcon(pub.shop.icon||'');
   renderLegal();
   const dmNames=pub.deliveryMethods.map(d=>d.name).join('／');
@@ -2028,14 +2059,17 @@ function renderCatChips(){
 /* 下部ナビの選択状態と管理画面での非表示 */
 function syncBottomNav(view){
   document.body.classList.toggle('adminMode',view==='admin');
-  const map={list:'list',detail:'list',auctions:'auctions',auction:'auctions',lotteries:'menu',lottery:'menu',cart:'cart',mypage:'mypage',auth:'mypage',prize:'mypage',inquiry:'menu',lookup:'menu'};
+  const map={list:'list',detail:'list',auctions:'auctions',auction:'auctions',lotteries:'menu',lottery:'menu',ranking:'menu',cart:'cart',mypage:'mypage',auth:'mypage',prize:'mypage',inquiry:'menu',lookup:'menu'};
   const key=map[view]||'';
   document.querySelectorAll('.bottomNav button[data-bn]').forEach(b=>b.classList.toggle('on',b.dataset.bn===key));
 }
+let newBannerOnly=false;
 function renderProducts(){
   const q=($('#q').value||'').toLowerCase(), cat=$('#catSel').value, sort=$('#sortSel').value;
   const grid=$('#cardGrid'); grid.innerHTML='';
-  let list=pub.products.filter(p=>(!q||p.name.toLowerCase().includes(q))&&(!cat||p.category===cat));
+  const nbBtn=$('#newBannerBtn');
+  if(nbBtn){const n=pub.products.filter(p=>p.newBadge).length;nbBtn.textContent='新着バナー'+(n?'（'+n+'）':'');nbBtn.classList.toggle('on',newBannerOnly);nbBtn.setAttribute('aria-pressed',newBannerOnly?'true':'false');}
+  let list=pub.products.filter(p=>(!q||p.name.toLowerCase().includes(q))&&(!cat||p.category===cat)&&(!newBannerOnly||p.newBadge));
   if(sort==='priceAsc')list=[...list].sort((a,b)=>a.effectivePrice-b.effectivePrice);
   else if(sort==='priceDesc')list=[...list].sort((a,b)=>b.effectivePrice-a.effectivePrice);
   else list=[...list].sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)));
@@ -2048,14 +2082,15 @@ function renderProducts(){
       <div class="sub">${stockHtml(p)}${p.condition?` <span class="mut">状態：${esc(p.condition)}</span>`:''}</div>
       <div class="row"><button class="btn" data-act="detail">詳細を見る</button><button class="btn primary" data-act="add" ${p.soldOut||block?'disabled':''} ${block?`title="${escAttr(block)}"`:''}>${block?'購入できません':'カートに入れる'}</button></div>`;
     d.querySelector('[data-act="detail"]').onclick=()=>showDetail(p.id);
-    if(p.image)d.querySelector('img.thumb').onclick=()=>showDetail(p.id);
+    d.querySelector('.thumbWrap').onclick=()=>showDetail(p.id); // バッジ（新着等）の上をタップしても詳細へ
     const addBtn=d.querySelector('[data-act="add"]');
     if(addBtn)addBtn.onclick=()=>addToCart(p.id,1);
     grid.appendChild(d);
   });
-  if(!grid.children.length)grid.innerHTML='<p class="mut">該当する商品がありません。</p>';
+  if(!grid.children.length)grid.innerHTML='<p class="mut">'+(newBannerOnly?'新着バナーの商品はありません。':'該当する商品がありません。')+'</p>';
 }
 $('#q').oninput=renderProducts; $('#catSel').onchange=renderProducts; $('#sortSel').onchange=renderProducts;
+$('#newBannerBtn').onclick=()=>{newBannerOnly=!newBannerOnly;renderProducts();};
 /* 商品リストの表示切替（リスト／2列／3列／4列／5列）。デフォルトは3列。選択は保存して次回も維持する */
 let cardView=localStorage.getItem('ecCardView')||'3';
 if(!['2','3','4','5','list'].includes(cardView))cardView='3';
@@ -2291,6 +2326,44 @@ async function loadMyLotteries(){
     });
   }catch(err){box.innerHTML=`<div class="err">${esc(err.message)}</div>`;}
 }
+
+/* ---- ランキング ---- */
+let rankingType='purchaseCount',rankingPeriod='all';
+const RANKING_NOTES={
+  purchaseCount:'支払い済み（キャンセル以外）の注文件数です。店頭販売・落札分・当選分の購入も数えます。',
+  purchaseAmount:'商品代金として実際に支払った額です（ポイント利用後の商品代金。送料・梱包料金・追加請求は含みません）。',
+  auctionCount:'落札分の購入手続きでお支払いが完了した落札の件数です。',
+  auctionAmount:'お支払いが完了した落札分の落札額合計です（送料・梱包料金は含みません）。',
+  lotteryWins:'当選のうち、購入手続きが済んだ件数です（辞退・期限切れは含みません）。',
+  pointsEarned:'獲得したポイントの合計です（付与が取り消された分は差し引きます。使ったポイントは減りません）。',
+};
+const rankingValueText=(v,unit)=>unit==='円'?yen(v):Number(v||0).toLocaleString('ja-JP')+unit;
+async function loadRanking(){
+  document.querySelectorAll('[data-rtype]').forEach(b=>b.classList.toggle('on',b.dataset.rtype===rankingType));
+  document.querySelectorAll('[data-rperiod]').forEach(b=>b.classList.toggle('on',b.dataset.rperiod===rankingPeriod));
+  const note=$('#rankingNote'); if(note)note.textContent=RANKING_NOTES[rankingType]||'';
+  const box=$('#rankingList'),ownBox=$('#rankingOwn');
+  if(!box)return;
+  box.innerHTML='<p class="mut">読み込み中…</p>';
+  try{
+    const r=await api('/api/ranking?type='+encodeURIComponent(rankingType)+'&period='+encodeURIComponent(rankingPeriod),{headers:memberToken?mHead():{}});
+    if(!r.enabled){
+      if(ownBox)ownBox.innerHTML='';
+      box.innerHTML='<p class="mut">ランキングは現在表示されていません。</p>';
+      return;
+    }
+    if(ownBox){
+      ownBox.innerHTML=r.own
+        ? `<div class="card" style="margin-bottom:8px"><b>あなた</b>：${r.own.rank?r.own.rank+'位':'順位なし'} ／ ${esc(r.own.displayName)} 様 ／ ${rankingValueText(r.own.value,r.unit)}${r.own.hidden?'<br><span class="mut">ランキング非表示設定中です（あなたの順位は本人にだけ表示されます）。</span>':''}</div>`
+        : '<p class="mut">ログインすると、自分の順位も表示されます。</p>';
+    }
+    if(!r.entries.length){box.innerHTML='<p class="mut">まだランキング対象の方がいません。</p>';return;}
+    const medal=rank=>rank===1?'🥇':rank===2?'🥈':rank===3?'🥉':rank+'位';
+    box.innerHTML='<div class="card">'+r.entries.map(e=>`<div class="rankRow"><span class="rankPos">${medal(e.rank)}</span><span class="rankName">${esc(e.displayName)} 様</span><span class="rankVal">${rankingValueText(e.value,r.unit)}</span></div>`).join('')+'</div>';
+  }catch(e){box.innerHTML='';msg(e.message);}
+}
+document.querySelectorAll('[data-rtype]').forEach(b=>b.onclick=()=>{rankingType=b.dataset.rtype;loadRanking();});
+document.querySelectorAll('[data-rperiod]').forEach(b=>b.onclick=()=>{rankingPeriod=b.dataset.rperiod;loadRanking();});
 
 /* ---- オークション ---- */
 let auctionsCache=[];
@@ -3462,7 +3535,7 @@ function finishRegistration(r){
   if(bb)bb.onclick=()=>{const box=$('#regVerifyBox'); if(box)box.classList.add('hidden');};
 })();
 $('#regBtn').onclick=async()=>{
-  const body={name:$('#rName').value.trim(),email:$('#rEmail').value.trim(),phone:$('#rPhone').value.trim(),postal:$('#rPostal').value.trim(),prefecture:$('#rPrefecture').value,address:$('#rAddress').value.trim(),password:$('#rPass').value,agreed:$('#rAgree').checked};
+  const body={name:$('#rName').value.trim(),nickname:$('#rNickname').value.trim(),email:$('#rEmail').value.trim(),phone:$('#rPhone').value.trim(),postal:$('#rPostal').value.trim(),prefecture:$('#rPrefecture').value,address:$('#rAddress').value.trim(),password:$('#rPass').value,agreed:$('#rAgree').checked};
   if(!body.agreed){msg('利用規約とプライバシーポリシーへの同意が必要です');return;}
   try{
     const r=await api('/api/member/register',{method:'POST',body:JSON.stringify(body)});
@@ -3514,6 +3587,10 @@ async function loadMypage(){
     $('#myPoints').innerHTML=myPointsHtml(r.points);
     $('#myProfile').innerHTML=`
       <label>氏名</label><input id="pName" value="${esc(r.member.name)}">
+      <label>ニックネーム（任意・20文字以内）</label><input id="pNickname" maxlength="20" value="${esc(r.member.nickname||'')}">
+      <p class="mut" style="margin:2px 0">オークションの入札者名・ランキングの表示名として使われます。未設定の場合は氏名の頭1文字だけが表示されます。</p>
+      <label style="font-weight:400"><input type="checkbox" id="pRankingHidden" style="width:auto" ${r.member.rankingHidden?'checked':''}> ランキングに表示しない</label>
+      <p class="mut" style="margin:2px 0">チェックすると、購入数・購入金額などのランキング一覧に表示されなくなります。自分の順位は本人にだけ表示されます。</p>
       <label>電話番号</label><input id="pPhone" value="${esc(r.member.phone)}">
       <label>郵便番号</label><input id="pPostal" value="${esc(r.member.postal||'')}">
       <label>都道府県</label><select id="pPrefecture"><option value="">選択してください</option>${pub.prefectures.map(p=>`<option ${p===r.member.prefecture?'selected':''}>${p}</option>`).join('')}</select>
@@ -3521,7 +3598,7 @@ async function loadMypage(){
       <button class="btn primary" id="pSave">登録情報を保存</button>`;
     $('#pSave').onclick=async()=>{
       try{
-        const rr=await api('/api/member/profile',{method:'PUT',headers:mHead(),body:JSON.stringify({name:$('#pName').value.trim(),phone:$('#pPhone').value.trim(),postal:$('#pPostal').value.trim(),prefecture:$('#pPrefecture').value,address:$('#pAddress').value.trim()})});
+        const rr=await api('/api/member/profile',{method:'PUT',headers:mHead(),body:JSON.stringify({name:$('#pName').value.trim(),nickname:$('#pNickname').value.trim(),rankingHidden:$('#pRankingHidden').checked,phone:$('#pPhone').value.trim(),postal:$('#pPostal').value.trim(),prefecture:$('#pPrefecture').value,address:$('#pAddress').value.trim()})});
         myMember=rr.member; $('#myInfo').innerHTML=memberCardHtml(rr.member)+myRankHtml(rr.member); msg('登録情報を保存しました',1);
       }catch(e){msg(e.message);}
     };
@@ -4196,7 +4273,7 @@ function renderAdminProducts(){
     <div class="row" style="justify-content:space-between">
       <div>${p.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${p.image}" alt="">`:''} <b>${esc(p.name)}</b> <span class="mut">${esc(p.category||'')}</span>
       <br>${isPointsOnly(p)?`<span class="badge sale">${pointsText(requiredPointsOf(p))}限定</span> ポイント限定商品`:p.salePrice!=null?`<span class="oldprice">${yen(p.price)}</span><span class="saleprice">${yen(p.salePrice)}</span>${discountPercentOf(p)?` <span class="badge sale">${discountPercentOf(p)}%引き</span>`:''}`:yen(p.price)}${!isPointsOnly(p)&&itemTaxExcl(p)?'（税別）':''}${p.prizeFor||isPointsOnly(p)?'':` <button type="button" class="btn" onclick="toggleQuickPrice('${p.id}')">価格を変更</button>`}
-      ／ 在庫 ${p.stock} 点${p.soldOut?'（売り切れ）':''} ／ ${p.active?'公開中':'停止'} ／ 消費税：${p.taxMode==='excl'?'税別':(p.taxMode==='incl'?'税込み':'全体設定に従う')}${Number(p.maxQtyPerOrder||0)>0?` ／ お一人様${Number(p.maxQtyPerOrder)}点まで`:''}${Number(p.maxQtyPerMember||0)>0?` ／ 累計${Number(p.maxQtyPerMember)}点まで`:''}${p.minRank?` ／ ${rankIconHtml(rankTierById(p.minRank),'rankIconSm')}${esc(minRankLabel(p))}`:''}${p.newBadge?' ／ 新着':''}${parcelSizeOfProduct(p)!=='small'?` ／ 荷物サイズ${parcelSizeOfProduct(p)}（小型配送不可）`:' ／ 荷物サイズ小型'}${Number(p.smallDeliveryQtyThreshold||0)>0?` ／ ${Number(p.smallDeliveryQtyThreshold)}点以上は小型配送不可`:''}${(()=>{const n=allowedMethodNames(p,adminData.deliveryMethods);return n?` ／ 発送方法：${n.length?esc(n.join('・'))+'のみ':'制限あり'}`:'';})()}${p.packingFeeMode==='add'?` ／ 梱包料金追加 ${yen(p.packingFee)}/点`:p.packingFeeMode==='only'?` ／ 梱包料金 ${yen(p.packingFee)}/点のみ`:p.packingFeeMode==='none'?' ／ 梱包料金なし':''}${p.prizeFor?' ／ オークション落札分（落札者専用・非公開）':''}${labelBadgeHtml(p)}
+      ／ 在庫 ${p.stock} 点${p.soldOut?'（売り切れ）':''} ／ ${p.active?'公開中':'停止'} ／ 消費税：${p.taxMode==='excl'?'税別':(p.taxMode==='incl'?'税込み':'全体設定に従う')}${Number(p.maxQtyPerOrder||0)>0?` ／ お一人様${Number(p.maxQtyPerOrder)}点まで`:''}${Number(p.maxQtyPerMember||0)>0?` ／ 累計${Number(p.maxQtyPerMember)}点まで`:''}${p.minRank?` ／ ${rankIconHtml(rankTierById(p.minRank),'rankIconSm')}${esc(minRankLabel(p))}`:''}${p.newBadge?' ／ 新着'+(p.newBadgeExpiresAt?'（'+fmtDate(p.newBadgeExpiresAt)+'まで）':''):''}${parcelSizeOfProduct(p)!=='small'?` ／ 荷物サイズ${parcelSizeOfProduct(p)}（小型配送不可）`:' ／ 荷物サイズ小型'}${Number(p.smallDeliveryQtyThreshold||0)>0?` ／ ${Number(p.smallDeliveryQtyThreshold)}点以上は小型配送不可`:''}${(()=>{const n=allowedMethodNames(p,adminData.deliveryMethods);return n?` ／ 発送方法：${n.length?esc(n.join('・'))+'のみ':'制限あり'}`:'';})()}${p.packingFeeMode==='add'?` ／ 梱包料金追加 ${yen(p.packingFee)}/点`:p.packingFeeMode==='only'?` ／ 梱包料金 ${yen(p.packingFee)}/点のみ`:p.packingFeeMode==='none'?' ／ 梱包料金なし':''}${p.prizeFor?' ／ オークション落札分（落札者専用・非公開）':''}${labelBadgeHtml(p)}
       <br>商品バーコード：<span class="productBarcode">${esc(p.barcode||'―')}</span>${p.lastPriceChange?`<br><span class="mut">最終価格変更：${esc(p.lastPriceChange.note||'')} ${p.lastPriceChange.from!=null?yen(p.lastPriceChange.from)+' → ':''}${p.lastPriceChange.to!=null?yen(p.lastPriceChange.to):''}（${esc(fmtDate(p.lastPriceChange.at))}）</span>`:''}</div>
       <div class="row">
         ${p.prizeFor?'':`<label style="margin:0;font-weight:400"><input type="checkbox" class="mdSel" data-id="${p.id}" style="width:auto" ${markdownSelectedIds.has(p.id)?'checked':''}> 値下げ</label>
@@ -4406,7 +4483,7 @@ window.editProduct=id=>{
   $('#eMaxQty').value=Number(p.maxQtyPerOrder||0); $('#eMaxQtyMember').value=Number(p.maxQtyPerMember||0);
   renderMinRankOptions(); $('#eMinRank').value=(rankTiers()[0]&&p.minRank===rankTiers()[0].id)?'member':(p.minRank||'');
   $('#ePointsOnly').checked=!!p.pointsOnly; $('#eRequiredPoints').value=Number(p.requiredPoints||0);
-  $('#eNewBadge').checked=!!p.newBadge; $('#eNoSmall').checked=!!p.noSmallDelivery; $('#eSmallQtyTh').value=Number(p.smallDeliveryQtyThreshold||0);
+  $('#eNewBadge').checked=!!p.newBadge; $('#eNewBadgeNote').textContent=p.newBadge&&p.newBadgeExpiresAt?('新着バッジ表示中：'+fmtDate(p.newBadgeExpiresAt)+' まで（期限を過ぎると自動で消えます）'):''; $('#eNoSmall').checked=!!p.noSmallDelivery; $('#eSmallQtyTh').value=Number(p.smallDeliveryQtyThreshold||0);
   $('#eParcelSize').value=parcelSizeOfProduct(p);
   renderAllowedMethodChecks('e',allowedMethodIdsOfProduct(p));
   $('#ePackingMode').value=productPackingMode(p); $('#ePackingFee').value=productPackingFee(p);
@@ -5770,7 +5847,7 @@ function renderAdminSettings(){
   $('#sName').value=s.shopName; renderShopIconAdmin(); $('#sAddress').value=s.address; $('#sHours').value=s.hours;
   $('#sPhone').value=s.phone||''; $('#sInvoice').value=s.invoiceNumber||'';
   $('#sLegal').value=s.legal; $('#sThankYou').value=s.thankYouMessage||''; $('#sPackingNotice').value=s.packingNotice||''; $('#sShipFrom').value=s.shipFrom;
-  $('#sReceiptStoreCopy').checked=s.receiptStoreCopyEnabled!==false; $('#sRegisterReceiptStoreCopy').checked=s.registerReceiptStoreCopyEnabled===true;
+  $('#sReceiptStoreCopy').checked=s.receiptStoreCopyEnabled!==false; $('#sRegisterReceiptStoreCopy').checked=s.registerReceiptStoreCopyEnabled===true; $('#sRankingEnabled').checked=s.rankingEnabled!==false;
   $('#sOrigin').innerHTML=adminData.prefectures.map(p=>`<option ${p===s.originPrefecture?'selected':''}>${p}</option>`).join('');
   $('#sFreeTh').value=s.freeShippingThreshold; $('#sSmallTotalTh').value=Number(s.smallDeliveryTotalQtyThreshold||0); $('#sSizeUpEnabled').checked=s.sizeUpEnabled!==false; $('#sUnpaidExpiryHours').value=Number(s.unpaidOrderExpiryHours||48); $('#sStripeFeeRate').value=(s.stripeFeeRatePercent!=null?s.stripeFeeRatePercent:3.6);
   $('#sTaxMode').value=s.taxMode==='excl'?'excl':'incl';
@@ -5927,7 +6004,7 @@ $('#sIconDel').onclick=async()=>{
 };
 $('#sSave').onclick=async()=>{
   try{
-    await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddress').value,hours:$('#sHours').value,phone:$('#sPhone').value.trim(),invoiceNumber:$('#sInvoice').value.trim(),legal:$('#sLegal').value,thankYouMessage:$('#sThankYou').value,packingNotice:$('#sPackingNotice').value,receiptStoreCopyEnabled:$('#sReceiptStoreCopy').checked,registerReceiptStoreCopyEnabled:$('#sRegisterReceiptStoreCopy').checked,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0),smallDeliveryTotalQtyThreshold:Number($('#sSmallTotalTh').value||0),sizeUpEnabled:$('#sSizeUpEnabled').checked,unpaidOrderExpiryHours:Number($('#sUnpaidExpiryHours').value||48),stripeFeeRatePercent:Number($('#sStripeFeeRate').value||0),taxMode:$('#sTaxMode').value,pointsEnabled:$('#sPointsEnabled').checked,pointEarnAmount:Number($('#sPointEarnAmount').value||0),pointEarnPoints:Number($('#sPointEarnPoints').value||0),onlinePointsEarnEnabled:$('#sOnlinePointsEarn').checked,onlinePointsRedeemEnabled:$('#sOnlinePointsRedeem').checked,pointRedeemMin:Number($('#sPointRedeemMin').value||0),pointRedeemMaxPercent:Number($('#sPointRedeemMaxPercent').value||0)})});
+    await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddress').value,hours:$('#sHours').value,phone:$('#sPhone').value.trim(),invoiceNumber:$('#sInvoice').value.trim(),legal:$('#sLegal').value,thankYouMessage:$('#sThankYou').value,packingNotice:$('#sPackingNotice').value,receiptStoreCopyEnabled:$('#sReceiptStoreCopy').checked,registerReceiptStoreCopyEnabled:$('#sRegisterReceiptStoreCopy').checked,rankingEnabled:$('#sRankingEnabled').checked,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0),smallDeliveryTotalQtyThreshold:Number($('#sSmallTotalTh').value||0),sizeUpEnabled:$('#sSizeUpEnabled').checked,unpaidOrderExpiryHours:Number($('#sUnpaidExpiryHours').value||48),stripeFeeRatePercent:Number($('#sStripeFeeRate').value||0),taxMode:$('#sTaxMode').value,pointsEnabled:$('#sPointsEnabled').checked,pointEarnAmount:Number($('#sPointEarnAmount').value||0),pointEarnPoints:Number($('#sPointEarnPoints').value||0),onlinePointsEarnEnabled:$('#sOnlinePointsEarn').checked,onlinePointsRedeemEnabled:$('#sOnlinePointsRedeem').checked,pointRedeemMin:Number($('#sPointRedeemMin').value||0),pointRedeemMaxPercent:Number($('#sPointRedeemMaxPercent').value||0)})});
     msg('設定を保存しました',1); reloadAdminKeepingPlace(); loadPublic();
   }catch(e){msg(e.message);}
 };
@@ -6541,14 +6618,14 @@ function renderAdminAuctions(){
   if(!adminAuctions.length){box.innerHTML='<p class="mut">出品はまだありません。</p>';return;}
   box.innerHTML=adminAuctions.map(a=>{
     const bids=(a.bids||[]).length
-      ? `<table><tr><th>入札者</th><th>金額</th><th>日時</th></tr>${[...a.bids].reverse().map(b=>`<tr><td>${esc(b.name)}</td><td>${yen(b.amount)}</td><td>${fmtDate(b.at)}</td></tr>`).join('')}</table>`
+      ? `<table><tr><th>入札者</th><th>金額</th><th>日時</th></tr>${[...a.bids].reverse().map(b=>`<tr><td>${esc(b.name)}${b.nickname?`（${esc(b.nickname)}）`:''}</td><td>${yen(b.amount)}</td><td>${fmtDate(b.at)}</td></tr>`).join('')}</table>`
       : '<p class="mut" style="margin:4px 0">入札はまだありません。</p>';
     return `<div class="card" style="margin-bottom:10px">
       <div class="row" style="justify-content:space-between">
         <div>${a.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${a.image}" alt="">`:''} <b>${esc(a.title)}</b> ${auctionStatusBadge(a)}<br>
-        現在価格：<b>${yen(a.currentPrice)}</b> ／ 入札 ${a.bidCount} 件${a.topBidderName?` ／ 最高額入札者：${esc(a.topBidderName)} 様`:''}<br>
+        現在価格：<b>${yen(a.currentPrice)}</b> ／ 入札 ${a.bidCount} 件${a.topBidderName?` ／ 最高額入札者：${esc(a.topBidderName)}${a.topBidderNickname?`（${esc(a.topBidderNickname)}）`:''} 様`:''}<br>
         <span class="mut">開始価格 ${yen(a.startPrice)}${a.buyNowPrice>0?` ／ 即決 ${yen(a.buyNowPrice)}`:''} ／ 入札単位 ${yen(a.increment)}<br>
-        開始：${fmtDate(a.startsAt)} ／ 終了：${fmtDate(a.endsAt)}${a.finalizedAt?`<br>確定：${fmtDate(a.finalizedAt)}${a.winnerName?` ／ 落札者：${esc(a.winnerName)} 様（${yen(a.currentPrice)}）`:' ／ 落札者なし（不落札）'}${a.orderNumber?` ／ 落札分注文：${esc(a.orderNumber)}`:''}`:''}</span></div>
+        開始：${fmtDate(a.startsAt)} ／ 終了：${fmtDate(a.endsAt)}${a.finalizedAt?`<br>確定：${fmtDate(a.finalizedAt)}${a.winnerName?` ／ 落札者：${esc(a.winnerName)}${a.winnerNickname?`（${esc(a.winnerNickname)}）`:''} 様（${yen(a.currentPrice)}）`:' ／ 落札者なし（不落札）'}${a.orderNumber?` ／ 落札分注文：${esc(a.orderNumber)}`:''}`:''}</span></div>
         <div class="row">
           <button class="btn" onclick="editAuction('${a.id}')" ${a.finalizedAt?'disabled':''}>編集</button>
           <button class="btn" onclick="delAuction('${a.id}')">削除</button>
