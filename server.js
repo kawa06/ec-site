@@ -2582,6 +2582,7 @@ changed = true;
 if (changed) saveDB();
 return changed;
 }
+function lotteryCombineAllowed(l) { return !l || l.combineAllowed !== false; } // 未設定の旧抽選は同梱可（新規初期値ON）
 function lotteryPublic(l) {
 const prod = db.products.find((x) => x.id === l.productId);
 return {
@@ -2592,7 +2593,7 @@ winnerCount: Number(l.winnerCount) || 0,
 entryCount: (l.entries || []).filter((e) => e.status!== 'cancelled').length,
 startsAt: l.startsAt, endsAt: l.endsAt, drawnAt: l.drawnAt || null,
 purchaseDeadlineHours: Number(l.purchaseDeadlineHours) || 48,
-minRank: l.minRank || '', status: lotteryStatus(l),
+minRank: l.minRank || '', status: lotteryStatus(l), combineAllowed: lotteryCombineAllowed(l),
 };
 }
 function lotteryAdmin(l) {
@@ -4547,9 +4548,11 @@ route('GET', '/api/member/lotteries', async (req, res) => {
       id: l.id, title: l.title, image: l.image || (prod ? (prod.image || '') : ''), price: yen(l.price),
       status: lotteryStatus(l), entryStatus: e.status, statusLabel,
       startsAt: l.startsAt, endsAt: l.endsAt, deadlineAt: e.deadlineAt || null, promoted: !!e.promoted,
+      combineAllowed: lotteryCombineAllowed(l),
       // 当選者専用商品の購入手続き（落札分と同じ画面を使う）
       prizeProductId: prize ? prize.id : null,
       prizeName: prize ? prize.name : null, prizePrice: prize ? effectivePrice(prize) : null,
+      prizeImage: prize ? (prize.image || '') : '',
       prizeTaxMode: prize ? prize.taxMode : '', prizeParcelSize: prize ? productParcelSize(prize) : '60',
       prizePackingFeeMode: prize ? productPackingModeOf(prize.packingFeeMode) : '',
       prizePackingFee: prize ? packingFeeOf(prize.packingFee, 0) : 0,
@@ -4656,8 +4659,21 @@ function validateOrderItems(items) {
   return null;
 }
 route('POST', '/api/orders', async (req, res) => {
-  processLotteries();
   const b = await readBody(req);
+  // 抽選当選分の購入期限切れは、繰り上げ処理で専用商品が消える前に理由を返す
+  // （カートに入れたまま期限を過ぎた場合。注文済みなら対象外）
+  for (const it of b.items || []) {
+    const p = db.products.find((x) => x.id === it.productId);
+    if (p && p.lotteryFor) {
+      const l = ensureLotteries().find((x) => x.id === p.lotteryFor);
+      const e = l ? (l.entries || []).find((x) => x.id === p.lotteryEntryId) : null;
+      if (e && e.status === 'winner' && e.deadlineAt && Date.now() >= new Date(e.deadlineAt).getTime() && !lotteryEntryOrder(e)) {
+        processLotteries(); // 補欠繰り上げを確定させる
+        return send(res, 400, { ok: false, error: '抽選当選分の購入期限を過ぎています。当選は無効になりました' });
+      }
+    }
+  }
+  processLotteries();
   // ログイン中なら会員に紐付け、フォーム未入力の項目は会員情報で補う（ゲスト注文も可）
   const s = getSession(req, 'member');
   const m = s ? db.members.find((x) => x.id === s.ownerId) : null;
@@ -4700,6 +4716,21 @@ route('POST', '/api/orders', async (req, res) => {
     if (p && p.prizeFor && db.orders.some((o) => o.status !== 'キャンセル'
       && (o.items || []).some((x) => x.productId === p.id))) {
       return send(res, 400, { ok: false, error: 'この落札分の購入手続きは受付済みです。マイページの注文からお支払いください' });
+    }
+    // 抽選当選分（lotteryFor 付き。オークション落札分は従来どおり）：
+    // 当選状態・購入期限内であること、同梱不可の抽選では他商品と混ぜないこと
+    if (p && p.lotteryFor) {
+      const l = ensureLotteries().find((x) => x.id === p.lotteryFor);
+      const e = l ? (l.entries || []).find((x) => x.id === p.lotteryEntryId) : null;
+      if (!l || !e || e.status !== 'winner' || e.prizeProductId !== p.id) {
+        return send(res, 400, { ok: false, error: 'この抽選当選分は購入できません（当選が無効になっています）' });
+      }
+      if (e.deadlineAt && Date.now() >= new Date(e.deadlineAt).getTime()) {
+        return send(res, 400, { ok: false, error: '抽選当選分の購入期限を過ぎています。当選は無効になりました' });
+      }
+      if (!lotteryCombineAllowed(l) && mergedItems.length > 1) {
+        return send(res, 400, { ok: false, error: 'この抽選の当選分は他の商品と同梱購入できません。当選分だけでご注文ください' });
+      }
     }
   }
   // 抽選販売中の商品は通常購入できない（当選者専用商品は prizeFor 付きで対象外）
@@ -7045,6 +7076,7 @@ function lotteryFromBody(b, base) {
   if (b.endsAt !== undefined) l.endsAt = new Date(b.endsAt).toISOString();
   if (b.purchaseDeadlineHours !== undefined) l.purchaseDeadlineHours = parseInt(b.purchaseDeadlineHours, 10);
   if (b.minRank !== undefined) l.minRank = String(b.minRank || '');
+  if (b.combineAllowed !== undefined) l.combineAllowed = b.combineAllowed === true;
   return l;
 }
 route('GET', '/api/admin/lotteries', async (req, res) => {
@@ -7061,7 +7093,7 @@ route('POST', '/api/admin/lotteries', async (req, res) => {
   const l = lotteryFromBody(b, {
     id: uid(), productId: '', title: '', description: '', image: imageUrlOrEmpty(b.image), price: 0, winnerCount: 1,
     startsAt: new Date().toISOString(), endsAt: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString(),
-    purchaseDeadlineHours: 48, minRank: '', entries: [], drawnAt: null, cancelledAt: null,
+    purchaseDeadlineHours: 48, minRank: '', combineAllowed: true, entries: [], drawnAt: null, cancelledAt: null,
     createdAt: new Date().toISOString(),
   });
   if (prod) { if (!l.title) l.title = prod.name; l.price = effectivePrice(prod); }
