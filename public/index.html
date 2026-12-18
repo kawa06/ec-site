@@ -1108,8 +1108,8 @@ tr.memberExact td{background:var(--acc-soft)}
         </div>
         <p class="mut" id="aMemberSearchNote"></p>
         <div id="aMemberCamera" class="hidden"><video id="aMemberVideo" playsinline muted style="width:100%;max-width:420px;border-radius:8px;background:#000"></video><p><button type="button" class="btn" id="aMemberCameraStop">カメラを止める</button></p></div>
-        <div id="aMembers"></div>
         <div id="aMemberDetail"></div>
+        <div id="aMembers"></div>
       </div>
       <div id="aSecSettings">
         <h3>店舗情報・送料設定</h3>
@@ -5404,8 +5404,15 @@ function renderAdminMembers(){
   if(note)note.textContent=q?`「${q}」の前方一致：${list.length}件`:'';
   if(!adminData.members.length){box.innerHTML='<p class="mut">会員はまだいません。</p>';return;}
   if(!list.length){box.innerHTML='<p class="mut">該当する会員はいません。会員番号をご確認ください。</p>';return;}
-  box.innerHTML='<table><tr><th>会員番号</th><th>氏名</th><th>メール</th><th>電話</th><th>住所</th><th>ランク</th><th>注文件数</th><th>ポイント</th><th>登録日</th><th>状態</th><th></th></tr>'+
-    list.map(m=>`<tr${q&&normalizeMemberNumberQuery(m.memberNumber)===q?' class="memberExact"':''}><td>${esc(m.memberNumber||'―')}</td><td>${esc(m.name)}</td><td>${esc(m.email)}</td><td>${esc(m.phone)}</td><td>${m.withdrawn?'―':`〒${esc(m.postal||'')} ${esc(m.prefecture||'')} ${esc(m.address||'')}`}</td><td>${m.rank&&m.rank.tier?rankIconHtml(m.rank.tier)+esc(rankDisplayName(m.rank.tier)):'―'}</td><td>${m.orderCount}</td><td>${Number(m.pointBalance||0).toLocaleString('ja-JP')}</td><td>${fmtDate(m.createdAt)}</td><td>${m.withdrawn?`退会済み${m.withdrawnAt?`（${fmtDate(m.withdrawnAt)}）`:''}`:(m.emailVerified?'<span class="badge">メール認証済み</span>':'<span class="badge stop">メール未認証</span>')}</td><td><button type="button" class="btn" data-member-detail="${m.id}">詳細・ポイント</button></td></tr>`).join('')+'</table>';
+  box.innerHTML=list.map(m=>`<div class="pointCard${q&&normalizeMemberNumberQuery(m.memberNumber)===q?' memberExact':''}" style="margin-bottom:10px">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">
+      <div><b>${esc(m.name)} 様</b> <span class="mut">${esc(m.memberNumber||'―')}</span><br>
+      <span class="mut">${esc(m.email)}${m.phone?`／${esc(m.phone)}`:''}</span><br>
+      <span class="mut">${m.withdrawn?'退会済み':`〒${esc(m.postal||'')} ${esc(m.prefecture||'')} ${esc(m.address||'')}`}</span></div>
+      <button type="button" class="btn primary" data-member-detail="${m.id}">詳細・ポイント</button>
+    </div>
+    <div style="margin-top:6px">${m.rank&&m.rank.tier?rankIconHtml(m.rank.tier)+esc(rankDisplayName(m.rank.tier)):'ランク ―'}／注文 ${m.orderCount}件／${Number(m.pointBalance||0).toLocaleString('ja-JP')}ポイント／登録 ${fmtDate(m.createdAt)} ${m.withdrawn?`／退会済み${m.withdrawnAt?`（${fmtDate(m.withdrawnAt)}）`:''}`:(m.emailVerified?'<span class="badge">メール認証済み</span>':'<span class="badge stop">メール未認証</span>')}</div>
+  </div>`).join('');
   box.querySelectorAll('[data-member-detail]').forEach(b=>b.onclick=()=>openAdminMemberDetail(b.dataset.memberDetail));
 }
 /* 会員詳細（ポイント残高・履歴・付与／使用／調整）。バーコード読取の完全一致でも開く */
@@ -5414,7 +5421,7 @@ async function openAdminMemberDetail(id){
   try{
     const r=await api('/api/admin/members/'+id+'/points',{headers:aHead()});
     renderAdminMemberDetail(r);
-    const amt=$('#pmAmount'); if(amt)amt.focus();
+    const detail=$('#aMemberDetail'); if(detail)detail.scrollIntoView({behavior:'smooth',block:'start'});
   }catch(e){msg(e.message);}
 }
 function renderAdminMemberDetail(r){
@@ -5436,7 +5443,7 @@ function renderAdminMemberDetail(r){
     <div class="row" style="align-items:center"><label style="margin:0">増減（±）</label><input id="pmAdjustPoints" type="number" step="1" style="width:140px;margin:0"><span class="mut">増やす場合は正、減らす場合は負</span></div>
     <label>理由（必須）</label><input id="pmAdjustMemo" placeholder="例：付与漏れの訂正">
     <button type="button" class="btn" id="pmAdjust">調整を記録</button>`;
-  box.innerHTML=`<div class="pointCard"><h3 style="margin-top:0">会員詳細</h3>
+  box.innerHTML=`<div class="pointCard"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h3 style="margin:0">会員詳細</h3><button type="button" class="btn" id="pmClose">閉じる</button></div>
     <div>会員番号：<b>${esc(m.memberNumber||'―')}</b>／${esc(m.name)} 様${m.withdrawn?'（退会済み）':''}</div>
     <div class="mut">${esc(m.email)}${m.phone?`／${esc(m.phone)}`:''}／注文 ${m.orderCount}件／登録 ${fmtDate(m.createdAt)}</div>
     <div>${m.emailVerified?'<span class="badge">メール認証済み</span>'+(m.emailVerifiedAt?` <span class="mut">（${fmtDate(m.emailVerifiedAt)}）</span>`:''):'<span class="badge stop">メール未認証</span>'}</div>
@@ -5447,6 +5454,7 @@ function renderAdminMemberDetail(r){
     ${pointHistoryHtml(r.history)}
     ${m.withdrawn?'':adminMessageComposerHtml('memmsg-'+m.id,'',m.id,adminData?adminData.orders.filter(o=>o.memberId===m.id):[])}
   </div>`;
+  const closeBtn=$('#pmClose'); if(closeBtn)closeBtn.onclick=()=>{box.innerHTML='';adminMemberDetail=null;};
   const updatePreview=()=>{
     const el=$('#pmPreview'); if(!el)return;
     const amt=Number($('#pmAmount').value||0);
