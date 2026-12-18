@@ -6765,6 +6765,63 @@ route('DELETE', '/api/admin/products/:id', async (req, res, p) => {
   saveDB();
   send(res, 200, { ok: true });
 });
+/* 商品の一括削除（店舗管理のみ）。{ids:[...]} で選択した商品を、{soldOut:true} で
+   売り切れ（公開中・在庫0の通常商品。商品管理の「売り切れ」タブと同じ判定）を全部消す。
+   安全のため、落札・当選専用商品（prizeFor）と、抽選販売中（未抽選、または抽選済みで
+   当選者の購入手続きが残っている）の対象商品、開催中オークションに紐づく商品は
+   消さずに skipped として理由を返す。注文履歴は明細スナップショットのまま残り、
+   画像ファイルは他（残る商品・抽選・オークション・注文明細等）から参照されて
+   いない場合だけ消す。レシートの商品紐付けは外し、消した商品を含む未払い注文は
+   既存の商品削除と同じく強制キャンセルする */
+route('POST', '/api/admin/products/bulk-delete', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  const soldOutMode = b.soldOut === true;
+  if (!soldOutMode && (!Array.isArray(b.ids) || !b.ids.length || b.ids.length > 1000
+    || b.ids.some((id) => typeof id !== 'string' || !id))) {
+    return send(res, 400, { ok: false, error: '削除する商品を1〜1000件選んでください' });
+  }
+  processLotteries();
+  finalizeAuctions();
+  const targetIds = soldOutMode
+    ? db.products.filter(selectiveIsSoldOutProduct).map((p) => p.id)
+    : [...new Set(b.ids)];
+  const deleted = [], skipped = [], candidateImages = [];
+  const deleteIds = new Set();
+  for (const id of targetIds) {
+    const prod = db.products.find((x) => x.id === id);
+    if (!prod) { skipped.push({ id, name: '', reason: '商品が見つかりません' }); continue; }
+    if (prod.prizeFor) { skipped.push({ id, name: prod.name, reason: '落札・当選専用商品のため削除できません' }); continue; }
+    const lottery = ensureLotteries().find((l) => l.productId === id && !l.cancelledAt
+      && (!l.drawnAt || (l.entries || []).some((e) => e.status === 'winner' && !lotteryEntryOrder(e))));
+    if (lottery) { skipped.push({ id, name: prod.name, reason: '抽選販売中のため削除できません' }); continue; }
+    const auction = db.auctions.find((a) => !a.finalizedAt && (a.prizeProductId === id || a.productId === id));
+    if (auction) { skipped.push({ id, name: prod.name, reason: 'オークション開催中のため削除できません' }); continue; }
+    deleteIds.add(id);
+    deleted.push({ id, name: prod.name });
+    if (prod.image) candidateImages.push(prod.image);
+  }
+  if (deleteIds.size) {
+    db.products = db.products.filter((x) => !deleteIds.has(x.id));
+    // レシート自体は店舗の記録として残し、削除した商品への紐付けだけ外す
+    for (const r of ensurePurchaseReceipts()) {
+      if (Array.isArray(r.productIds) && r.productIds.some((id) => deleteIds.has(id))) {
+        r.productIds = r.productIds.filter((id) => !deleteIds.has(id));
+        r.updatedAt = new Date().toISOString();
+      }
+    }
+    // 削除した商品を含む未払い注文は満たせないため強制キャンセルする
+    cancelUnfulfillableUnpaidOrders(null);
+  }
+  const extra = {};
+  deleteUnreferencedUploadImages(candidateImages, extra);
+  saveDB();
+  send(res, 200, {
+    ok: true, deleted, deletedCount: deleted.length,
+    skipped, skippedCount: skipped.length,
+    imageFilesDeleted: extra.imageFiles || 0,
+  });
+});
 /* 商品画像のアップロード（base64 方式。切り取り済み画像が送られてくる） */
 route('POST', '/api/admin/products/:id/image', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
