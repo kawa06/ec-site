@@ -825,6 +825,11 @@ function loadDB() {
     ensurePendingRegistrations(); // 仮登録（認証コード待ち）の正規化・期限切れ破棄
     for (const m of db.members) if (typeof m.emailVerifiedAt !== 'string') m.emailVerifiedAt = null; // 既存会員は未認証表示（遡って認証は求めない）
     for (const m of db.members) if (typeof m.rankingHidden !== 'boolean') m.rankingHidden = false; // ランキング非表示設定は後から追加。旧会員は表示（初期値）
+    // ランク繰越（複製用リセットの会員引き継ぎで保存）は後から追加した項目。旧会員・不正値は0（繰越なし）にする
+    for (const m of db.members) {
+      if (!Number.isInteger(m.rankCarryCount) || m.rankCarryCount < 0) m.rankCarryCount = 0;
+      if (!Number.isInteger(m.rankCarryAmount) || m.rankCarryAmount < 0) m.rankCarryAmount = 0;
+    }
     // Stripe Terminal 設定は後から追加した項目。旧データ・不正値は無効・未登録にする
     if (typeof db.settings.stripeTerminalEnabled !== 'boolean') db.settings.stripeTerminalEnabled = false;
     if (typeof db.settings.stripeTerminalReaderId !== 'string' || (db.settings.stripeTerminalReaderId && !/^tmr_[A-Za-z0-9]+$/.test(db.settings.stripeTerminalReaderId))) db.settings.stripeTerminalReaderId = '';
@@ -1600,11 +1605,29 @@ function expireUnpaidOrders(nowMs) {
 }
 
 /* ---- 会員ランク・購入制限 ----
-   ランク実績は「支払い済み（paid）かつキャンセル以外」の注文で数える（オンライン・店頭POS共通）。
-   金額は実際に支払った税込合計（total）。未払いの注文受付は、支払いが確定するまで実績に入らない */
+   ランク実績は「支払い済み（paid）かつキャンセル以外」の注文で数える（オンライン・店頭POS共通。
+   オークション落札分・抽選当選分の購入注文も通常の注文として同じ条件で数える）。
+   金額は実際に支払った税込合計（total。送料・梱包料金・消費税込み）。未払いの注文受付は、
+   支払いが確定するまで実績に入らない。支払い済みの追加請求は金額だけ加算する（件数は数えない）。
+   連携時は相手サイトの実績（linkActivity、メール一致）も合算する。
+   これに加え、複製用リセット（会員引き継ぎON）で注文履歴を消すときに保存した
+   ランク繰越（member.rankCarryCount / rankCarryAmount）を常に加算する。繰越は
+   リセット時点の実績そのもの（既存の繰越＋注文＋追加請求＋連携実績）のスナップショットで、
+   リセット後は履歴が消えているため二重計上にならず、繰り返しリセットしても累積する。
+   繰越はランク判定（会員証・マイページ・ランク制限・抽選の最低ランク・ポイント付与レート）に
+   だけ使い、ランキング（rankingResult）の購入数・購入金額には含めない */
 function rankTiersView() { return normalizeRankTiers(db.rankTiers); }
+/* 会員のランク繰越（欠落・不正値は0）。設定するのは複製用リセットの引き継ぎ時と、
+   連携で会員が新規作成されるときだけ（選択削除・通常の履歴削除では触らない） */
+function rankCarryOf(member) {
+  const count = member && Number.isInteger(member.rankCarryCount) ? member.rankCarryCount : 0;
+  const amount = member && Number.isInteger(member.rankCarryAmount) ? member.rankCarryAmount : 0;
+  return { count: Math.max(0, count), amount: Math.max(0, amount) };
+}
 function memberRankStats(memberId, excludeOrderId) {
-  let count = 0, amount = 0;
+  const member = db.members.find((m) => m.id === memberId);
+  const carry = rankCarryOf(member);
+  let count = carry.count, amount = carry.amount;
   for (const o of db.orders) {
     if (o.memberId === memberId && o.paid && o.status !== 'キャンセル' && o.id !== excludeOrderId) { count++; amount += yen(o.total); }
   }
@@ -1616,12 +1639,11 @@ function memberRankStats(memberId, excludeOrderId) {
     }
   }
   // 連携時は買取サイトの実績（メール一致）も合算する
-  const member = db.members.find((m) => m.id === memberId);
   if (member && linkSettings().memberEnabled) {
     const peer = linkPeerActivity(member.email);
     count += peer.count; amount += peer.amount;
   }
-  return { count, amount };
+  return { count, amount, carryCount: carry.count, carryAmount: carry.amount };
 }
 function rankForMember(memberId, excludeOrderId) {
   const tiers = rankTiersView();
@@ -1736,6 +1758,8 @@ function adminMemberView(m) {
     createdAt: m.createdAt || '', withdrawn: !!m.withdrawn, withdrawnAt: m.withdrawnAt || '',
     emailVerified: !!m.emailVerifiedAt, emailVerifiedAt: m.emailVerifiedAt || null,
     orderCount: db.orders.filter((o) => o.memberId === m.id && o.status !== 'キャンセル').length,
+    // ランク繰越（複製用リセット等で引き継いだ実績分）。rank.count/amount には既に含まれている
+    rankCarryCount: rankCarryOf(m).count, rankCarryAmount: rankCarryOf(m).amount,
   };
 }
 /* ---- ポイント（店頭・オンライン共通） ----
@@ -2552,6 +2576,8 @@ function bidderDisplayName(bid) {
      取消は取消した月の集計から差し引く（合計は0未満にしない）。ポイント利用・返還・手動調整・
      残高繰越・退会失効・買取サイト連携で入ったポイント（linkOrigin付き）は含めない。
      日付は台帳の記録日時。
+   複製用リセットで引き継いだランク繰越（rankCarryCount/rankCarryAmount）は含めない
+   （繰越はランク判定専用。消えた注文の分でランキングを水増ししない）。
    公開APIは順位・表示名・値だけを返し、メール・実名・会員ID・会員番号は決して含めない */
 const RANKING_TYPES = {
   purchaseCount: { label: '購入数', unit: '回' },
@@ -4051,12 +4077,17 @@ function linkEnqueueWithdrawn(email) {
    会員レコード（パスワードハッシュ含む）を相手サイトへ送り、相手側で作成／更新する。
    本人確認書類・口座情報は含めない。受信側は絶対に再送しない（ループ防止）。 */
 function linkMemberPayload(member, reason) {
+  const carry = rankCarryOf(member);
   return {
     email: member.email, passHash: member.passHash,
     name: member.name || '', phone: member.phone || '',
     postal: member.postal || '', prefecture: member.prefecture || '',
     address: member.address || '', nickname: member.nickname || '',
-    emailVerified: true, reason, updatedAt: new Date().toISOString(),
+    // メール認証状態は実態を送る（相手に作成される場合に未認証会員を認証済みにしない）
+    emailVerified: !!member.emailVerifiedAt, reason, updatedAt: new Date().toISOString(),
+    // ランク繰越（複製用リセットで引き継いだ実績分）。受信側は会員を新規作成するときだけ
+    // 設定し、既存会員には適用しない（linkApplyMemberUpsert のコメント参照）
+    rankCarryCount: carry.count, rankCarryAmount: carry.amount,
   };
 }
 function linkEnqueueMemberUpsert(member, reason) {
@@ -4129,6 +4160,11 @@ function linkApplyMemberUpsert(payload) {
   const nick = validateNickname(payload.nickname);
   if (nick.error) throw new Error(nick.error);
   const str = (v, n) => String(v == null ? '' : v).slice(0, n);
+  // ランク繰越は不正値なら0として扱い、会員同期自体は止めない（上限は現実的な範囲で頭打ち）
+  const carryCount = Number.isInteger(payload.rankCarryCount) && payload.rankCarryCount > 0
+    ? Math.min(payload.rankCarryCount, 1000000) : 0;
+  const carryAmount = Number.isInteger(payload.rankCarryAmount) && payload.rankCarryAmount > 0
+    ? Math.min(payload.rankCarryAmount, 1000000000000) : 0;
   const updatedAt = (typeof payload.updatedAt === 'string' && payload.updatedAt) ? payload.updatedAt : new Date().toISOString();
   const member = db.members.find((m) => !m.withdrawn && linkEmailKey(m.email) === email);
   if (!member) {
@@ -4145,15 +4181,27 @@ function linkApplyMemberUpsert(payload) {
       passHash: String(passHash), createdAt: now, agreedAt: now,
       emailVerifiedAt: payload.emailVerified === false ? null : now,
       rankingHidden: false, withdrawn: false, withdrawnAt: null,
+      rankCarryCount: carryCount, rankCarryAmount: carryAmount, // 新規作成時だけ繰越を設定する
       linkCreated: true, linkUpdatedAt: updatedAt, linkSyncHash: String(passHash),
     };
     db.members.push(created);
     return { applied: true, created: true };
   }
-  if (payload.updatedAt && member.linkUpdatedAt && String(payload.updatedAt) < String(member.linkUpdatedAt)) {
+  // 一括同期（reason='bulk-sync'＋keepExistingPassword:true。買取側と共通の形式）：
+  // 相手に既にある会員はプロフィール更新のみでパスワードは上書きしない
+  // （このサイトの現行パスワードを保持する。パスワードの統一は従来どおり
+  // 本人がログインしたときの member-upsert で行う）。
+  // 管理者が明示的に実行した同期なので、古いデータ判定（stale）でも止めない。
+  // ランク繰越（rankCarryCount/rankCarryAmount）は既存会員には適用しない：
+  // 既にある会員は相手側の注文・連携実績（linkActivity）で同じ履歴を既に数えている
+  // 可能性が高く、上書き・最大値採用のどちらでも二重計上になり得るため。
+  // 繰越が効くのは相手に会員が無く新規作成される場合（複製先への一括同期など）だけ
+  const bulkSync = payload.reason === 'bulk-sync';
+  const keepExistingPassword = bulkSync || payload.keepExistingPassword === true;
+  if (!bulkSync && payload.updatedAt && member.linkUpdatedAt && String(payload.updatedAt) < String(member.linkUpdatedAt)) {
     return { applied: false, reason: 'stale' };
   }
-  if (passHash) member.passHash = String(passHash);
+  if (passHash && !keepExistingPassword) member.passHash = String(passHash);
   if (payload.name !== undefined) member.name = str(payload.name, 100);
   if (payload.phone !== undefined) member.phone = str(payload.phone, 50);
   if (payload.postal !== undefined) member.postal = str(payload.postal, 20);
@@ -4382,6 +4430,91 @@ route('POST', '/api/admin/link/retry', async (req, res) => {
   saveDB();
   await processLinkOutbox(true);
   send(res, 200, { ok: true, link: linkAdminView() });
+});
+/* 既存会員の一括同期（店舗管理のみ・会員連携ON時のみ）：ログインしない既存会員は
+   通常の member-upsert では相手に作られないため、管理者が明示的に全会員
+   （退会除く）を相手サイトへ送る。既存の連携イベント形式（member-upsert）を
+   そのまま使い、reason='bulk-sync'＋keepExistingPassword:true で「相手に無い
+   会員はパスワードハッシュ・プロフィール・ニックネーム・メール認証状態・
+   ランク繰越で作成／相手に既にある会員はプロフィール更新のみでパスワードと
+   ランク繰越は上書きしない（二重計上防止）」ことを表す（受信側
+   linkApplyMemberUpsert が解釈する。買取側も同じ形式・同じフラグを使う）。
+   作成／更新／失敗の件数を返すためアウトボックス経由ではなく直接送信し、
+   失敗分は同じイベントをアウトボックスへ入れて自動再送に回す（部分失敗でも
+   継続する）。相手に接続できない場合は全件を失敗として数え、再送キューへ入れる */
+route('POST', '/api/admin/link/sync-members', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const L = linkSettings();
+  if (!L.memberEnabled) return send(res, 400, { ok: false, error: '会員連携が無効です。会員連携を有効にしてから実行してください' });
+  if (!linkConfigured()) return send(res, 400, { ok: false, error: '相手サイトURLと連携トークンを設定してください' });
+  const base = linkPeerUrlValid(L.peerUrl);
+  if (!base) return send(res, 400, { ok: false, error: '相手サイトURLが不正です' });
+  const targets = db.members.filter((m) => !m.withdrawn);
+  let created = 0, updated = 0, failed = 0, queued = 0;
+  const failures = [];
+  const queueForRetry = (member, payload) => {
+    ensureLink();
+    // 同じ会員の古い一括同期キューは新しい内容で置き換える（連打で溜めない）
+    db.linkOutbox = db.linkOutbox.filter((ev) => !(ev.type === 'member-upsert'
+      && ev.payload && ev.payload.reason === 'bulk-sync'
+      && linkEmailKey(ev.payload.email) === linkEmailKey(member.email)));
+    db.linkOutbox.push({
+      eventId: LINK_SITE + '-member-upsert-' + member.id + '-' + Date.now() + '-' + uid(),
+      type: 'member-upsert', payload, attempts: 0, nextRetryAt: 0, lastError: '',
+      createdAt: new Date().toISOString(),
+    });
+    queued += 1;
+  };
+  const recordFailure = (member, error) => {
+    failed += 1;
+    if (failures.length < 50) failures.push({ email: member.email || '', error: String(error || '').slice(0, 300) });
+  };
+  // 相手ダウン時に会員数×タイムアウトを待たないよう、まず接続確認する
+  let peerError = '';
+  try { await linkHttpPost(base + '/api/link/ping', L.secret, { source: LINK_SITE }); }
+  catch (e) { peerError = String(e && e.message || e).slice(0, 300); }
+  for (const member of targets) {
+    if (!member.email || !member.passHash) {
+      recordFailure(member, 'メールアドレスまたはパスワード情報が無いため同期できません');
+      continue;
+    }
+    const payload = { ...linkMemberPayload(member, 'bulk-sync'), keepExistingPassword: true };
+    if (peerError) {
+      queueForRetry(member, payload);
+      recordFailure(member, '相手サイトへ接続できませんでした：' + peerError);
+      continue;
+    }
+    try {
+      const r = await linkHttpPost(base + '/api/link/event', L.secret, {
+        eventId: LINK_SITE + '-member-upsert-' + member.id + '-' + Date.now() + '-' + uid(),
+        type: 'member-upsert', payload, source: LINK_SITE,
+      });
+      if (r && r.applied && r.created) {
+        created += 1;
+        // 作成時はパスワードも同期済み。更新時は相手のパスワードを保持したため
+        // 同期済みマーカーは付けず、本人のログイン時に従来どおり統一させる
+        member.linkSyncHash = member.passHash; member.linkUpdatedAt = payload.updatedAt;
+      } else if (r && r.applied) {
+        updated += 1;
+      } else if (r && r.duplicate) {
+        updated += 1;
+      } else if (r && r.reason === 'withdrawn') {
+        recordFailure(member, '相手サイトで退会済みのため同期できません');
+      } else {
+        recordFailure(member, '相手サイトで適用されませんでした' + (r && r.reason ? '（' + r.reason + '）' : ''));
+      }
+    } catch (e) {
+      queueForRetry(member, payload);
+      recordFailure(member, String(e && e.message || e));
+    }
+  }
+  if (!peerError && (created || updated)) { L.lastSyncAt = new Date().toISOString(); L.lastError = ''; }
+  if (peerError) L.lastError = peerError;
+  saveNow();
+  send(res, 200, {
+    ok: true, total: targets.length, created, updated, failed, queued, failures,
+    link: linkAdminView(),
+  });
 });
 /* ---- ランク設定の手動取り込み（自動同期はしない） ----
    共通項目（id・名前・条件・アイコン）だけを相手サイトから取得し、管理者が
@@ -4724,6 +4857,7 @@ function completeRegistration(profile, emailVerifiedAt) {
     passHash: profile.passHash, createdAt: new Date().toISOString(), agreedAt: profile.agreedAt || new Date().toISOString(),
     emailVerifiedAt: emailVerifiedAt || null,
     rankingHidden: false, // ランキング表示は初期値ON（マイページで非表示にできる）
+    rankCarryCount: 0, rankCarryAmount: 0, // ランク繰越は複製用リセットの引き継ぎ時だけ設定される
     withdrawn: false, withdrawnAt: null,
   };
   db.members.push(m); saveDB();
@@ -6083,6 +6217,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   // CloudPRNT のトークンは所有者に紐付く秘密のため、データ保持モードでも必ず無効化・消去する。
   // 印刷ジョブ（レシート・ラベルの内容を含む）も次の所有者に残さない
   db.settings.cloudPrnt = defaultCloudPrntSettings();
+  db.printJobs = []; // 印刷ジョブ本体（レシート・ラベルの内容を含む）も必ず消去する（連番だけ戻すと内容が残る）
   resetLinkSettings(); // サイト連携の秘密・キューも必ず消去する
   db.settings.printJobSeq = 0;
   db.labelHistory = []; // ラベル印刷記録の履歴も次の所有者に残さない
@@ -6107,6 +6242,129 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   }
   saveNow();
   send(res, 200, { ok: true, wiped: wipe });
+});
+/* 複製用リセット（設定を残して個人・店舗データを消去）：管理ログイン＋現在の
+   パスワード再入力でのみ実行可能。譲渡用リセットと違い、配送方法・送料表・
+   サイズ別表・梱包料金・送料無料しきい値・合算サイズアップ・発送元都道府県・
+   配送希望時間帯・ランク設定（アイコン画像含む）・ポイント設定・税表示・
+   ランキング表示・お礼／梱包メッセージ・メール通知のイベント別ON/OFFと
+   会員登録メール認証ON/OFF・ラベル72295調整などの「設定」は残し、商品・注文・
+   レシート・メッセージ・抽選・オークション・お知らせ・追加請求・印刷ジョブ・
+   各種履歴／ログ・仮登録・セッションと、店舗名・住所・特商法表示・インボイス
+   番号・店舗アイコン・Stripeキー／Terminal登録・ResendのAPIキー／送信元／
+   店舗宛て通知先／サイトURL・連携の相手URL／トークン／キュー／SSO／会員連携
+   （OFFに戻す）・CloudPRNT登録／トークン、管理パスワードを消去する。
+   利用規約は固定文（保存設定なし）のためそのまま。商品カテゴリは保存設定が
+   無く商品から導出されるため、商品消去と一緒に無くなる。
+   inheritMembers=true のときだけ会員アカウント（氏名・メール・電話・住所・
+   ニックネーム・パスワードハッシュ・会員番号・退会状態）を残し、ポイントは
+   残高だけ「繰越」1件に置き換える（注文・メッセージ・ポイント履歴は消える）。
+   ランク実績は消去前に memberRankStats（既存のランク繰越＋支払い済み・
+   キャンセル以外の注文の件数と税込合計＋支払い済み追加請求の金額＋連携実績）
+   でスナップショットし、member.rankCarryCount / rankCarryAmount に保存する
+   ため、注文が消えても現在のランクが維持され、繰り返し実行しても累積する
+   （履歴消去後の実績＝繰越だけなので二重計上にならない）。会員を引き継ぐ
+   場合は会員番号の連番だけ戻さない（番号の再利用防止）。それ以外の連番は
+   すべて0に戻す。inheritMembers=false では会員ごと消えるため繰越も残らない */
+route('POST', '/api/admin/clone-reset', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  if (!verifyPassword(b.currentPassword || '', db.settings.adminPassHash)) return send(res, 401, { ok: false, error: '現在のパスワードが違います' });
+  if (b.inheritMembers !== undefined && typeof b.inheritMembers !== 'boolean') {
+    return send(res, 400, { ok: false, error: '会員引き継ぎの指定が不正です' });
+  }
+  const inheritMembers = b.inheritMembers === true;
+  const s = db.settings;
+  // 残す設定を先に確定する（ランクは正規化した形で残し、アイコン画像は消さない）
+  const keptRankTiers = normalizeRankTiers(db.rankTiers);
+  const keptIconFiles = new Set(keptRankTiers.map((t) => t.icon).filter(Boolean).map((u) => path.basename(u)));
+  const prevEmail = normalizeEmailSettings();
+  const keptEmail = {
+    enabled: prevEmail.enabled, // 通知の有効／無効とイベント別ON/OFFは設定として残す
+    apiKey: '', fromName: '', fromAddress: '', adminEmail: '', siteUrl: '', // キー・送信元・店舗宛て・URLは消去
+    events: { ...prevEmail.events },
+  };
+  const prevLink = ensureLink();
+  const keptLink = {
+    ...defaultLinkSettings(), // 相手URL・トークン・在庫／会員連携ON/OFF・同期状態は消去（連携OFF）
+    markupPercent: prevLink.markupPercent, // 推奨価格の倍率だけ設定として残す
+    buybackPointEarnAmount: prevLink.buybackPointEarnAmount,
+    buybackPointEarnPoints: prevLink.buybackPointEarnPoints,
+  };
+  // 会員を引き継ぐ場合は残高とランク実績を先に計算する（台帳・注文・追加請求・
+  // 連携実績・連携設定を消す前に。残高はメール一致の孤立台帳分も含む。
+  // ランク実績は既存の繰越を含む現在の総実績で、そのまま新しい繰越になる）
+  const memberBalances = inheritMembers
+    ? db.members.map((m) => ({ member: m, balance: pointBalanceOf(m.id), rank: memberRankStats(m.id) })) : [];
+  const cleared = {
+    products: db.products.length, orders: db.orders.length,
+    purchaseReceipts: Array.isArray(db.purchaseReceipts) ? db.purchaseReceipts.length : 0,
+    inquiries: Array.isArray(db.inquiries) ? db.inquiries.length : 0,
+    lotteries: Array.isArray(db.lotteries) ? db.lotteries.length : 0,
+    auctions: db.auctions.length, notices: db.notices.length,
+    additionalCharges: Array.isArray(db.additionalCharges) ? db.additionalCharges.length : 0,
+    printJobs: Array.isArray(db.printJobs) ? db.printJobs.length : 0,
+    members: inheritMembers ? 0 : db.members.length,
+  };
+  /* --- 店舗・秘密情報の消去（設定は触らない） --- */
+  s.adminPassHash = null; // 次に開いた方が新しい管理パスワードを設定する（譲渡用リセットと同じ）
+  s.stripeSecretKey = '';
+  s.stripeTerminalEnabled = false; s.stripeTerminalReaderId = ''; s.stripeTerminalLocationId = '';
+  s.cloudPrnt = defaultCloudPrntSettings();
+  s.email = keptEmail; db.emailLog = []; emailQueue.length = 0;
+  // emailVerifyOnRegister は設定として残す（譲渡用リセットと違い初期値へ戻さない）
+  s.link = keptLink;
+  db.linkOutbox = []; db.linkInboxIds = []; db.linkSentIds = [];
+  db.linkActivity = []; db.linkStockMirror = []; db.linkSsoTokens = [];
+  deleteUploadFile(s.shopIcon); s.shopIcon = '';
+  s.shopName = 'カードショップ';
+  s.address = ''; s.hours = ''; s.legal = ''; s.phone = ''; s.invoiceNumber = '';
+  // 発送元都道府県は設定として残す。発送元住所（詳細が入っている場合がある）は都道府県だけに戻す
+  if (!PREFECTURES.includes(s.originPrefecture)) s.originPrefecture = '兵庫県';
+  s.shipFrom = s.originPrefecture;
+  s.stockRuleV2Migrated = true;
+  s.autoCancelThreadsCompletedMigrated = true;
+  s.pointEarnRate300Migrated = true; // 残したポイント付与レートを移行で上書きしない
+  db.rankTiers = keptRankTiers;
+  /* --- 個人・店舗データの消去 --- */
+  db.products = []; db.orders = []; db.purchaseReceipts = []; db.inquiries = [];
+  db.lotteries = []; db.auctions = []; db.notices = []; db.additionalCharges = [];
+  db.printJobs = []; db.labelHistory = []; db.markdownHistory = [];
+  db.pendingRegistrations = []; db.sessions = []; // 管理・会員セッションとも全て無効化
+  if (inheritMembers) {
+    const now = new Date().toISOString();
+    const carryover = [];
+    for (const { member, balance, rank } of memberBalances) {
+      // 連携由来の同期マーカーは消す（連携先が変わるため。パスワードハッシュ自体は残す）
+      delete member.linkSyncHash; delete member.linkUpdatedAt; delete member.linkCreated;
+      // ランク実績を繰越として保存する（残高0でもランクは維持する）
+      member.rankCarryCount = rank.count;
+      member.rankCarryAmount = rank.amount;
+      if (balance === 0) continue;
+      carryover.push({
+        id: uid(), memberId: member.id, memberNumber: member.memberNumber || '', type: 'adjust',
+        points: balance, purchaseAmount: null, earnAmount: null, earnPoints: null,
+        memo: '複製用リセットによる残高繰越', balanceAfter: balance, createdAt: now, email: member.email || '',
+      });
+    }
+    db.pointLedger = carryover; // 履歴は消し、残高だけ繰越1件で残す
+  } else {
+    db.members = []; db.pointLedger = [];
+  }
+  /* --- 連番のリセット（会員を引き継ぐときだけ会員番号の連番は戻さない） --- */
+  s.orderSeq = 0; s.productBarcodeSeq = 0; s.inquirySeq = 0;
+  s.additionalChargeSeq = 0; s.printJobSeq = 0;
+  if (!inheritMembers) s.memberSeq = 0;
+  /* --- 画像ファイル：ランクアイコン以外は全て消す（商品・店舗アイコン・孤立画像含む） --- */
+  try {
+    for (const f of fs.readdirSync(UPLOAD_DIR)) {
+      if (keptIconFiles.has(f)) continue;
+      try { fs.unlinkSync(path.join(UPLOAD_DIR, f)); } catch {}
+    }
+  } catch {}
+  try { for (const f of fs.readdirSync(RECEIPT_DIR)) { try { fs.unlinkSync(path.join(RECEIPT_DIR, f)); } catch {} } } catch {}
+  saveNow();
+  send(res, 200, { ok: true, inheritMembers, keptMembers: inheritMembers ? db.members.length : 0, cleared });
 });
 /* ---- データの選択削除（店舗管理のみ） ----
    譲渡用リセット（全消去）とは別に、選んだカテゴリだけを消す。会員や送料設定を
