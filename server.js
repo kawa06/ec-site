@@ -312,6 +312,19 @@ const YAMATO_KANSAI_COMPACT_TABLE = {
 const yamatoKansaiCompactTable = () => ({ ...YAMATO_KANSAI_COMPACT_TABLE });
 const COMPACT_DELIVERY_METHOD_ID = 'dm-takkyubin-compact';
 const isCompactDeliveryMethod = (d) => !!(d && (d.compact === true || d.id === COMPACT_DELIVERY_METHOD_ID));
+/* 定形外郵便は店主指定で全国一律250円（2026-12-19「250円で」）。
+   梱包料金は小型配送の初期値50円（方法に固有設定があれば移行でも保持）。
+   補償・追跡は付かないため説明文に明記する */
+const TEIGAI_DELIVERY_METHOD_ID = 'dm-teigai';
+const TEIGAI_FLAT_FEE = 250;
+const TEIGAI_DESCRIPTION = '補償なし・追跡なし';
+const isTeigaiDeliveryMethod = (d) => !!(d && typeof d === 'object'
+  && (d.id === TEIGAI_DELIVERY_METHOD_ID || String(d.name || '').trim().includes('定形外')));
+function defaultTeigaiDeliveryMethod() {
+  return { id: TEIGAI_DELIVERY_METHOD_ID, name: '定形外郵便', type: 'flat',
+    table: null, sizeTable: null, flatFee: TEIGAI_FLAT_FEE, small: true,
+    active: true, packingFee: 50, description: TEIGAI_DESCRIPTION };
+}
 function defaultCompactDeliveryMethod() {
   return { id: COMPACT_DELIVERY_METHOD_ID, name: '宅急便コンパクト', type: 'regional',
     table: yamatoKansaiCompactTable(), sizeTable: null, flatFee: 0, small: true,
@@ -332,7 +345,7 @@ function defaultDeliveryDescription(d) {
   if (name.includes('ゆうパケット')) return 'ポスト投函・補償なし';
   if (name.includes('ゆうパック')) return '手渡し・補償30万円まで・時間帯指定可';
   if (name.includes('クリックポスト')) return 'ポスト投函・補償なし';
-  if (name.includes('定形外')) return '補償なし';
+  if (name.includes('定形外')) return TEIGAI_DESCRIPTION;
   if (name.includes('店頭受取') || d.type === 'free') return '補償対象外';
   if (/宅急便|宅配便/.test(name)) return '手渡し・補償30万円まで・時間帯指定可';
   return '';
@@ -357,7 +370,7 @@ function defaultDeliveryMethods() {
     { id: 'dm-clickpost', name: 'クリックポスト', type: 'flat', table: null, sizeTable: null, flatFee: 185, small: true, active: true, packingFee: 50, description: 'ポスト投函・補償なし' },
     { id: 'dm-letterpack-plus', name: 'レターパックプラス', type: 'flat', table: null, sizeTable: null, flatFee: 600, small: false, active: false, packingFee: 160, description: '手渡し・補償なし' },
     { id: 'dm-letterpack-light', name: 'レターパックライト', type: 'flat', table: null, sizeTable: null, flatFee: 430, small: true, active: false, packingFee: 50, description: 'ポスト投函・補償なし' },
-    { id: 'dm-teigai', name: '定形外郵便', type: 'flat', table: null, sizeTable: null, flatFee: 350, small: true, active: false, packingFee: 50, description: '補償なし' },
+    defaultTeigaiDeliveryMethod(),
     { id: 'dm-pickup', name: '店頭受取', type: 'free', table: null, sizeTable: null, flatFee: 0, small: false, active: false, packingFee: 0, description: '補償対象外' },
   ];
 }
@@ -644,6 +657,7 @@ function defaultDB() {
       deliveryMethods: defaultDeliveryMethods(), // 配送方法（地域別／全国一律／無料、管理画面で編集可能）
       compactDeliveryMethodMigrated: false, // 宅急便コンパクト追加の移行済みフラグ（旧データ補完用。新規作成時はtrueで保存。削除後は復活させない）
       deliveryDescriptionMigrated: false, // 配送方法の説明文（補償等）初期値の移行済みフラグ（空の方法へ一度だけ初期値を入れる。管理編集・意図的な空欄は上書きしない）
+      teigai250Migrated: false, // 定形外郵便を全国一律250円・有効にする移行済みフラグ（店主指定で既存料金を一度だけ上書き。新規作成時はtrueで保存。移行後の管理編集・削除は上書き／復活させない）
       freeShippingThreshold: 0, // 送料無料になる購入金額（0=送料無料設定なし・全配送方法共通）
       smallDeliveryTotalQtyThreshold: 0, // 注文の合計点数がこの数以上で小型配送不可（0=しきい値なし）
       sizeUpEnabled: true, // 合算サイズアップ（60=1単位・80=2・100=4…の体積合算。初期値は有効）
@@ -713,7 +727,7 @@ function loadDB() {
       try { if (fs.existsSync(DB_FILE)) fs.renameSync(DB_FILE, DB_FILE + '.corrupt-' + Date.now()); } catch {}
     }
   }
-  if (!loaded) { db = defaultDB(); db.settings.pointEarnRate300Migrated = true; db.settings.compactDeliveryMethodMigrated = true; db.settings.deliveryDescriptionMigrated = true; saveDB(); return; } // 新規は初期値300円・宅急便コンパクト入りプリセットのため移行不要
+  if (!loaded) { db = defaultDB(); db.settings.pointEarnRate300Migrated = true; db.settings.compactDeliveryMethodMigrated = true; db.settings.deliveryDescriptionMigrated = true; db.settings.teigai250Migrated = true; saveDB(); return; } // 新規は初期値300円・宅急便コンパクト／定形外郵便250円入りプリセットのため移行不要
   db = loaded;
   try {
     db.settings = Object.assign(defaultDB().settings, db.settings);
@@ -972,6 +986,34 @@ function loadDB() {
         else db.settings.deliveryMethods.unshift(defaultCompactDeliveryMethod());
       }
       db.settings.compactDeliveryMethodMigrated = true;
+      migrated = true;
+    }
+    // 定形外郵便は店主指定（2026-12-19「250円で」）で全国一律250円・有効にする。
+    // 既存DBには一度だけ適用し、既存の定形外方法（IDまたは名前に「定形外」）が
+    // あれば地域別／サイズ別表を外して一律250円へ上書きする（店主の明示指示のため
+    // 既存料金は保持しない）。梱包料金は方法固有の有効値があれば保持し、
+    // 無効・未設定なら小型配送の初期値50円にする。説明文は空または旧初期値
+    // 「補償なし」のときだけ「補償なし・追跡なし」へ揃え、カスタム説明は保持する。
+    // 方法が無ければ有効なプリセットを追加する。移行後の管理編集・削除は
+    // フラグにより再上書き／復活させない
+    if (db.settings.teigai250Migrated !== true) {
+      const teigai = db.settings.deliveryMethods.find((d) => isTeigaiDeliveryMethod(d));
+      if (teigai) {
+        teigai.type = 'flat';
+        teigai.table = null;
+        teigai.sizeTable = null;
+        teigai.flatFee = TEIGAI_FLAT_FEE;
+        teigai.small = true;
+        teigai.active = true;
+        if (!isValidPackingFee(teigai.packingFee)) teigai.packingFee = 50;
+        const desc = normalizeDeliveryDescription(teigai.description);
+        if (!desc || desc === '補償なし') teigai.description = TEIGAI_DESCRIPTION;
+      } else {
+        const insertAt = db.settings.deliveryMethods.findIndex((d) => d && d.id === 'dm-pickup');
+        if (insertAt >= 0) db.settings.deliveryMethods.splice(insertAt, 0, defaultTeigaiDeliveryMethod());
+        else db.settings.deliveryMethods.push(defaultTeigaiDeliveryMethod());
+      }
+      db.settings.teigai250Migrated = true;
       migrated = true;
     }
     // 配送方法の説明文（補償・手渡し／ポスト投函等）は後から追加した項目。
@@ -6539,6 +6581,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.settings.stockRuleV2Migrated = true; // 在庫ルール移行は済んだものとして扱う（リセット後に旧方式の在庫戻しをしない）
   db.settings.compactDeliveryMethodMigrated = true; // 宅急便コンパクトは初期プリセット／保持設定側で扱い、移行で再追加しない
   db.settings.deliveryDescriptionMigrated = true; // 配送方法の説明文は初期プリセット／保持設定側で扱い、移行で再投入しない
+  db.settings.teigai250Migrated = true; // 定形外郵便250円は初期プリセット／保持設定側で扱い、移行で再上書き・再追加しない
   db.settings.autoCancelThreadsCompletedMigrated = true; // 強制キャンセル注文のメッセージ完了移行も済んだものとして扱う（再オープン分を完了へ戻さない）
   db.settings.thankYouMessage = DEFAULT_THANK_YOU_MESSAGE; // お礼メッセージも初期文に戻す
   db.settings.packingNotice = DEFAULT_PACKING_NOTICE; // 梱包についてのお知らせも初期文に戻す
@@ -6670,6 +6713,7 @@ route('POST', '/api/admin/clone-reset', async (req, res) => {
   s.stockRuleV2Migrated = true;
   s.compactDeliveryMethodMigrated = true; // 残した配送方法を移行で上書き・再追加しない
   s.deliveryDescriptionMigrated = true; // 残した配送方法の説明文を移行で上書き・再投入しない
+  s.teigai250Migrated = true; // 残した定形外郵便の設定を移行で上書き・再追加しない
   s.autoCancelThreadsCompletedMigrated = true;
   s.pointEarnRate300Migrated = true; // 残したポイント付与レートを移行で上書きしない
   db.rankTiers = keptRankTiers;
