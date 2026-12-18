@@ -635,7 +635,8 @@ function defaultDB() {
        label72295: { offsetX: 0, offsetY: 0, start: 1}, inquirySeq: 0, additionalChargeSeq: 0,
  email: null, // メール通知（Resend）設定。normalizeEmailSettings で補完する（APIキーはサーバー側のみ）
  emailVerifyOnRegister: true, // 会員登録時のメール認証（初期値ON。Resend未設定・無効の間は自動バイパス）
- rankingEnabled: true, // ランキングページの表示（初期値ON。OFFでメニュー・ページ・APIを隠す） // 追加請求番号（AC-000001…）の連番 // お問い合わせ受付番号（TO-000001…）の連番 // エーワン72295ラベル調整（ずらしmm・開始位置）
+ rankingEnabled: true, // ランキングページの表示（初期値ON。OFFでメニュー・ページ・APIを隠す）
+      deliveryTimeSlotEnabled: true, // 配送希望時間帯の受付（初期値ON。宅配便等の地域別配送のみ。希望日は受け付けない） // 追加請求番号（AC-000001…）の連番 // お問い合わせ受付番号（TO-000001…）の連番 // エーワン72295ラベル調整（ずらしmm・開始位置）
     },
     rankTiers: defaultRankTiers(), // 会員ランク設定（管理画面で変更可。譲渡用リセットで初期値に戻る）
     products: [], orders: [], members: [], sessions: [], auctions: [], lotteries: [], notices: [], pointLedger: [], printJobs: [],
@@ -819,6 +820,8 @@ function loadDB() {
     if (typeof db.settings.emailVerifyOnRegister !== 'boolean') db.settings.emailVerifyOnRegister = true;
     // ランキング表示は後から追加した項目。旧データ・不正値は初期値（有効）にする
     if (typeof db.settings.rankingEnabled !== 'boolean') db.settings.rankingEnabled = true;
+    // 配送希望時間帯の受付も後から追加した項目。旧データ・不正値は初期値（有効）にする
+    if (typeof db.settings.deliveryTimeSlotEnabled !== 'boolean') db.settings.deliveryTimeSlotEnabled = true;
     ensurePendingRegistrations(); // 仮登録（認証コード待ち）の正規化・期限切れ破棄
     for (const m of db.members) if (typeof m.emailVerifiedAt !== 'string') m.emailVerifiedAt = null; // 既存会員は未認証表示（遡って認証は求めない）
     for (const m of db.members) if (typeof m.rankingHidden !== 'boolean') m.rankingHidden = false; // ランキング非表示設定は後から追加。旧会員は表示（初期値）
@@ -1444,10 +1447,36 @@ function shippingForOrder(method, subtotal, prefecture, parcelSize) {
   if (!method.table) return 0;
   return yen(method.table[area]);
 }
+/* ---- 配送希望時間帯（日付指定なし・時間帯のみ） ----
+   お客様が注文時に希望時間帯を選べる（任意）。確実にその時間帯に届く保証ではなく、
+   画面・メールでは「ご希望に添えない場合があります」と案内する。
+   対象は宅配便・ゆうパック等の地域別（regional）で小型扱いでない方法だけ。
+   店頭受取（free）・ネコポス／クリックポスト／レターパック等の全国一律（flat）は対象外 */
+const DELIVERY_TIME_SLOTS = ['午前中', '14〜16時', '16〜18時', '18〜20時', '20〜21時'];
+function deliveryTimeSlotEnabled() {
+  return !db || !db.settings || db.settings.deliveryTimeSlotEnabled !== false;
+}
+function deliveryMethodAcceptsTimeSlot(d) {
+  return !!d && d.type === 'regional' && !d.small;
+}
+/* 注文の希望時間帯を検証する。受付OFF・対象外の配送方法では黙って無視（空文字）。
+   対象方法で不正な値が来た場合だけエラー文字列を返す */
+function parseDeliveryTimeSlot(value, method) {
+  if (!deliveryTimeSlotEnabled() || !deliveryMethodAcceptsTimeSlot(method)) return { slot: '' };
+  const slot = typeof value === 'string' ? value.trim() : '';
+  if (!slot) return { slot: '' };
+  if (!DELIVERY_TIME_SLOTS.includes(slot)) return { error: '配送希望時間帯の指定が不正です' };
+  return { slot };
+}
+function deliveryTimeSlotText(order) {
+  const slot = order && typeof order.deliveryTimeSlot === 'string' ? order.deliveryTimeSlot : '';
+  return slot ? '配送希望時間帯：' + slot + '（ご希望に添えない場合があります）' : '';
+}
 /* お客様向けの配送方法表現（送料表など金額情報は公開価格なのでそのまま出す） */
 function deliveryMethodPublic(d) {
   return { id: d.id, name: d.name, type: d.type, table: d.table || null, sizeTable: methodSizeTable(d), flatFee: yen(d.flatFee), small: !!d.small, active: !!d.active,
-    packingFee: packingFeeOf(d.packingFee, defaultPackingFeeForMethod(d)) };
+    packingFee: packingFeeOf(d.packingFee, defaultPackingFeeForMethod(d)),
+    acceptsTimeSlot: deliveryMethodAcceptsTimeSlot(d) };
 }
 function deductStock(order) {
   if (order.stockDeducted) return;
@@ -3147,6 +3176,7 @@ function buildOrderReceipt(order, opts) {
   b.amount('小計', starYen(o.subtotal));
   if (orderPointsOnlyPoints(o) > 0) b.amount('ポイント限定商品（交換）', orderPointsOnlyPoints(o).toLocaleString('ja-JP') + 'ポイント');
   if (yen(o.shippingFee) > 0) b.amount('送料' + (o.deliveryMethodName ? '（' + o.deliveryMethodName + '）' : ''), starYen(o.shippingFee));
+  if (deliveryTimeSlotText(o)) b.line(deliveryTimeSlotText(o), { bold: true }); // 送り状作成時の見落とし防止（明細レシートのみ）
   if (yen(o.packingFee) > 0) b.amount('梱包料金', starYen(o.packingFee));
   if (orderPointsUsed(o) > 0) b.amount(`ポイント利用（${orderPointsUsed(o).toLocaleString('ja-JP')}ポイント）`, '-' + starYen(orderPointsUsed(o)));
   // 支払い済みの追加請求（送料差額等）も明細と合計に含める
@@ -3764,12 +3794,15 @@ function emailOrderReceived(order) {
 const shop = db.settings.shopName || 'カードショップ';
 const text = 'ご注文ありがとうございます。\n\n注文番号：' + order.number + '\n'
 + orderItemsText(order) + '\n合計：' + emailYen(order.total)
++ (deliveryTimeSlotText(order)? '\n' + deliveryTimeSlotText(order): '')
 + (order.paid? '\nお支払い：完了しています。': '\nお支払いが完了するまで在庫は確保されません。お早めにお支払いください。')
 + '\n\n注文状況はサイトのマイページ、または「注文状況確認」（注文番号＋電話番号）からご確認いただけます。';
 queueEmail({ event: 'orderReceived', to: orderCustomerEmail(order), subject: '\u3010' + shop + '\u3011ご注文を受け付けました（' + order.number + '）', text});
 queueAdminEmail('orderReceived', '新しい注文 ' + order.number,
 '新しい注文が入りました。\n\n注文番号：' + order.number + '\nお客様：' + ((order.customer && order.customer.name) || '') + ' 様\n'
-+ orderItemsText(order) + '\n合計：' + emailYen(order.total) + '\n管理画面でご確認ください。');
++ orderItemsText(order) + '\n合計：' + emailYen(order.total)
++ (deliveryTimeSlotText(order)? '\n' + deliveryTimeSlotText(order): '')
++ '\n管理画面でご確認ください。');
 }
 function emailOrderPaid(order) {
 const shop = db.settings.shopName || 'カードショップ';
@@ -3787,6 +3820,7 @@ event: 'orderShipped', to: orderCustomerEmail(order),
 subject: '\u3010' + shop + '\u3011商品を発送しました（' + order.number + '）',
 text: 'ご注文の商品を発送しました。\n\n注文番号：' + order.number
 + '\n配送方法：' + (order.deliveryMethodName || '')
++ (deliveryTimeSlotText(order)? '\n' + deliveryTimeSlotText(order): '')
 + (order.trackingNumber? '\n追跡番号：' + order.trackingNumber: '')
 + '\n\n到着まで今しばらくお待ちください。',
 });
@@ -4302,6 +4336,8 @@ route('GET', '/api/public', async (req, res) => {
     points: pointSettingsView(), // ポイント設定のみ（残高は含めない。獲得予定・利用条件の表示用）
     memberRegisterEmailVerify: regVerifyActive(), // 会員登録時に認証コードを送るか（登録画面の案内表示用）
     rankingEnabled: rankingEnabled(), // ランキングページを表示するか（メニューの表示切替用）
+    deliveryTimeSlotEnabled: deliveryTimeSlotEnabled(), // 配送希望時間帯を受け付けるか（注文画面の表示切替用）
+    deliveryTimeSlots: DELIVERY_TIME_SLOTS, // 選べる希望時間帯（希望なしは空文字）
     rankTiers: rankTiersView(), // ランク名・条件（商品のランク制限バッジ表示とマイページ表示用）
     // 落札者専用の非公開商品（prizeFor 付き）は通常の商品一覧・カテゴリに出さない
     products: db.products.filter((p) => p.active && !p.prizeFor).map(publicProduct),
@@ -4965,6 +5001,10 @@ route('POST', '/api/orders', async (req, res) => {
   // 配送方法：有効な方法から選ばれていること
   const method = deliveryMethodById(b.deliveryMethodId);
   if (!method || !method.active) return send(res, 400, { ok: false, error: '配送方法を選択してください' });
+  // 配送希望時間帯（任意・日付指定なし）。受付OFF・対象外の方法（店頭受取・小型等）は無視する
+  const slotParsed = parseDeliveryTimeSlot(b.deliveryTimeSlot, method);
+  if (slotParsed.error) return send(res, 400, { ok: false, error: slotParsed.error });
+  const deliveryTimeSlot = slotParsed.slot;
   const rawErr = validateOrderItems(b.items || []);
   if (rawErr) return send(res, 400, { ok: false, error: rawErr });
   // 同じ商品が複数行に分かれている場合は合算してから在庫・個数制限・ランク制限を判定する
@@ -5139,6 +5179,7 @@ route('POST', '/api/orders', async (req, res) => {
       ? (sizeUp.sizedUp ? `${method.name}（合算で${shippingSize}サイズ扱い）` : `${method.name}（${shippingSize}サイズ）`)
       : method.name,
     parcelSize, shippingSize,
+    deliveryTimeSlot, // 配送希望時間帯（''=希望なし。確約ではなく希望として記録する）
     parcelTotalQty: sizeUp.totalQty, parcelSizeUnits: sizeUp.units, parcelSmallQty: sizeUp.smallQty, parcelSmallUnits: sizeUp.smallUnits, effectiveParcelSize: sizeUp.effectiveSize,
     subtotal, shippingFee, packingFee, packingBreakdown, taxMode, taxableBase, taxAmount,
     pointsUsed, pointsDiscount: pointsUsed, pointsOnlyPoints, pointsEarnBase,
@@ -5685,6 +5726,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.settings.thankYouMessage = DEFAULT_THANK_YOU_MESSAGE; // お礼メッセージも初期文に戻す
   db.settings.packingNotice = DEFAULT_PACKING_NOTICE; // 梱包についてのお知らせも初期文に戻す
   db.settings.rankingEnabled = true; // ランキング表示も初期値（有効）に戻す（会員の非表示設定は会員ごと消える／データ保持時はそのまま）
+  db.settings.deliveryTimeSlotEnabled = true; // 配送希望時間帯の受付も初期値（有効）に戻す（過去注文の希望は注文データに残る）
   db.settings.receiptStoreCopyEnabled = true; // 領収書の店用控えも初期値（有効＝2枚）に戻す
   db.settings.registerReceiptStoreCopyEnabled = false; // 店頭レシートの店用控えも初期値（無効＝1枚）に戻す
   // 配送方法ごとの梱包料金も初期値（小型50円・大型160円・無料0円）に戻す
@@ -6152,6 +6194,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
       receiptStoreCopyEnabled: receiptStoreCopyEnabled(),
       registerReceiptStoreCopyEnabled: registerReceiptStoreCopyEnabled(),
       rankingEnabled: rankingEnabled(),
+      deliveryTimeSlotEnabled: deliveryTimeSlotEnabled(),
       pointsEnabled: pointSettingsView().enabled,
       pointEarnAmount: pointSettingsView().earnAmount,
       pointEarnPoints: pointSettingsView().earnPoints,
@@ -6341,7 +6384,7 @@ function finalizeRegisterSale(prep, paymentMethod, stripePaymentIntentId) {
       ? { name: member.name, email: member.email, phone: member.phone, postal: '', prefecture: '', address: '', note: '店頭販売' }
       : { name: '店頭のお客様', email: '', phone: '', postal: '', prefecture: '', address: '', note: '店頭販売' },
     items: prep.items,
-    deliveryMethodId: null, deliveryMethodName: '店頭販売', parcelSize: '', shippingSize: '', parcelTotalQty: 0, parcelSizeUnits: 0, parcelSmallQty: 0, parcelSmallUnits: 0, effectiveParcelSize: '', // 店頭販売はサイズアップ対象外
+    deliveryMethodId: null, deliveryMethodName: '店頭販売', parcelSize: '', shippingSize: '', deliveryTimeSlot: '', parcelTotalQty: 0, parcelSizeUnits: 0, parcelSmallQty: 0, parcelSmallUnits: 0, effectiveParcelSize: '', // 店頭販売はサイズアップ・配送希望時間帯の対象外
     subtotal: prep.subtotal, shippingFee: 0, packingFee: 0, packingBreakdown: null,
     taxMode: prep.taxMode, taxableBase: prep.taxableBase,
     taxAmount: prep.taxAmount, total: prep.total,
@@ -7462,6 +7505,10 @@ route('PUT', '/api/admin/settings', async (req, res) => {
   if (b.rankingEnabled !== undefined) {
     if (typeof b.rankingEnabled !== 'boolean') return send(res, 400, { ok: false, error: 'ランキング表示の設定が不正です' });
     db.settings.rankingEnabled = b.rankingEnabled;
+  }
+  if (b.deliveryTimeSlotEnabled !== undefined) {
+    if (typeof b.deliveryTimeSlotEnabled !== 'boolean') return send(res, 400, { ok: false, error: '配送希望時間帯の設定が不正です' });
+    db.settings.deliveryTimeSlotEnabled = b.deliveryTimeSlotEnabled;
   }
   if (b.label72295 !== undefined) db.settings.label72295 = normalizeLabel72295(b.label72295);
   saveDB();
