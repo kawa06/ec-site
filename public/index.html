@@ -1348,6 +1348,15 @@ tr.memberExact td{background:var(--acc-soft)}
           <label>新しいパスワード（4文字以上）</label><input id="pwNew" type="password">
           <button class="btn" id="pwChange">パスワードを変更</button>
         </div>
+        <h3>データの選択削除</h3>
+        <div class="card dangerbox">
+          <p class="mut">選んだ項目だけを削除します。送料・配送方法設定、店舗情報、Stripe設定、メール設定、ランク設定は消えません。会員や設定を残したまま、売り切れ商品や完了した注文、レシートなどだけ整理できます。元に戻せません。</p>
+          <div id="sdList"><p class="mut">読み込み中…</p></div>
+          <div class="row"><button type="button" class="btn" id="sdReload">件数を更新</button></div>
+          <label>現在の管理パスワード（確認のため再入力）</label><input id="sdPw" type="password">
+          <button class="btn danger" id="sdBtn">選んだ項目を削除</button>
+          <p class="mut" id="sdResult"></p>
+        </div>
         <h3>譲渡用リセット</h3>
         <div class="card dangerbox">
           <p class="mut">このサイトを別の店舗へ譲渡するときに使います。管理パスワードと店舗情報を初期化し、次のオーナーが自分でパスワードを設定できる状態に戻します。</p>
@@ -2033,7 +2042,7 @@ function renderProducts(){
   list.forEach(p=>{
     const block=purchaseBlockReason(p);
     const d=document.createElement('div'); d.className='card'+(p.soldOut?' soldout':'');
-    d.innerHTML=`<div class="thumbWrap">${p.image?`<img class="thumb" loading="lazy" src="${p.image}" alt="">`:`<div class="thumbNone">${esc((p.name||'').slice(0,1))}</div>`}<div class="badgeRow">${badgesHtml(p)}</div><span class="pricePill">${isPointsOnly(p)?pointsText(requiredPointsOf(p)):yen(p.effectivePrice!=null?p.effectivePrice:p.price)+(itemTaxExcl(p)?" 税別":"")}</span></div>
+    d.innerHTML=`<div class="thumbWrap">${p.image?`<img class="thumb" loading="lazy" decoding="async" src="${p.image}" alt="">`:`<div class="thumbNone">${esc((p.name||'').slice(0,1))}</div>`}<div class="badgeRow">${badgesHtml(p)}</div><span class="pricePill">${isPointsOnly(p)?pointsText(requiredPointsOf(p)):yen(p.effectivePrice!=null?p.effectivePrice:p.price)+(itemTaxExcl(p)?" 税別":"")}</span></div>
       <div class="cname">${esc(p.name)} <span class="mut">${esc(p.category||'')}</span></div>
       <div class="price">${priceHtml(p)}</div>
       <div class="sub">${stockHtml(p)}${p.condition?` <span class="mut">状態：${esc(p.condition)}</span>`:''}</div>
@@ -2198,7 +2207,7 @@ async function loadLotteries(){
     box.innerHTML='';
     lotteriesCache.forEach(l=>{
       const d=document.createElement('div'); d.className='card'; d.style.marginBottom='8px';
-      d.innerHTML=`${l.image?`<img class="thumb-s" src="${escAttr(l.image)}" alt="">`:''} <b>${esc(l.title)}</b> ${lotteryStatusBadge(l)}<br>
+      d.innerHTML=`${l.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${escAttr(l.image)}" alt="">`:''} <b>${esc(l.title)}</b> ${lotteryStatusBadge(l)}<br>
         価格：<b>${yen(l.price)}</b>${itemTaxExcl({taxMode:l.taxMode})?'（税別）':''} ／ 当選 ${l.winnerCount} 名 ／ 応募 ${l.entryCount} 件${lotteryMinRankLabel(l)?' ／ '+esc(lotteryMinRankLabel(l)):''}<br>
         <span class="mut">応募期間：${fmtDate(l.startsAt)} 〜 ${fmtDate(l.endsAt)}（結果は締切後に発表）</span>
         <div class="row" style="margin-top:6px"><button class="btn primary" data-lot="${l.id}">詳細・応募</button></div>`;
@@ -2262,7 +2271,7 @@ async function loadMyLotteries(){
     r.lotteries.forEach(e=>{
       const d=document.createElement('div'); d.className='card'; d.style.marginBottom='8px';
       const canBuy=e.entryStatus==='winner'&&e.prizeProductId&&!e.orderNumber;
-      d.innerHTML=`${e.image?`<img class="thumb-s" src="${escAttr(e.image)}" alt="">`:''} <b>${esc(e.title)}</b><br>
+      d.innerHTML=`${e.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${escAttr(e.image)}" alt="">`:''} <b>${esc(e.title)}</b><br>
         <span class="badge ${canBuy?'sale':'stop'}">${esc(e.statusLabel)}</span>
         価格：${yen(e.price)} ／ 応募締切：${fmtDate(e.endsAt)}
         ${canBuy?`<div class="row" style="margin-top:6px"><button class="btn primary" data-buy>購入手続きへ（${yen(e.prizePrice)}）</button>${e.combineAllowed!==false?'<button class="btn" data-combine>カートに入れて他の商品と一緒に購入</button>':''}<button class="btn" data-decline>当選を辞退する</button></div>
@@ -2316,7 +2325,7 @@ async function loadAuctions(){
     box.innerHTML='';
     auctionsCache.forEach(a=>{
       const d=document.createElement('div'); d.className='card'; d.style.marginBottom='10px';
-      d.innerHTML=`<div class="thumbWrap">${a.image?`<img class="thumb" loading="lazy" src="${a.image}" alt="">`:`<div class="thumbNone">${esc((a.title||'').slice(0,1))}</div>`}<div class="badgeRow">${auctionStatusBadge(a)}</div><span class="pricePill">現在 ${yen(a.currentPrice)}${taxExcl()?" 税別":""}</span></div>
+      d.innerHTML=`<div class="thumbWrap">${a.image?`<img class="thumb" loading="lazy" decoding="async" src="${a.image}" alt="">`:`<div class="thumbNone">${esc((a.title||'').slice(0,1))}</div>`}<div class="badgeRow">${auctionStatusBadge(a)}</div><span class="pricePill">現在 ${yen(a.currentPrice)}${taxExcl()?" 税別":""}</span></div>
         <div class="cname"><b>${esc(a.title)}</b></div>
         <div class="price">現在 ${yen(a.currentPrice)}${taxTag()}</div>
         <div class="sub">入札 ${a.bidCount} 件 ／ <span data-remain="${a.id}">${auctionRemainText(a)}</span>${a.buyNowPrice>0?` ／ 即決 ${yen(a.buyNowPrice)}`:''}</div>
@@ -2684,11 +2693,11 @@ function renderCart(){
     const line=po?0:e.product.effectivePrice*e.qty; subtotal+=line;
     const excl=!po&&itemTaxExcl(e.product);
     if(e.product.isLotteryPrize){
-      return `<tr><td>${e.product.image?`<img class="thumb-s" src="${escAttr(e.product.image)}" alt="">`:''} ${esc(e.product.name)}<br><span class="badge sale">抽選当選分</span>${e.product.deadlineAt?`<br><span class="mut">購入期限：${fmtDate(e.product.deadlineAt)} まで</span>`:''}</td><td>${yen(e.product.effectivePrice)+(excl?'（税別）':'')}</td>
+      return `<tr><td>${e.product.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${escAttr(e.product.image)}" alt="">`:''} ${esc(e.product.name)}<br><span class="badge sale">抽選当選分</span>${e.product.deadlineAt?`<br><span class="mut">購入期限：${fmtDate(e.product.deadlineAt)} まで</span>`:''}</td><td>${yen(e.product.effectivePrice)+(excl?'（税別）':'')}</td>
       <td>1<span class="mut">（固定）</span></td>
       <td>${yen(line)+(excl?'（税別）':'')}</td><td><button class="btn" data-del-prize="${e.product.id}">削除</button></td></tr>`;
     }
-    return `<tr><td>${e.product.image?`<img class="thumb-s" src="${e.product.image}" alt="">`:''} ${esc(e.product.name)}<br>${limitBadgesHtml(e.product)}</td><td>${po?pointsText(requiredPointsOf(e.product)):yen(e.product.effectivePrice)+(excl?'（税別）':'')}</td>
+    return `<tr><td>${e.product.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${e.product.image}" alt="">`:''} ${esc(e.product.name)}<br>${limitBadgesHtml(e.product)}</td><td>${po?pointsText(requiredPointsOf(e.product)):yen(e.product.effectivePrice)+(excl?'（税別）':'')}</td>
     <td><input type="number" min="1" max="${Math.max(1,Math.min(e.product.stock,Number(e.product.maxQtyPerOrder||0)>0?Number(e.product.maxQtyPerOrder):e.product.stock))}" value="${e.qty}" style="width:76px" data-qty="${e.product.id}"></td>
     <td>${po?pointsText(requiredPointsOf(e.product)*e.qty):yen(line)+(excl?'（税別）':'')}</td><td><button class="btn" data-del="${e.product.id}">削除</button></td></tr>`;
   }).join('');
@@ -3371,8 +3380,8 @@ window.startAdditionalChargeCheckout=async(number,phone,chargeId)=>{
 /* ---- 注文詳細の表示（お客様向け） ---- */
 function orderHtml(o,allowPay){
   const items=(o.items||[]).map(it=>it.pointsOnly
-    ? `<tr><td>${it.image?`<img class="thumb-s" src="${it.image}" alt="">`:''} ${esc(it.name)} <span class="badge sale">${pointsText(it.requiredPoints)}限定</span></td><td>${pointsText(it.requiredPoints)}</td><td>${it.qty}</td><td>${pointsText(Number(it.requiredPoints||0)*Number(it.qty||0))}</td></tr>`
-    : `<tr><td>${it.image?`<img class="thumb-s" src="${it.image}" alt="">`:''} ${esc(it.name)}</td><td>${yen(it.unitPrice)}${orderItemTaxExcl(o,it)?'（税別）':''}</td><td>${it.qty}</td><td>${yen(it.unitPrice*it.qty)}${orderItemTaxExcl(o,it)?'（税別）':''}</td></tr>`).join('');
+    ? `<tr><td>${it.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${it.image}" alt="">`:''} ${esc(it.name)} <span class="badge sale">${pointsText(it.requiredPoints)}限定</span></td><td>${pointsText(it.requiredPoints)}</td><td>${it.qty}</td><td>${pointsText(Number(it.requiredPoints||0)*Number(it.qty||0))}</td></tr>`
+    : `<tr><td>${it.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${it.image}" alt="">`:''} ${esc(it.name)}</td><td>${yen(it.unitPrice)}${orderItemTaxExcl(o,it)?'（税別）':''}</td><td>${it.qty}</td><td>${yen(it.unitPrice*it.qty)}${orderItemTaxExcl(o,it)?'（税別）':''}</td></tr>`).join('');
   const payLine=o.status==='キャンセル'?'キャンセルされました'+(o.cancelReason?`（${esc(o.cancelReason)}）`:'')+(o.refundRequired?'／返金手続き中です':o.stripeRefundId||o.refundedAt?'／返金手続き済みです':'')
     :o.paid?`お支払い済み${Number(o.additionalChargesUnpaidTotal||0)>0?'（追加請求のお支払いが残っています）':''}${o.paidAt?`（${fmtDate(o.paidAt)}）`:''}`
     :(pub.stripeEnabled&&o.payMethod==='stripe')?'お支払いが完了していません'
@@ -3547,7 +3556,7 @@ async function loadMyAuctions(){
       else if(e.status==='開催中')state='<span class="badge">入札中（上回られました）</span>';
       else if(e.status==='開催前')state='<span class="badge">開催前</span>';
       else state='<span class="badge stop">終了</span>';
-      d.innerHTML=`${e.image?`<img class="thumb-s" src="${e.image}" alt="">`:''} <b>${esc(e.title)}</b><br>
+      d.innerHTML=`${e.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${e.image}" alt="">`:''} <b>${esc(e.title)}</b><br>
         ${state}<br>
         現在価格：${yen(e.currentPrice)} ／ あなたの最高入札額：${e.myMaxBid!=null?yen(e.myMaxBid):'―'} ／ 入札 ${e.bidCount} 件<br>
         <span class="mut">終了：${fmtDate(e.endsAt)}</span>
@@ -3974,6 +3983,7 @@ function showAdminSec(id){
   if(id==='aSecReceipts'&&adminToken)loadPurchaseReceipts();
   if(id==='aSecAnalytics'&&adminToken)loadSalesAnalytics();
   if(id==='aSecInquiries'&&adminToken)loadAdminInquiries();
+  if(id==='aSecSecurity'&&adminToken)loadSelectiveDeleteCounts();
 }
 document.querySelectorAll('#adminNav button[data-t]').forEach(b=>b.onclick=()=>{showAdminSec(b.dataset.t);closeAdminDrawer();window.scrollTo(0,0);});
 $('#adminBack').onclick=()=>{closeAdminDrawer();show('list');};
@@ -4184,7 +4194,7 @@ function renderAdminProducts(){
   }
   box.innerHTML=shown.map(p=>`<div class="card" style="margin-bottom:8px">
     <div class="row" style="justify-content:space-between">
-      <div>${p.image?`<img class="thumb-s" src="${p.image}" alt="">`:''} <b>${esc(p.name)}</b> <span class="mut">${esc(p.category||'')}</span>
+      <div>${p.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${p.image}" alt="">`:''} <b>${esc(p.name)}</b> <span class="mut">${esc(p.category||'')}</span>
       <br>${isPointsOnly(p)?`<span class="badge sale">${pointsText(requiredPointsOf(p))}限定</span> ポイント限定商品`:p.salePrice!=null?`<span class="oldprice">${yen(p.price)}</span><span class="saleprice">${yen(p.salePrice)}</span>${discountPercentOf(p)?` <span class="badge sale">${discountPercentOf(p)}%引き</span>`:''}`:yen(p.price)}${!isPointsOnly(p)&&itemTaxExcl(p)?'（税別）':''}${p.prizeFor||isPointsOnly(p)?'':` <button type="button" class="btn" onclick="toggleQuickPrice('${p.id}')">価格を変更</button>`}
       ／ 在庫 ${p.stock} 点${p.soldOut?'（売り切れ）':''} ／ ${p.active?'公開中':'停止'} ／ 消費税：${p.taxMode==='excl'?'税別':(p.taxMode==='incl'?'税込み':'全体設定に従う')}${Number(p.maxQtyPerOrder||0)>0?` ／ お一人様${Number(p.maxQtyPerOrder)}点まで`:''}${Number(p.maxQtyPerMember||0)>0?` ／ 累計${Number(p.maxQtyPerMember)}点まで`:''}${p.minRank?` ／ ${rankIconHtml(rankTierById(p.minRank),'rankIconSm')}${esc(minRankLabel(p))}`:''}${p.newBadge?' ／ 新着':''}${parcelSizeOfProduct(p)!=='small'?` ／ 荷物サイズ${parcelSizeOfProduct(p)}（小型配送不可）`:' ／ 荷物サイズ小型'}${Number(p.smallDeliveryQtyThreshold||0)>0?` ／ ${Number(p.smallDeliveryQtyThreshold)}点以上は小型配送不可`:''}${(()=>{const n=allowedMethodNames(p,adminData.deliveryMethods);return n?` ／ 発送方法：${n.length?esc(n.join('・'))+'のみ':'制限あり'}`:'';})()}${p.packingFeeMode==='add'?` ／ 梱包料金追加 ${yen(p.packingFee)}/点`:p.packingFeeMode==='only'?` ／ 梱包料金 ${yen(p.packingFee)}/点のみ`:p.packingFeeMode==='none'?' ／ 梱包料金なし':''}${p.prizeFor?' ／ オークション落札分（落札者専用・非公開）':''}${labelBadgeHtml(p)}
       <br>商品バーコード：<span class="productBarcode">${esc(p.barcode||'―')}</span>${p.lastPriceChange?`<br><span class="mut">最終価格変更：${esc(p.lastPriceChange.note||'')} ${p.lastPriceChange.from!=null?yen(p.lastPriceChange.from)+' → ':''}${p.lastPriceChange.to!=null?yen(p.lastPriceChange.to):''}（${esc(fmtDate(p.lastPriceChange.at))}）</span>`:''}</div>
@@ -5291,8 +5301,8 @@ window.voidRegisterSale=async id=>{
 /* 注文管理 */
 function adminOrderCardHtml(o,interactive){
   const items=(o.items||[]).map(it=>it.pointsOnly
-    ? `<tr><td>${it.image?`<img class="thumb-s" src="${it.image}" alt="">`:''} ${esc(it.name)} <span class="badge sale">${pointsText(it.requiredPoints)}限定</span></td><td>${pointsText(it.requiredPoints)}</td><td>${it.qty}</td><td>${pointsText(Number(it.requiredPoints||0)*Number(it.qty||0))}</td></tr>`
-    : `<tr><td>${it.image?`<img class="thumb-s" src="${it.image}" alt="">`:''} ${esc(it.name)}</td><td>${yen(it.unitPrice)}${orderItemTaxExcl(o,it)?'（税別）':''}</td><td>${it.qty}</td><td>${yen(it.unitPrice*it.qty)}${orderItemTaxExcl(o,it)?'（税別）':''}</td></tr>`).join('');
+    ? `<tr><td>${it.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${it.image}" alt="">`:''} ${esc(it.name)} <span class="badge sale">${pointsText(it.requiredPoints)}限定</span></td><td>${pointsText(it.requiredPoints)}</td><td>${it.qty}</td><td>${pointsText(Number(it.requiredPoints||0)*Number(it.qty||0))}</td></tr>`
+    : `<tr><td>${it.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${it.image}" alt="">`:''} ${esc(it.name)}</td><td>${yen(it.unitPrice)}${orderItemTaxExcl(o,it)?'（税別）':''}</td><td>${it.qty}</td><td>${yen(it.unitPrice*it.qty)}${orderItemTaxExcl(o,it)?'（税別）':''}</td></tr>`).join('');
   const isStore=o.channel==='store';
   const addUnpaid=Number(o.additionalChargesUnpaidTotal||0);
   const addUnpaidBadge=(!isStore&&addUnpaid>0&&o.status!=='キャンセル')
@@ -6475,6 +6485,38 @@ $('#trBtn').onclick=async()=>{
   }catch(e){msg(e.message);}
 };
 
+/* データの選択削除：件数付きチェックボックスで選び、確認ダイアログ＋パスワード再入力で実行する。
+   カテゴリ定義・件数はサーバー（/api/admin/selective-delete/counts）が正 */
+let sdCategories=[];
+async function loadSelectiveDeleteCounts(){
+  try{
+    const r=await api('/api/admin/selective-delete/counts',{headers:aHead()});
+    const checked=new Set([...document.querySelectorAll('.sdCheck:checked')].map(x=>x.value));
+    sdCategories=r.categories;
+    $('#sdList').innerHTML=sdCategories.map(c=>`<label style="display:block;margin:6px 0"><input type="checkbox" class="sdCheck" value="${esc(c.key)}" style="width:auto" ${checked.has(c.key)?'checked':''}> ${esc(c.label)}（${c.count}${esc(c.unit)}）${c.note?`<span class="mut"> ${esc(c.note)}</span>`:''}</label>`).join('');
+  }catch(e){ $('#sdList').innerHTML=`<p class="mut">${esc(e.message)}</p>`; }
+}
+$('#sdReload').onclick=loadSelectiveDeleteCounts;
+$('#sdBtn').onclick=async()=>{
+  const chosen=sdCategories.filter(c=>{const el=document.querySelector('.sdCheck[value="'+c.key+'"]');return el&&el.checked;});
+  if(!chosen.length){msg('削除する項目を選んでください');return;}
+  if(!confirm('次の項目を削除します。元に戻せません。\n\n'+chosen.map(c=>'・'+c.label+'：'+c.count+c.unit).join('\n')+'\n\n送料・配送方法設定、店舗情報、Stripe設定、メール設定、ランク設定は消えません。実行しますか？'))return;
+  try{
+    const r=await api('/api/admin/selective-delete',{method:'POST',headers:aHead(),body:JSON.stringify({currentPassword:$('#sdPw').value,categories:chosen.map(c=>c.key)})});
+    $('#sdPw').value='';
+    document.querySelectorAll('.sdCheck').forEach(x=>{x.checked=false;});
+    const catOf=k=>sdCategories.find(c=>c.key===k)||{label:k,unit:'件'};
+    let text='削除しました。'+Object.entries(r.deleted).map(([k,v])=>catOf(k).label+'：'+v+catOf(k).unit).join('／');
+    const extraLabels={additionalChargesOfDeletedOrders:'削除した注文の追加請求',prizeProducts:'当選・落札専用商品',imageFiles:'画像ファイル',receiptImageFiles:'レシート画像ファイル',lotteryStockRestored:'在庫に戻した当選枠',lotteriesCancelled:'中止扱いにした抽選',unpaidOrdersCancelled:'強制キャンセルした未払い注文',pointCarryoverEntries:'ポイント残高の繰越',sessions:'会員セッション',pendingRegistrations:'仮登録',linkOutbox:'連携の未送信イベント'};
+    const extraLines=Object.entries(r.extra||{}).filter(([,v])=>v>0).map(([k,v])=>(extraLabels[k]||k)+'：'+v+'件');
+    if(extraLines.length)text+='（連動して処理：'+extraLines.join('／')+'）';
+    $('#sdResult').textContent=text;
+    msg('選択削除が完了しました',1);
+    await loadSelectiveDeleteCounts();
+    loadAdmin('aSecSecurity');
+  }catch(e){msg(e.message);}
+};
+
 /* ---- オークション管理 ---- */
 let adminAuctions=[];
 function toLocalInput(iso){
@@ -6503,7 +6545,7 @@ function renderAdminAuctions(){
       : '<p class="mut" style="margin:4px 0">入札はまだありません。</p>';
     return `<div class="card" style="margin-bottom:10px">
       <div class="row" style="justify-content:space-between">
-        <div>${a.image?`<img class="thumb-s" src="${a.image}" alt="">`:''} <b>${esc(a.title)}</b> ${auctionStatusBadge(a)}<br>
+        <div>${a.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${a.image}" alt="">`:''} <b>${esc(a.title)}</b> ${auctionStatusBadge(a)}<br>
         現在価格：<b>${yen(a.currentPrice)}</b> ／ 入札 ${a.bidCount} 件${a.topBidderName?` ／ 最高額入札者：${esc(a.topBidderName)} 様`:''}<br>
         <span class="mut">開始価格 ${yen(a.startPrice)}${a.buyNowPrice>0?` ／ 即決 ${yen(a.buyNowPrice)}`:''} ／ 入札単位 ${yen(a.increment)}<br>
         開始：${fmtDate(a.startsAt)} ／ 終了：${fmtDate(a.endsAt)}${a.finalizedAt?`<br>確定：${fmtDate(a.finalizedAt)}${a.winnerName?` ／ 落札者：${esc(a.winnerName)} 様（${yen(a.currentPrice)}）`:' ／ 落札者なし（不落札）'}${a.orderNumber?` ／ 落札分注文：${esc(a.orderNumber)}`:''}`:''}</span></div>
@@ -6618,7 +6660,7 @@ function renderAdminLotteries(){
     const rows=entries.length?`<table><tr><th>氏名</th><th>メール</th><th>ランク</th><th>状態</th><th>応募日時</th></tr>${entries.map(e=>`<tr><td>${esc(e.name)}</td><td>${esc(e.email)}</td><td>${esc(e.rank)}</td><td>${esc(entryStatusLabel[e.status]||e.status)}${e.promoted?'（繰り上げ）':''}${e.ordered?'・購入済み':''}</td><td>${fmtDate(e.enteredAt)}</td></tr>`).join('')}</table>`:'<p class="mut" style="margin:4px 0">応募はまだありません。</p>';
     const editable=l.status==='受付前'||l.status==='受付中';
     return `<div class="card" style="margin-bottom:10px">
-      ${l.image?`<img class="thumb-s" src="${escAttr(l.image)}" alt="">`:''} <b>${esc(l.title)}</b> ${lotteryStatusBadge(l)}${l.ownImage?' <span class="mut">（抽選専用画像）</span>':''}<br>
+      ${l.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${escAttr(l.image)}" alt="">`:''} <b>${esc(l.title)}</b> ${lotteryStatusBadge(l)}${l.ownImage?' <span class="mut">（抽選専用画像）</span>':''}<br>
       価格：<b>${yen(l.price)}</b> ／ 当選 ${l.winnerCount} 名 ／ 応募 ${l.entryCount} 件${lotteryMinRankLabel(l)?' ／ '+esc(lotteryMinRankLabel(l)):''}<br>
       <span class="mut">応募期間：${fmtDate(l.startsAt)} 〜 ${fmtDate(l.endsAt)} ／ 購入期限：当選から${l.purchaseDeadlineHours}時間 ／ ${l.combineAllowed!==false?'同梱購入可':'当選分のみ個別購入'}${l.drawnAt?`<br>抽選日時：${fmtDate(l.drawnAt)}`:''}</span>
       <div class="row" style="margin-top:6px">
@@ -6767,7 +6809,7 @@ window.delNotice=async id=>{
 };
 
 /* 商品画像の切り取り調整：枠はお客様側リスト表示と同じ縦長63:88。
-   切り取り結果は Canvas で 960×540 の JPEG を生成してアップロードする。
+   切り取り結果は Canvas で 630×880・JPEG品質0.8 を生成してアップロードする（アイコンは256×256）。
    「全体を表示」モードでは写真全体を余白付きで縦長63:88に収める。 */
 const CROP_RATIO=63/88, CROP_OUT_W=630, CROP_OUT_H=880;
 let cropState=null;
@@ -6862,7 +6904,7 @@ $('#cropOk').onclick=()=>{
     const sw=st.fw/st.ds, sh=st.fh/st.ds, sx=-st.x/st.ds, sy=-st.y/st.ds;
     ctx.drawImage(st.img,sx,sy,sw,sh,0,0,cv.width,cv.height);
   }
-  cropClose(cv.toDataURL('image/jpeg',0.9));
+  cropClose(cv.toDataURL('image/jpeg',0.8)); // 630x880・品質0.8（速度改善 §42。0.9から下げて容量削減）
 };
 
 /* ---- 起動 ---- */
