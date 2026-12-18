@@ -346,6 +346,7 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
 #prizeInfo img.thumb{width:100%;max-width:240px;aspect-ratio:63/88;object-fit:cover;border-radius:8px;border:1px solid var(--line);background:var(--bg-sub)}
 .sortRow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .sortRow select{width:auto;margin:0;padding:8px;font-size:14px;min-height:40px}
+.sortRow .chip{padding:8px 12px}
 .stockok{color:var(--ok)} .stocklow{color:var(--warn)} .stockout{color:var(--mut)}
 /* 会員証（マイページ）：白地のカードに店名・氏名・Code 128バーコード・会員番号。
    バーコードはスマホ画面から店頭リーダーで読めるよう横幅いっぱいに大きく出す */
@@ -359,6 +360,17 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
 .memberCardBarcode svg{display:block;width:100%;max-width:440px;height:88px;margin:0 auto}
 .memberCardNumber{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:20px;font-weight:700;letter-spacing:.18em;color:var(--mc-ink,var(--ink));font-variant-numeric:tabular-nums;margin-top:6px}
 .memberCardNote{font-size:12px;color:var(--mc-sub,var(--mut));margin:6px 0 0}
+/* バーコード拡大表示（タップで全画面・白背景） */
+[data-barcode-zoom]{cursor:pointer}
+.barcodeZoomOverlay{position:fixed;inset:0;z-index:9999;background:#fff;color:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:56px 12px 24px;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+.barcodeZoomOverlay .bzLabel{font-size:15px;font-weight:700;margin:0 0 14px;text-align:center;overflow-wrap:anywhere}
+.barcodeZoomOverlay .bzCode{width:100%;background:#fff}
+.barcodeZoomOverlay .bzCode svg{display:block;width:100%;height:min(46vh,420px);shape-rendering:crispEdges}
+.barcodeZoomOverlay .bzNumber{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:clamp(24px,7vw,40px);font-weight:700;letter-spacing:.18em;margin-top:16px;text-align:center}
+.barcodeZoomOverlay .bzHint{font-size:13px;color:#444;margin:18px 0 0;text-align:center;line-height:1.6}
+.barcodeZoomOverlay .bzClose{position:absolute;top:calc(10px + env(safe-area-inset-top));right:14px;width:44px;height:44px;border:1px solid #ccc;border-radius:50%;background:#fff;color:#000;font-size:22px;line-height:1;cursor:pointer}
+@media (orientation:landscape){.barcodeZoomOverlay .bzCode svg{height:min(58vh,420px)}}
+
 /* ランク別会員証デザイン（常時有効・管理設定なし）：ランクの相対位置で柄が変わる。
    バーコード自体は読み取りのため白地に黒のまま（クワイエットゾーン含む）で、
    柄はカードの背景・枠・ランクバッジだけに付ける。文字色は柄ごとに固定し、
@@ -505,7 +517,7 @@ tr.memberExact td{background:var(--acc-soft)}
     <div id="noticeArea"></div>
     <p style="margin:8px 0 0"><button class="btn" onclick="show('lotteries')">🎯 抽選販売はこちら</button></p>
     <div class="listHead"><h2>商品リスト</h2></div>
-    <div class="sortRow"><div class="viewSeg" id="viewSeg" style="margin:0"><span class="lbl">表示</span><button data-v="list">1列</button><button data-v="2">2列</button><button data-v="3">3列</button><button data-v="4">4列</button><button data-v="5">5列</button></div><select id="sortSel" aria-label="並び順"><option value="new">新着順</option><option value="priceAsc">価格の安い順</option><option value="priceDesc">価格の高い順</option></select><button type="button" class="chip" id="newBannerBtn" aria-pressed="false">新着バナー</button></div>
+    <div class="sortRow"><div class="viewSeg" id="viewSeg" style="margin:0"><span class="lbl">表示</span><button data-v="list">1列</button><button data-v="2">2列</button><button data-v="3">3列</button><button data-v="4">4列</button><button data-v="5">5列</button></div><select id="sortSel" aria-label="並び順"><option value="new">新着順</option><option value="priceAsc">価格の安い順</option><option value="priceDesc">価格の高い順</option></select><button type="button" class="chip" id="newBannerBtn" data-badge-filter="new" aria-pressed="false">新着バナー</button><button type="button" class="chip" data-badge-filter="sale" aria-pressed="false">セール中</button><button type="button" class="chip" data-badge-filter="rank" aria-pressed="false">会員・ランク限定</button><button type="button" class="chip" data-badge-filter="points" aria-pressed="false">ポイント限定</button><button type="button" class="chip" data-badge-filter="lottery" aria-pressed="false">抽選販売</button><button type="button" class="chip" data-badge-filter="soldOut" aria-pressed="false">売り切れ</button><button type="button" class="chip" data-badge-filter="inStock" aria-pressed="false">在庫あり</button></div>
     <div class="cardGrid" id="cardGrid" data-cols="3"></div>
     <h3>店舗情報（特定商取引法に基づく表示）</h3>
     <div class="card" id="shopInfo"></div>
@@ -917,7 +929,17 @@ tr.memberExact td{background:var(--acc-soft)}
         <div class="row" style="align-items:center;margin-bottom:8px;flex-wrap:wrap" id="aProductTabs"></div>
         <div class="row" style="align-items:center;margin-bottom:8px;flex-wrap:wrap">
           <input id="aProductSearch" placeholder="商品名・カテゴリ・バーコードで検索（このタブ内）" style="flex:1;min-width:220px;margin:0">
-          <span class="mut">売り切れ・非公開の商品はタブに分かれています。在庫を戻すと「販売中」に戻ります。ラベル・値下げの選択はタブを切り替えても保持されます。</span>
+          <span class="mut">売り切れ・非公開の商品はタブに分かれています。在庫を戻すと「販売中」に戻ります。ラベル・値下げ・削除の選択はタブを切り替えても保持されます。</span>
+        </div>
+        <div class="card" id="aBulkDeletePanel" style="margin-bottom:8px">
+          <b>商品の一括削除</b> <span class="mut" id="bulkDelSelCount">対象を選択してください</span>
+          <p class="mut" style="margin:4px 0">商品カードの「削除」チェックで対象を選び（どのタブでも可）、まとめて削除できます。売り切れ商品は「売り切れを全部削除」で一括で消せます。落札・当選専用商品と抽選販売中の商品は削除されず、理由が表示されます。注文履歴は残ります。元に戻せません。</p>
+          <div class="row" style="align-items:center;flex-wrap:wrap">
+            <button type="button" class="btn" id="bulkDelSelectShown">表示中をすべて選択</button>
+            <button type="button" class="btn" id="bulkDelClearSel">選択を解除</button>
+            <button type="button" class="btn danger" id="bulkDelSelectedBtn" disabled>選択した商品を削除</button>
+            <button type="button" class="btn danger" id="bulkDelSoldOutBtn" disabled>売り切れを全部削除</button>
+          </div>
         </div>
         <div class="card" id="aMarkdownPanel" style="margin-bottom:8px">
           <b>一括値下げ</b> <span class="mut" id="mdSelCount">対象を選択してください</span>
@@ -1745,6 +1767,50 @@ function code128Svg(text){
   return `<svg viewBox="0 0 ${total} 56" preserveAspectRatio="none" role="img" aria-label="会員番号 ${esc(text)} のバーコード"><rect x="0" y="0" width="${total}" height="56" fill="#fff"/>${rects}</svg>`;
 }
 /* RANK_CARD_DESIGN_START */
+/* バーコード拡大表示：タップで全画面オーバーレイ（白背景・最大サイズ）。
+   Webからは端末の明るさ自体は上げられないため、白背景＋黒バーの最大コントラストで代替し、
+   表示中は Wake Lock（対応端末のみ）で画面が消えないようにする */
+let barcodeZoomWakeLock=null,barcodeZoomPrevOverflow='';
+function closeBarcodeZoom(){
+  const ov=document.getElementById('barcodeZoomOverlay');
+  if(ov)ov.remove();
+  document.body.style.overflow=barcodeZoomPrevOverflow;
+  if(barcodeZoomWakeLock){try{barcodeZoomWakeLock.release();}catch(e){} barcodeZoomWakeLock=null;}
+  if(document.fullscreenElement&&document.exitFullscreen){try{document.exitFullscreen();}catch(e){}}
+  document.removeEventListener('keydown',barcodeZoomKeydown);
+}
+function barcodeZoomKeydown(e){if(e.key==='Escape')closeBarcodeZoom();}
+function openBarcodeZoom(code,label){
+  code=String(code||'').trim(); if(!code)return;
+  closeBarcodeZoom();
+  const ov=document.createElement('div');
+  ov.id='barcodeZoomOverlay'; ov.className='barcodeZoomOverlay';
+  ov.setAttribute('role','dialog'); ov.setAttribute('aria-label',(label||'バーコード')+'拡大表示');
+  ov.innerHTML='<button type="button" class="bzClose" aria-label="閉じる">✕</button>'
+    +(label?'<p class="bzLabel">'+esc(label)+'</p>':'')
+    +'<div class="bzCode">'+code128Svg(code)+'</div>'
+    +'<div class="bzNumber">'+esc(code)+'</div>'
+    +'<p class="bzHint">画面をタップすると閉じます<br>横向きにするとさらに大きく表示されます</p>';
+  ov.addEventListener('click',closeBarcodeZoom);
+  document.body.appendChild(ov);
+  barcodeZoomPrevOverflow=document.body.style.overflow;
+  document.body.style.overflow='hidden';
+  document.addEventListener('keydown',barcodeZoomKeydown);
+  if(navigator.wakeLock&&navigator.wakeLock.request){
+    navigator.wakeLock.request('screen').then(function(wl){barcodeZoomWakeLock=wl;}).catch(function(){});
+  }
+  if(ov.requestFullscreen){try{const p=ov.requestFullscreen(); if(p&&p.catch)p.catch(function(){});}catch(e){}}
+}
+document.addEventListener('click',function(e){
+  const t=e.target.closest?e.target.closest('[data-barcode-zoom]'):null;
+  if(t)openBarcodeZoom(t.getAttribute('data-barcode-zoom'),t.getAttribute('data-barcode-label')||'');
+});
+document.addEventListener('keydown',function(e){
+  if(e.key!=='Enter'&&e.key!==' ')return;
+  const t=e.target&&e.target.closest?e.target.closest('[data-barcode-zoom]'):null;
+  if(t){e.preventDefault();openBarcodeZoom(t.getAttribute('data-barcode-zoom'),t.getAttribute('data-barcode-label')||'');}
+});
+
 /* ランク別会員証デザイン：ランクの相対位置（0=一番下 … count-1=一番上）を
    10段階パレット（0シンプル／1淡ブロンズ／2ブロンズ／3銀ブロンズ／4シルバー／
    5ゴールド／6濃ゴールド／7プラチナ濃グラデーション／8プリズム濃／9ダイヤモンド）
@@ -1774,9 +1840,9 @@ function memberCardHtml(member){
     <div class="memberCardLabel">会員証</div>
     <div class="memberCardName">${esc(member.name)} 様</div>
     ${member.rank&&member.rank.tier?`<div class="memberCardRank">ランク：${rankIconHtml(member.rank.tier)}${esc(rankDisplayName(member.rank.tier))}</div>`:''}
-    <div class="memberCardBarcode">${code128Svg(member.memberNumber)}</div>
+    <div class="memberCardBarcode" data-barcode-zoom="${escAttr(member.memberNumber)}" data-barcode-label="会員番号" role="button" tabindex="0" aria-label="バーコードを大きく表示">${code128Svg(member.memberNumber)}</div>
     <div class="memberCardNumber">${esc(member.memberNumber)}</div>
-    <p class="memberCardNote">店頭でこの画面のバーコードをご提示ください</p>
+    <p class="memberCardNote">店頭でこの画面のバーコードをご提示ください<br>バーコードをタップすると大きく表示されます</p>
   </div>`;
 }
 /* CODE128_END */
@@ -2063,13 +2129,48 @@ function syncBottomNav(view){
   const key=map[view]||'';
   document.querySelectorAll('.bottomNav button[data-bn]').forEach(b=>b.classList.toggle('on',b.dataset.bn===key));
 }
-let newBannerOnly=false;
+/* バッジフィルターチップ（並び順の横）：複数選択はAND（すべてに合う商品だけ）。
+   「売り切れ」と「在庫あり」は排他（片方をONにするともう片方はOFF）。
+   件数は全チップ共通で、検索・カテゴリで絞った後／バッジフィルター適用前の
+   商品数に対する各条件の該当数（0件でも件数を表示する）。 */
+const BADGE_FILTERS=[
+  {key:'new',label:'新着バナー',test:p=>!!p.newBadge},
+  {key:'sale',label:'セール中',test:p=>p.salePrice!=null&&Number(p.salePrice)<Number(p.price)},
+  {key:'rank',label:'会員・ランク限定',test:p=>!!p.minRank},
+  {key:'points',label:'ポイント限定',test:p=>!!p.pointsOnly},
+  {key:'lottery',label:'抽選販売',test:p=>!!p.lottery},
+  {key:'soldOut',label:'売り切れ',test:p=>Number(p.stock||0)<=0},
+  {key:'inStock',label:'在庫あり',test:p=>Number(p.stock||0)>0},
+];
+const badgeFilterOn=new Set();
+function toggleBadgeFilter(key){
+  if(badgeFilterOn.has(key))badgeFilterOn.delete(key);
+  else{
+    badgeFilterOn.add(key);
+    if(key==='soldOut')badgeFilterOn.delete('inStock');
+    if(key==='inStock')badgeFilterOn.delete('soldOut');
+  }
+}
+function matchesBadgeFilters(p){
+  return BADGE_FILTERS.every(f=>!badgeFilterOn.has(f.key)||f.test(p));
+}
+function productEmptyMessage(){
+  if(badgeFilterOn.size===1&&badgeFilterOn.has('new'))return '新着バナーの商品はありません。';
+  if(badgeFilterOn.size)return '条件に合う商品はありません。';
+  return '該当する商品がありません。';
+}
 function renderProducts(){
   const q=($('#q').value||'').toLowerCase(), cat=$('#catSel').value, sort=$('#sortSel').value;
   const grid=$('#cardGrid'); grid.innerHTML='';
-  const nbBtn=$('#newBannerBtn');
-  if(nbBtn){const n=pub.products.filter(p=>p.newBadge).length;nbBtn.textContent='新着バナー'+(n?'（'+n+'）':'');nbBtn.classList.toggle('on',newBannerOnly);nbBtn.setAttribute('aria-pressed',newBannerOnly?'true':'false');}
-  let list=pub.products.filter(p=>(!q||p.name.toLowerCase().includes(q))&&(!cat||p.category===cat)&&(!newBannerOnly||p.newBadge));
+  const base=pub.products.filter(p=>(!q||p.name.toLowerCase().includes(q))&&(!cat||p.category===cat));
+  document.querySelectorAll('[data-badge-filter]').forEach(btn=>{
+    const f=BADGE_FILTERS.find(x=>x.key===btn.dataset.badgeFilter); if(!f)return;
+    const on=badgeFilterOn.has(f.key);
+    btn.textContent=f.label+'（'+base.filter(f.test).length+'）';
+    btn.classList.toggle('on',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+  });
+  let list=base.filter(matchesBadgeFilters);
   if(sort==='priceAsc')list=[...list].sort((a,b)=>a.effectivePrice-b.effectivePrice);
   else if(sort==='priceDesc')list=[...list].sort((a,b)=>b.effectivePrice-a.effectivePrice);
   else list=[...list].sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)));
@@ -2087,10 +2188,10 @@ function renderProducts(){
     if(addBtn)addBtn.onclick=()=>addToCart(p.id,1);
     grid.appendChild(d);
   });
-  if(!grid.children.length)grid.innerHTML='<p class="mut">'+(newBannerOnly?'新着バナーの商品はありません。':'該当する商品がありません。')+'</p>';
+  if(!grid.children.length)grid.innerHTML='<p class="mut">'+productEmptyMessage()+'</p>';
 }
 $('#q').oninput=renderProducts; $('#catSel').onchange=renderProducts; $('#sortSel').onchange=renderProducts;
-$('#newBannerBtn').onclick=()=>{newBannerOnly=!newBannerOnly;renderProducts();};
+document.querySelectorAll('[data-badge-filter]').forEach(btn=>btn.onclick=()=>{toggleBadgeFilter(btn.dataset.badgeFilter);renderProducts();});
 /* 商品リストの表示切替（リスト／2列／3列／4列／5列）。デフォルトは3列。選択は保存して次回も維持する */
 let cardView=localStorage.getItem('ecCardView')||'3';
 if(!['2','3','4','5','list'].includes(cardView))cardView='3';
@@ -4106,6 +4207,20 @@ function renderProductTabs(){
 }
 /* 一括値下げの選択状態と、商品一覧でのインライン価格編集の対象 */
 const markdownSelectedIds=new Set();
+/* 商品一括削除の選択状態（タブを切り替えても保持する） */
+const bulkDeleteSelectedIds=new Set();
+/* 一括削除パネルの選択件数・ボタンの表示更新 */
+function renderBulkDeletePanel(){
+  const cnt=document.getElementById('bulkDelSelCount'); if(!cnt)return;
+  const products=adminData?adminData.products:[];
+  const sel=products.filter(p=>bulkDeleteSelectedIds.has(p.id)).length;
+  const soldOut=products.filter(p=>productTabOf(p)==='soldout').length;
+  cnt.textContent=sel?`選択中 ${sel}件`:'対象を選択してください';
+  const delBtn=document.getElementById('bulkDelSelectedBtn');
+  if(delBtn){delBtn.disabled=!sel;delBtn.textContent=sel?`選択した商品を削除（${sel}件）`:'選択した商品を削除';}
+  const soBtn=document.getElementById('bulkDelSoldOutBtn');
+  if(soBtn){soBtn.disabled=!soldOut;soBtn.textContent=soldOut?`売り切れを全部削除（${soldOut}件）`:'売り切れを全部削除';}
+}
 let inlinePriceEditId=null;
 function discountPercentOf(p){
   const price=Number(p.price||0), sale=p.salePrice==null?null:Number(p.salePrice);
@@ -4262,6 +4377,7 @@ function renderAdminProducts(){
   renderProductTabs();
   renderLabelFilter();
   renderMarkdownPanel();
+  renderBulkDeletePanel();
   if(!adminData.products.length){box.innerHTML='<p class="mut">商品はまだ登録されていません。</p>';return;}
   const shown=adminProductsShown();
   if(!shown.length){
@@ -4274,11 +4390,12 @@ function renderAdminProducts(){
       <div>${p.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${p.image}" alt="">`:''} <b>${esc(p.name)}</b> <span class="mut">${esc(p.category||'')}</span>
       <br>${isPointsOnly(p)?`<span class="badge sale">${pointsText(requiredPointsOf(p))}限定</span> ポイント限定商品`:p.salePrice!=null?`<span class="oldprice">${yen(p.price)}</span><span class="saleprice">${yen(p.salePrice)}</span>${discountPercentOf(p)?` <span class="badge sale">${discountPercentOf(p)}%引き</span>`:''}`:yen(p.price)}${!isPointsOnly(p)&&itemTaxExcl(p)?'（税別）':''}${p.prizeFor||isPointsOnly(p)?'':` <button type="button" class="btn" onclick="toggleQuickPrice('${p.id}')">価格を変更</button>`}
       ／ 在庫 ${p.stock} 点${p.soldOut?'（売り切れ）':''} ／ ${p.active?'公開中':'停止'} ／ 消費税：${p.taxMode==='excl'?'税別':(p.taxMode==='incl'?'税込み':'全体設定に従う')}${Number(p.maxQtyPerOrder||0)>0?` ／ お一人様${Number(p.maxQtyPerOrder)}点まで`:''}${Number(p.maxQtyPerMember||0)>0?` ／ 累計${Number(p.maxQtyPerMember)}点まで`:''}${p.minRank?` ／ ${rankIconHtml(rankTierById(p.minRank),'rankIconSm')}${esc(minRankLabel(p))}`:''}${p.newBadge?' ／ 新着'+(p.newBadgeExpiresAt?'（'+fmtDate(p.newBadgeExpiresAt)+'まで）':''):''}${parcelSizeOfProduct(p)!=='small'?` ／ 荷物サイズ${parcelSizeOfProduct(p)}（小型配送不可）`:' ／ 荷物サイズ小型'}${Number(p.smallDeliveryQtyThreshold||0)>0?` ／ ${Number(p.smallDeliveryQtyThreshold)}点以上は小型配送不可`:''}${(()=>{const n=allowedMethodNames(p,adminData.deliveryMethods);return n?` ／ 発送方法：${n.length?esc(n.join('・'))+'のみ':'制限あり'}`:'';})()}${p.packingFeeMode==='add'?` ／ 梱包料金追加 ${yen(p.packingFee)}/点`:p.packingFeeMode==='only'?` ／ 梱包料金 ${yen(p.packingFee)}/点のみ`:p.packingFeeMode==='none'?' ／ 梱包料金なし':''}${p.prizeFor?' ／ オークション落札分（落札者専用・非公開）':''}${labelBadgeHtml(p)}
-      <br>商品バーコード：<span class="productBarcode">${esc(p.barcode||'―')}</span>${p.lastPriceChange?`<br><span class="mut">最終価格変更：${esc(p.lastPriceChange.note||'')} ${p.lastPriceChange.from!=null?yen(p.lastPriceChange.from)+' → ':''}${p.lastPriceChange.to!=null?yen(p.lastPriceChange.to):''}（${esc(fmtDate(p.lastPriceChange.at))}）</span>`:''}</div>
+      <br>商品バーコード：<span class="productBarcode" ${p.barcode?`data-barcode-zoom="${escAttr(p.barcode)}" data-barcode-label="${escAttr(p.name)}" role="button" tabindex="0" title="タップで大きく表示"`:''}>${esc(p.barcode||'―')}</span>${p.lastPriceChange?`<br><span class="mut">最終価格変更：${esc(p.lastPriceChange.note||'')} ${p.lastPriceChange.from!=null?yen(p.lastPriceChange.from)+' → ':''}${p.lastPriceChange.to!=null?yen(p.lastPriceChange.to):''}（${esc(fmtDate(p.lastPriceChange.at))}）</span>`:''}</div>
       <div class="row">
         ${p.prizeFor?'':`<label style="margin:0;font-weight:400"><input type="checkbox" class="mdSel" data-id="${p.id}" style="width:auto" ${markdownSelectedIds.has(p.id)?'checked':''}> 値下げ</label>
         <label style="margin:0;font-weight:400"><input type="checkbox" class="labelSel" data-id="${p.id}" style="width:auto" ${labelSelectedIds.has(p.id)?'checked':''}> ラベル</label>
         <button class="btn" onclick="printProductLabel('${p.id}')">ラベル印刷</button>${cloudPrntEnabled('label')?`<button class="btn" onclick="queueProductLabel('${p.id}')">ラベルをプリンターへ送信</button>`:''}${p.labelPrintedAt?`<button class="btn danger" onclick="resetLabelRecord('${p.id}')">リセット</button>`:''}`}
+        <label style="margin:0;font-weight:400"><input type="checkbox" class="bulkDelSel" data-id="${p.id}" style="width:auto" ${bulkDeleteSelectedIds.has(p.id)?'checked':''}> 削除</label>
         <button class="btn" onclick="editProduct('${p.id}')">編集</button>
         <button class="btn" onclick="delProduct('${p.id}')">削除</button>
       </div>
@@ -4292,6 +4409,7 @@ function renderAdminProducts(){
   </div>`).join('');
   box.querySelectorAll('.labelSel').forEach(cb=>cb.onchange=()=>{if(cb.checked)labelSelectedIds.add(cb.dataset.id);else labelSelectedIds.delete(cb.dataset.id);renderLabelDangerButtons();});
   box.querySelectorAll('.mdSel').forEach(cb=>cb.onchange=()=>{if(cb.checked)markdownSelectedIds.add(cb.dataset.id);else markdownSelectedIds.delete(cb.dataset.id);renderMarkdownPanel();});
+  box.querySelectorAll('.bulkDelSel').forEach(cb=>cb.onchange=()=>{if(cb.checked)bulkDeleteSelectedIds.add(cb.dataset.id);else bulkDeleteSelectedIds.delete(cb.dataset.id);renderBulkDeletePanel();});
 }
 /* 印刷の種類を body のクラスで切り替える（領収書／ラベル／店頭レシート。印刷後に戻す） */
 function setPrintMode(mode){
@@ -4439,6 +4557,42 @@ $('#mdSelectShown').onclick=()=>{
   adminProductsShown().filter(p=>!p.prizeFor).forEach(p=>markdownSelectedIds.add(p.id));
   renderAdminProducts();
 };
+/* 商品の一括削除：表示中（現在のタブ＋検索・ラベル絞り込み）をすべて選択／解除、
+   選択した商品の削除、売り切れ全部削除。実行前に件数と商品名を確認する */
+$('#bulkDelSelectShown').onclick=()=>{
+  adminProductsShown().forEach(p=>bulkDeleteSelectedIds.add(p.id));
+  renderAdminProducts();
+};
+$('#bulkDelClearSel').onclick=()=>{bulkDeleteSelectedIds.clear();renderAdminProducts();};
+function bulkDeleteConfirmText(title,targets){
+  const names=targets.slice(0,20).map(p=>'・'+p.name).join('\n');
+  const rest=targets.length>20?`\n…他${targets.length-20}件`:'';
+  return `${title}（${targets.length}件）を削除しますか？\n${names}${rest}\n商品（画像も含む）が削除されます。注文履歴は残ります。元に戻せません。`;
+}
+async function bulkDeleteProducts(body){
+  const r=await api('/api/admin/products/bulk-delete',{method:'POST',headers:aHead(),body:JSON.stringify(body)});
+  for(const d of (r.deleted||[])){bulkDeleteSelectedIds.delete(d.id);labelSelectedIds.delete(d.id);markdownSelectedIds.delete(d.id);}
+  if(r.skipped&&r.skipped.length){
+    alert(`削除しました（${r.deletedCount}件）\n削除できなかった商品（${r.skippedCount}件）：\n`
+      +r.skipped.map(sk=>'・'+(sk.name||sk.id)+'（'+sk.reason+'）').join('\n'));
+  }
+  msg(`商品を削除しました（${r.deletedCount}件）${r.skippedCount?'／削除できなかった商品'+r.skippedCount+'件':''}`,1);
+  reloadAdminKeepingPlace(); loadPublic();
+}
+$('#bulkDelSelectedBtn').onclick=async()=>{
+  const targets=adminData?adminData.products.filter(p=>bulkDeleteSelectedIds.has(p.id)):[];
+  if(!targets.length){msg('削除する商品にチェックを付けてください');return;}
+  if(!confirm(bulkDeleteConfirmText('選択した商品',targets)))return;
+  try{await bulkDeleteProducts({ids:targets.map(p=>p.id)});}
+  catch(e){msg('一括削除に失敗しました：'+e.message);}
+};
+$('#bulkDelSoldOutBtn').onclick=async()=>{
+  const targets=adminData?adminData.products.filter(p=>productTabOf(p)==='soldout'):[];
+  if(!targets.length){msg('売り切れの商品はありません');return;}
+  if(!confirm(bulkDeleteConfirmText('売り切れの商品を全部',targets)))return;
+  try{await bulkDeleteProducts({soldOut:true});}
+  catch(e){msg('売り切れの一括削除に失敗しました：'+e.message);}
+};
 const aProductSearchEl=document.getElementById('aProductSearch');
 if(aProductSearchEl)aProductSearchEl.oninput=()=>{productSearch=aProductSearchEl.value;renderAdminProducts();};
 $('#mdClearSel').onclick=()=>{markdownSelectedIds.clear();const pv=$('#mdPreview');if(pv)pv.innerHTML='';renderAdminProducts();};
@@ -4488,7 +4642,7 @@ window.editProduct=id=>{
   renderAllowedMethodChecks('e',allowedMethodIdsOfProduct(p));
   $('#ePackingMode').value=productPackingMode(p); $('#ePackingFee').value=productPackingFee(p);
   $('#eActive').value=p.active?'1':'0'; $('#eImageUrl').value='';
-  $('#eBarcode').innerHTML=p.barcode?`${code128Svg(p.barcode)}<div class="productBarcode">${esc(p.barcode)}</div>`:'<span class="mut">未発行</span>';
+  $('#eBarcode').innerHTML=p.barcode?`<div data-barcode-zoom="${escAttr(p.barcode)}" data-barcode-label="${escAttr(p.name)}" role="button" tabindex="0" title="タップで大きく表示">${code128Svg(p.barcode)}<div class="productBarcode">${esc(p.barcode)}</div></div>`:'<span class="mut">未発行</span>';
   /* ラベルは編集中の商品名・価格で印刷する（バーコード番号は発行済みのものを使う） */
   const eqBtn=$('#eQueueLabel');
   if(eqBtn){eqBtn.classList.toggle('hidden',!cloudPrntEnabled('label'));eqBtn.onclick=()=>queueProductLabel(id);}
