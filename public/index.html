@@ -34,42 +34,32 @@ main{max-width:960px;margin:0 auto;padding:16px}
 #adminNav button.on{background:#5a0d1a;color:#fff;border-color:#5a0d1a;font-weight:700}
 /* 店舗管理用ドロワーの見出し（お客様用ドロワーとは別物） */
 .drawerShop.adminTitle{color:#5a0d1a;cursor:default}
-/* 商品リストの表示切替（リスト／2列／3列／4列／5列） */
+/* 商品リストは3列固定（列数選択なし。過去の保存済み列数設定は無視する） */
 .viewSeg{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:10px 0}
 .viewSeg .lbl{font-size:13px;font-weight:700;color:var(--mut)}
 .viewSeg button{padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:#fff;font-size:14px;cursor:pointer;min-height:40px}
 .viewSeg button.on{background:#222;color:#fff;border-color:#222}
-.cardGrid{display:grid;gap:10px}
+.cardGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .cardGrid>p{grid-column:1/-1}
-.cardGrid[data-cols="2"]{grid-template-columns:repeat(2,1fr)}
-.cardGrid[data-cols="3"]{grid-template-columns:repeat(3,1fr)}
-.cardGrid[data-cols="4"]{grid-template-columns:repeat(4,1fr)}
-.cardGrid[data-cols="5"]{grid-template-columns:repeat(5,1fr)}
-.cardGrid[data-cols="list"]{grid-template-columns:1fr;gap:12px}
-/* 列数は選んだとおりに固定する（画面幅で列数を変える自動調整はしない）。
-   狭い画面・多列では下のコンパクト化でカード内を小さくして収める */
-.cardGrid:not([data-cols="list"]) .card{padding:10px}
-.cardGrid:not([data-cols="list"]) .badge{font-size:11px;padding:1px 8px;margin-bottom:4px}
-.cardGrid:not([data-cols="list"]) .cname{font-size:14px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.cardGrid:not([data-cols="list"]) .price{font-size:17px}
-.cardGrid:not([data-cols="list"]) .sub{font-size:12px;line-height:1.5}
-.cardGrid:not([data-cols="list"]) .row{gap:6px;margin-top:6px}
-.cardGrid:not([data-cols="list"]) .row .btn{flex:1;padding:8px 10px;font-size:14px;min-height:40px}
-.cardGrid[data-cols="4"] .price{font-size:16px}
-.cardGrid[data-cols="5"] .card{padding:8px}
-.cardGrid[data-cols="5"] .cname{font-size:13px}
-.cardGrid[data-cols="5"] .price{font-size:15px}
-.cardGrid[data-cols="5"] .sub{font-size:11px}
+/* 3列固定（画面幅で列数を変える自動調整はしない）。
+   狭い画面では下のコンパクト化でカード内を小さくして収める */
+.cardGrid .card{padding:10px}
+.cardGrid .badge{font-size:11px;padding:1px 8px;margin-bottom:4px}
+.cardGrid .cname{font-size:14px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cardGrid .price{font-size:17px}
+.cardGrid .sub{font-size:12px;line-height:1.5}
+.cardGrid .row{gap:6px;margin-top:6px}
+.cardGrid .row .btn{flex:1;padding:8px 10px;font-size:14px;min-height:40px}
 @media(max-width:680px){
-.cardGrid:not([data-cols="list"]){gap:6px}
-.cardGrid:not([data-cols="list"]) .card{padding:7px}
-.cardGrid:not([data-cols="list"]) .badge{font-size:10px;padding:1px 6px}
-.cardGrid:not([data-cols="list"]) .cname{font-size:12px}
-.cardGrid:not([data-cols="list"]) .price{font-size:14px}
-.cardGrid:not([data-cols="list"]) .sub{font-size:11px;line-height:1.45}
-.cardGrid:not([data-cols="list"]) img.thumb{margin-bottom:5px}
-.cardGrid:not([data-cols="list"]) .row{gap:4px;margin-top:4px}
-.cardGrid:not([data-cols="list"]) .row .btn{flex:1 1 100%;padding:7px 4px;font-size:13px;min-height:38px}
+.cardGrid{gap:6px}
+.cardGrid .card{padding:7px}
+.cardGrid .badge{font-size:10px;padding:1px 6px}
+.cardGrid .cname{font-size:12px}
+.cardGrid .price{font-size:14px}
+.cardGrid .sub{font-size:11px;line-height:1.45}
+.cardGrid img.thumb{margin-bottom:5px}
+.cardGrid .row{gap:4px;margin-top:4px}
+.cardGrid .row .btn{flex:1 1 100%;padding:7px 4px;font-size:13px;min-height:38px}
 }
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
 .badge{display:inline-block;background:#ffe9a8;border:1px solid #d9a400;color:#6b5200;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;margin:2px 2px 6px 0}
@@ -314,20 +304,17 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ink);box
 .rankName{flex:1;min-width:0;overflow-wrap:anywhere}
 .rankVal{font-weight:700;white-space:nowrap}
 .catHidden{display:none}
-/* 縦長写真＋価格ピル＋バッジ重ね */
+/* 縦長写真＋バッジ重ね（価格は画像下にのみ表示） */
 .thumbWrap{position:relative;margin-bottom:8px;border-radius:8px;overflow:hidden;background:var(--bg-sub)}
 .thumbWrap img.thumb{width:100%;aspect-ratio:63/88;object-fit:cover;display:block;border:none;border-radius:0;margin:0;background:var(--bg-sub)}
 .thumbNone{aspect-ratio:63/88;display:flex;align-items:center;justify-content:center;color:#c4c4c4;font-size:42px;font-weight:800;background:var(--bg-sub)}
-.pricePill{position:absolute;left:8px;bottom:8px;max-width:calc(100% - 16px);background:rgba(0,0,0,.72);color:#fff;font-weight:700;font-size:14px;line-height:1.3;padding:3px 10px;border-radius:999px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 .badgeRow{position:absolute;top:8px;left:8px;display:flex;flex-direction:column;align-items:flex-start;gap:4px;max-width:calc(100% - 16px);pointer-events:none}
 .badgeRow .badge{margin:0}
 .card.soldout .thumbWrap img.thumb,.card.soldout .thumbNone{opacity:.55}
-.cardGrid[data-cols="list"] .thumbWrap{max-width:260px}
-.cardGrid:not([data-cols="list"]) .badge{padding:2px 7px}
+.cardGrid .badge{padding:2px 7px}
 @media(max-width:680px){
-.cardGrid:not([data-cols="list"]) .pricePill{font-size:12px;padding:2px 8px;left:6px;bottom:6px}
-.cardGrid:not([data-cols="list"]) .badgeRow{top:6px;left:6px}
-.cardGrid:not([data-cols="list"]) .thumbWrap{margin-bottom:6px}
+.cardGrid .badgeRow{top:6px;left:6px}
+.cardGrid .thumbWrap{margin-bottom:6px}
 }
 /* 下部ナビ（お客様画面のみ。店舗管理への入口は出さない） */
 .bottomNav{position:fixed;left:0;right:0;bottom:0;z-index:65;background:#fff;border-top:1px solid var(--line)}
@@ -383,7 +370,7 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
 /* 管理画面：状態別価格・在庫の行 */
 .variantRow{display:flex;gap:6px;align-items:flex-end;flex-wrap:wrap;border:1px solid var(--line);border-radius:4px;padding:8px;margin:6px 0}
 .variantRow label{margin:0;font-size:12px}
-.variantRow input{margin:2px 0 0}
+.variantRow input,.variantRow select{margin:2px 0 0}
 .variantRow .vName{flex:2;min-width:130px}
 .variantRow .vNum{flex:1;min-width:90px}
 .stockok{color:var(--ok)} .stocklow{color:var(--warn)} .stockout{color:var(--mut)}
@@ -575,10 +562,10 @@ tr.memberExact td{background:var(--acc-soft)}
     <div id="noticeArea"></div>
     <p style="margin:8px 0 0"><button class="btn" onclick="show('lotteries')">🎯 抽選販売はこちら</button></p>
     <div class="listHead"><h2>商品リスト</h2></div>
-    <div class="sortRow"><div class="viewSeg" id="viewSeg" style="margin:0"><span class="lbl">表示</span><button data-v="list">1列</button><button data-v="2">2列</button><button data-v="3">3列</button><button data-v="4">4列</button><button data-v="5">5列</button></div><select id="sortSel" aria-label="並び順"><option value="new">新着順</option><option value="popular">人気順（いいね数）</option><option value="priceAsc">価格の安い順</option><option value="priceDesc">価格の高い順</option></select><select id="badgeSel" aria-label="バナーで絞り込み"><option value="">バナー：すべて</option></select></div>
+    <div class="sortRow"><select id="sortSel" aria-label="並び順"><option value="new">新着順</option><option value="popular">人気順（いいね数）</option><option value="priceAsc">価格の安い順</option><option value="priceDesc">価格の高い順</option></select><select id="badgeSel" aria-label="バナーで絞り込み"><option value="">バナー：すべて</option></select></div>
     <div class="attrFilterBar hidden" id="attrFilterBar"></div>
     <div class="productPager" id="productPagerTop"></div>
-    <div class="cardGrid" id="cardGrid" data-cols="3"></div>
+    <div class="cardGrid" id="cardGrid"></div>
     <div class="productPager" id="productPagerBottom"></div>
     <h3>店舗情報（特定商取引法に基づく表示）</h3>
     <div class="card" id="shopInfo"></div>
@@ -589,7 +576,7 @@ tr.memberExact td{background:var(--acc-soft)}
     <div class="listHead"><h2>いいねした商品</h2></div>
     <p style="margin:0 0 6px"><button class="btn backToList">← 商品リストに戻る</button></p>
     <p class="mut" id="favoritesNote"></p>
-    <div class="cardGrid" id="favoritesGrid" data-cols="3"></div>
+    <div class="cardGrid" id="favoritesGrid"></div>
   </section>
 
   <!-- 商品詳細 -->
@@ -984,7 +971,7 @@ tr.memberExact td{background:var(--acc-soft)}
           <label>カテゴリ</label><input id="aCat" placeholder="例：ポケモン">
           <div class="row"><div style="flex:1"><label>レアリティ（任意）</label><input id="aRarity" placeholder="例：SAR"></div><div style="flex:1"><label>商品コード（任意）</label><input id="aProductCode" placeholder="例：SV2a 201/165"></div><div style="flex:1"><label>シリーズ（任意）</label><input id="aSeries" placeholder="例：ポケモンカード151"></div></div>
           <label>状態別価格・在庫<span class="taxNote aTaxNote"></span></label>
-          <p class="mut" style="margin:2px 0">状態ごとに価格・在庫を分けられます（例：中古良品／中古キズあり）。状態が1つだけの場合は状態名は空欄でも構いません。バーコードとラベルは状態ごとに別々に発行されます。</p>
+          <p class="mut" style="margin:2px 0">状態ごとに価格・在庫を分けられます。状態は極美品／A／B／C／D／ジャンクから選べます（「その他」で自由入力も可）。状態が1つだけの場合は未設定でも構いません。バーコードとラベルは状態ごとに別々に発行されます。</p>
           <div id="aVariants"></div>
           <p style="margin:4px 0"><button type="button" class="btn" id="aAddVariant">＋ 状態を追加</button></p>
           <label>消費税</label><select id="aTaxMode"><option value="">全体設定に従う</option><option value="incl">税込み</option><option value="excl">税別</option></select>
@@ -1093,7 +1080,7 @@ tr.memberExact td{background:var(--acc-soft)}
             <label>カテゴリ</label><input id="eCat">
             <div class="row"><div style="flex:1"><label>レアリティ（任意）</label><input id="eRarity" placeholder="例：SAR"></div><div style="flex:1"><label>商品コード（任意）</label><input id="eProductCode" placeholder="例：SV2a 201/165"></div><div style="flex:1"><label>シリーズ（任意）</label><input id="eSeries" placeholder="例：ポケモンカード151"></div></div>
             <label>状態別価格・在庫<span class="taxNote eTaxNote"></span></label>
-            <p class="mut" style="margin:2px 0">状態ごとに価格・在庫・バーコード・ラベルが分かれます。状態を削除するとその状態の在庫・バーコードは使えなくなります（注文履歴はそのまま残ります）。</p>
+            <p class="mut" style="margin:2px 0">状態ごとに価格・在庫・バーコード・ラベルが分かれます。状態は極美品／A／B／C／D／ジャンクから選べます（「その他」で自由入力も可）。状態を削除するとその状態の在庫・バーコードは使えなくなります（注文履歴はそのまま残ります）。</p>
             <div id="eVariants"></div>
             <p style="margin:4px 0"><button type="button" class="btn" id="eAddVariant">＋ 状態を追加</button></p>
             <label>消費税</label><select id="eTaxMode"><option value="">全体設定に従う</option><option value="incl">税込み</option><option value="excl">税別</option></select>
@@ -2431,9 +2418,9 @@ function renderFavoritesInto(area){
   if(!area)return;
   const list=favoriteProducts();
   if(!list.length){area.innerHTML='<p class="mut">いいねした商品はまだありません。商品の星ボタンを押すとここに表示されます。</p>';return;}
-  area.innerHTML='<div class="cardGrid" data-cols="3">'+list.map(p=>`
+  area.innerHTML='<div class="cardGrid">'+list.map(p=>`
     <div class="card${p.soldOut?' soldout':''}">
-      <div class="thumbWrap" onclick="showDetail('${p.id}')">${p.image?`<img class="thumb" loading="lazy" decoding="async" src="${p.image}" alt="">`:`<div class="thumbNone">${esc((p.name||'').slice(0,1))}</div>`}<div class="badgeRow">${badgesHtml(p)}</div>${likeBtnHtml(p)}<span class="pricePill">${isPointsOnly(p)?pointsText(requiredPointsOf(p)):yen(p.effectivePrice)+(variantsOfClient(p).length>1&&Number(p.maxPrice)>Number(p.minPrice)?'〜':'')}</span></div>
+      <div class="thumbWrap" onclick="showDetail('${p.id}')">${p.image?`<img class="thumb" loading="lazy" decoding="async" src="${p.image}" alt="">`:`<div class="thumbNone">${esc((p.name||'').slice(0,1))}</div>`}<div class="badgeRow">${badgesHtml(p)}</div>${likeBtnHtml(p)}</div>
       <div class="cname">${esc(p.name)} <span class="mut">${esc(p.category||'')}</span></div>
       <div class="price">${listPriceHtml(p)}</div>
       <div class="sub">${stockHtml(p)}</div>
@@ -2447,7 +2434,7 @@ function renderFavorites(){
     : 'いいねはこの端末に保存されます。ログインするとアカウントに保存され、別の端末でも表示されます。';
   renderFavoritesInto($('#favoritesGrid'));
   const grid=$('#favoritesGrid');
-  if(grid){const inner=grid.querySelector('.cardGrid');if(inner){grid.innerHTML=inner.innerHTML;grid.dataset.cols=inner.dataset.cols;}}
+  if(grid){const inner=grid.querySelector('.cardGrid');if(inner){grid.innerHTML=inner.innerHTML;}}
 }
 /* 商品リストのページ送り（50件/ページ）。検索・カテゴリ・バナー・並び順が
    変わったら1ページ目に戻し、それ以外の再描画（ログイン・カート追加後の
@@ -2506,7 +2493,7 @@ function renderProducts(){
     const block=purchaseBlockReason(p);
     const d=document.createElement('div'); d.className='card'+(p.soldOut?' soldout':'');
     const vs=variantsOfClient(p);
-    d.innerHTML=`<div class="thumbWrap">${p.image?`<img class="thumb" loading="lazy" decoding="async" src="${p.image}" alt="">`:`<div class="thumbNone">${esc((p.name||'').slice(0,1))}</div>`}<div class="badgeRow">${badgesHtml(p)}</div>${likeBtnHtml(p)}<span class="pricePill">${isPointsOnly(p)?pointsText(requiredPointsOf(p)):yen(p.effectivePrice!=null?p.effectivePrice:p.price)+(vs.length>1&&Number(p.maxPrice)>Number(p.minPrice)?'〜':'')+(itemTaxExcl(p)?" 税別":"")}</span></div>
+    d.innerHTML=`<div class="thumbWrap">${p.image?`<img class="thumb" loading="lazy" decoding="async" src="${p.image}" alt="">`:`<div class="thumbNone">${esc((p.name||'').slice(0,1))}</div>`}<div class="badgeRow">${badgesHtml(p)}</div>${likeBtnHtml(p)}</div>
       <div class="cname">${esc(p.name)} <span class="mut">${esc(p.category||'')}</span></div>
       <div class="price">${listPriceHtml(p)}</div>
       <div class="sub">${stockHtml(p)}${vs.length>1?` <span class="mut">状態 ${vs.length}種／在庫合計 ${p.stock}点</span>`:(p.condition?` <span class="mut">状態：${esc(p.condition)}</span>`:'')}</div>
@@ -2520,15 +2507,7 @@ function renderProducts(){
   if(!grid.children.length)grid.innerHTML='<p class="mut">'+productEmptyMessage()+'</p>';
 }
 $('#q').oninput=renderProducts; $('#catSel').onchange=renderProducts; $('#sortSel').onchange=renderProducts; $('#badgeSel').onchange=renderProducts;
-/* 商品リストの表示切替（リスト／2列／3列／4列／5列）。デフォルトは3列。選択は保存して次回も維持する */
-let cardView=localStorage.getItem('ecCardView')||'3';
-if(!['2','3','4','5','list'].includes(cardView))cardView='3';
-function applyCardView(){
-  $('#cardGrid').dataset.cols=cardView;
-  document.querySelectorAll('#viewSeg button').forEach(b=>b.classList.toggle('on',b.dataset.v===cardView));
-}
-document.querySelectorAll('#viewSeg button').forEach(b=>b.onclick=()=>{cardView=b.dataset.v;try{localStorage.setItem('ecCardView',cardView);}catch(e){} applyCardView();});
-applyCardView();
+/* 商品リストは3列固定（列数選択なし。過去の保存済み列数設定 ecCardView は読まない） */
 
 /* ---- オンライン注文のポイント（付与・利用） ---- */
 let myPointsBalance=null;
@@ -2645,6 +2624,7 @@ function showDetail(id,variantId){
     <table class="variantTable"><tr><th>商品状態</th><th>価格</th><th>在庫</th></tr>
     ${vs.map(v=>`<tr data-variant="${escAttr(v.id)}" class="${v.id===sel.id?'sel':''}${Number(v.stock||0)<=0?' out':''}"><td>${esc(v.name||'通常')}${v.id===sel.id?'（選択中）':''}</td><td>${isPointsOnly(p)?pointsText(requiredPointsOf(p)):yen(v.effectivePrice)+(itemTaxExcl(p)?'（税別）':'')}</td><td>${Number(v.stock||0)>0?Number(v.stock)+' 点':'売り切れ'}</td></tr>`).join('')}
     </table>
+    <p class="mut" style="margin:4px 0">状態は人の目で確認しているため、感じ方に個人差があり、実際の状態と異なる場合があります。</p>
     ${p.description?`<p style="white-space:pre-wrap">${esc(p.description)}</p>`:''}
     ${packingNoticeHtml()}
   </div>
@@ -2886,7 +2866,7 @@ async function loadAuctions(){
     box.innerHTML='';
     auctionsCache.forEach(a=>{
       const d=document.createElement('div'); d.className='card'; d.style.marginBottom='10px';
-      d.innerHTML=`<div class="thumbWrap">${a.image?`<img class="thumb" loading="lazy" decoding="async" src="${a.image}" alt="">`:`<div class="thumbNone">${esc((a.title||'').slice(0,1))}</div>`}<div class="badgeRow">${auctionStatusBadge(a)}</div><span class="pricePill">現在 ${yen(a.currentPrice)}${taxExcl()?" 税別":""}</span></div>
+      d.innerHTML=`<div class="thumbWrap">${a.image?`<img class="thumb" loading="lazy" decoding="async" src="${a.image}" alt="">`:`<div class="thumbNone">${esc((a.title||'').slice(0,1))}</div>`}<div class="badgeRow">${auctionStatusBadge(a)}</div></div>
         <div class="cname"><b>${esc(a.title)}</b></div>
         <div class="price">現在 ${yen(a.currentPrice)}${taxTag()}</div>
         <div class="sub">入札 ${a.bidCount} 件 ／ <span data-remain="${a.id}">${auctionRemainText(a)}</span>${a.buyNowPrice>0?` ／ 即決 ${yen(a.buyNowPrice)}`:''}</div>
@@ -4908,10 +4888,13 @@ function readAllowedMethodSelection(prefix){
 }
 /* 状態別価格・在庫の入力行（登録 a／編集 e 共通）。行の追加・削除ができ、
    既存状態はIDを保持してバーコード・ラベル印刷記録を引き継ぐ */
+const CONDITION_PRESETS=['極美品','A','B','C','D','ジャンク'];
 function variantRowHtml(v){
   v=v||{id:'',name:'',price:'',salePrice:null,stock:1,barcode:''};
+  const cname=String(v.name||'').trim();
+  const selVal=CONDITION_PRESETS.includes(cname)?cname:(cname?'__other__':'');
   return `<div class="variantRow" data-variant-id="${escAttr(v.id||'')}">
-    <label class="vName">状態名（例：中古良品）<input class="v-name" value="${escAttr(v.name||'')}" placeholder="状態が1つだけなら空欄可"></label>
+    <label class="vName">状態<select class="v-name-sel" aria-label="状態"><option value=""${selVal===''?' selected':''}>未設定（状態が1つだけなら可）</option>${CONDITION_PRESETS.map(n=>`<option value="${escAttr(n)}"${selVal===n?' selected':''}>${esc(n)}</option>`).join('')}<option value="__other__"${selVal==='__other__'?' selected':''}>その他（自由入力）</option></select><input class="v-name${selVal==='__other__'?'':' hidden'}" value="${escAttr(selVal==='__other__'?cname:'')}" placeholder="状態名を入力"></label>
     <label class="vNum">価格（円）<input class="v-price" type="number" min="0" step="1" value="${v.price===''?'':Number(v.price||0)}"></label>
     <label class="vNum">セール価格（空欄=なし）<input class="v-sale" type="number" min="0" step="1" value="${v.salePrice==null?'':Number(v.salePrice)}"></label>
     <label class="vNum">在庫数<input class="v-stock" type="number" min="0" step="1" value="${Number(v.stock||0)}"></label>
@@ -4927,6 +4910,10 @@ function renderVariantRows(prefix,variants){
 }
 function bindVariantRowDeletes(prefix){
   const box=document.getElementById(prefix+'Variants'); if(!box)return;
+  box.querySelectorAll('.v-name-sel').forEach(sel=>sel.onchange=()=>{
+    const inp=sel.closest('.variantRow').querySelector('.v-name');
+    if(inp){inp.classList.toggle('hidden',sel.value!=='__other__'); if(sel.value==='__other__')inp.focus();}
+  });
   box.querySelectorAll('.v-del').forEach(btn=>btn.onclick=()=>{
     if(box.querySelectorAll('.variantRow').length<=1){msg('状態は1つ以上必要です');return;}
     btn.closest('.variantRow').remove();
@@ -4936,7 +4923,7 @@ function readVariantRows(prefix){
   const box=document.getElementById(prefix+'Variants'); if(!box)return [];
   return [...box.querySelectorAll('.variantRow')].map(row=>({
     id:row.dataset.variantId||undefined,
-    name:row.querySelector('.v-name').value.trim(),
+    name:(()=>{const sel=row.querySelector('.v-name-sel');const inp=row.querySelector('.v-name');return sel&&sel.value!=='__other__'?sel.value:(inp?inp.value.trim():'');})(),
     price:Number(row.querySelector('.v-price').value||0),
     salePrice:row.querySelector('.v-sale').value===''?'':Number(row.querySelector('.v-sale').value),
     stock:Number(row.querySelector('.v-stock').value||0),
