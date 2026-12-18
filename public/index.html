@@ -517,7 +517,7 @@ tr.memberExact td{background:var(--acc-soft)}
     <div id="noticeArea"></div>
     <p style="margin:8px 0 0"><button class="btn" onclick="show('lotteries')">🎯 抽選販売はこちら</button></p>
     <div class="listHead"><h2>商品リスト</h2></div>
-    <div class="sortRow"><div class="viewSeg" id="viewSeg" style="margin:0"><span class="lbl">表示</span><button data-v="list">1列</button><button data-v="2">2列</button><button data-v="3">3列</button><button data-v="4">4列</button><button data-v="5">5列</button></div><select id="sortSel" aria-label="並び順"><option value="new">新着順</option><option value="priceAsc">価格の安い順</option><option value="priceDesc">価格の高い順</option></select><button type="button" class="chip" id="newBannerBtn" data-badge-filter="new" aria-pressed="false">新着バナー</button><button type="button" class="chip" data-badge-filter="sale" aria-pressed="false">セール中</button><button type="button" class="chip" data-badge-filter="rank" aria-pressed="false">会員・ランク限定</button><button type="button" class="chip" data-badge-filter="points" aria-pressed="false">ポイント限定</button><button type="button" class="chip" data-badge-filter="lottery" aria-pressed="false">抽選販売</button><button type="button" class="chip" data-badge-filter="soldOut" aria-pressed="false">売り切れ</button><button type="button" class="chip" data-badge-filter="inStock" aria-pressed="false">在庫あり</button></div>
+    <div class="sortRow"><div class="viewSeg" id="viewSeg" style="margin:0"><span class="lbl">表示</span><button data-v="list">1列</button><button data-v="2">2列</button><button data-v="3">3列</button><button data-v="4">4列</button><button data-v="5">5列</button></div><select id="sortSel" aria-label="並び順"><option value="new">新着順</option><option value="priceAsc">価格の安い順</option><option value="priceDesc">価格の高い順</option></select><select id="badgeSel" aria-label="バナーで絞り込み"><option value="">バナー：すべて</option></select></div>
     <div class="cardGrid" id="cardGrid" data-cols="3"></div>
     <h3>店舗情報（特定商取引法に基づく表示）</h3>
     <div class="card" id="shopInfo"></div>
@@ -2129,9 +2129,9 @@ function syncBottomNav(view){
   const key=map[view]||'';
   document.querySelectorAll('.bottomNav button[data-bn]').forEach(b=>b.classList.toggle('on',b.dataset.bn===key));
 }
-/* バッジフィルターチップ（並び順の横）：複数選択はAND（すべてに合う商品だけ）。
-   「売り切れ」と「在庫あり」は排他（片方をONにするともう片方はOFF）。
-   件数は全チップ共通で、検索・カテゴリで絞った後／バッジフィルター適用前の
+/* バナー絞り込みセレクト（並び順の横、並び順と同じ見た目のドロップダウン1つ）。
+   選択肢は「バナー：すべて」＋各バナー（件数付き）。単一選択で、そのバナーに
+   合う商品だけを表示する。件数は検索・カテゴリで絞った後／バナー絞り込み適用前の
    商品数に対する各条件の該当数（0件でも件数を表示する）。 */
 const BADGE_FILTERS=[
   {key:'new',label:'新着バナー',test:p=>!!p.newBadge},
@@ -2142,34 +2142,28 @@ const BADGE_FILTERS=[
   {key:'soldOut',label:'売り切れ',test:p=>Number(p.stock||0)<=0},
   {key:'inStock',label:'在庫あり',test:p=>Number(p.stock||0)>0},
 ];
-const badgeFilterOn=new Set();
-function toggleBadgeFilter(key){
-  if(badgeFilterOn.has(key))badgeFilterOn.delete(key);
-  else{
-    badgeFilterOn.add(key);
-    if(key==='soldOut')badgeFilterOn.delete('inStock');
-    if(key==='inStock')badgeFilterOn.delete('soldOut');
-  }
+function selectedBadgeFilter(){
+  const sel=$('#badgeSel'); if(!sel||!sel.value)return null;
+  return BADGE_FILTERS.find(f=>f.key===sel.value)||null;
 }
 function matchesBadgeFilters(p){
-  return BADGE_FILTERS.every(f=>!badgeFilterOn.has(f.key)||f.test(p));
+  const f=selectedBadgeFilter();
+  return !f||f.test(p);
 }
 function productEmptyMessage(){
-  if(badgeFilterOn.size===1&&badgeFilterOn.has('new'))return '新着バナーの商品はありません。';
-  if(badgeFilterOn.size)return '条件に合う商品はありません。';
+  const f=selectedBadgeFilter();
+  if(f&&f.key==='new')return '新着バナーの商品はありません。';
+  if(f)return '条件に合う商品はありません。';
   return '該当する商品がありません。';
 }
 function renderProducts(){
   const q=($('#q').value||'').toLowerCase(), cat=$('#catSel').value, sort=$('#sortSel').value;
   const grid=$('#cardGrid'); grid.innerHTML='';
   const base=pub.products.filter(p=>(!q||p.name.toLowerCase().includes(q))&&(!cat||p.category===cat));
-  document.querySelectorAll('[data-badge-filter]').forEach(btn=>{
-    const f=BADGE_FILTERS.find(x=>x.key===btn.dataset.badgeFilter); if(!f)return;
-    const on=badgeFilterOn.has(f.key);
-    btn.textContent=f.label+'（'+base.filter(f.test).length+'）';
-    btn.classList.toggle('on',on);
-    btn.setAttribute('aria-pressed',on?'true':'false');
-  });
+  {const sel=$('#badgeSel');
+   if(sel){const cur=sel.value;
+     sel.innerHTML='<option value="">バナー：すべて（'+base.length+'）</option>'+BADGE_FILTERS.map(f=>'<option value="'+f.key+'">'+f.label+'（'+base.filter(f.test).length+'）</option>').join('');
+     sel.value=BADGE_FILTERS.some(f=>f.key===cur)?cur:'';}}
   let list=base.filter(matchesBadgeFilters);
   if(sort==='priceAsc')list=[...list].sort((a,b)=>a.effectivePrice-b.effectivePrice);
   else if(sort==='priceDesc')list=[...list].sort((a,b)=>b.effectivePrice-a.effectivePrice);
@@ -2190,8 +2184,7 @@ function renderProducts(){
   });
   if(!grid.children.length)grid.innerHTML='<p class="mut">'+productEmptyMessage()+'</p>';
 }
-$('#q').oninput=renderProducts; $('#catSel').onchange=renderProducts; $('#sortSel').onchange=renderProducts;
-document.querySelectorAll('[data-badge-filter]').forEach(btn=>btn.onclick=()=>{toggleBadgeFilter(btn.dataset.badgeFilter);renderProducts();});
+$('#q').oninput=renderProducts; $('#catSel').onchange=renderProducts; $('#sortSel').onchange=renderProducts; $('#badgeSel').onchange=renderProducts;
 /* 商品リストの表示切替（リスト／2列／3列／4列／5列）。デフォルトは3列。選択は保存して次回も維持する */
 let cardView=localStorage.getItem('ecCardView')||'3';
 if(!['2','3','4','5','list'].includes(cardView))cardView='3';
