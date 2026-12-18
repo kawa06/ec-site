@@ -2471,7 +2471,7 @@ if (!e.prizeProductId) return null;
 return db.orders.find((o) => o.status!== 'キャンセル'
 && (o.items || []).some((x) => x.productId === e.prizeProductId)) || null;
 }
-function lotteryNotify(member, subject, body) {
+function lotteryNotify(member, subject, body, sendMail = true) {
 if (!member || member.withdrawn) return;
 const existing = findMemberGeneralThread(member.id);
 if (existing) appendAdminMessage(existing, body);
@@ -2486,7 +2486,7 @@ createdAt: now, updatedAt: now,
 });
 }
 const shop = (db.settings && db.settings.shopName) || 'カードショップ';
-queueEmail({ event: 'lotteryResult', to: member.email, subject: '' + subject, text: body});
+if (sendMail) queueEmail({ event: 'lotteryResult', to: member.email, subject: '' + subject, text: body});
 }
 function createLotteryPrizeProduct(l, entry) {
 const src = db.products.find((x) => x.id === l.productId) || {};
@@ -2555,7 +2555,7 @@ lotteryNotify(member, '抽選当選のお知らせ',
 `「${l.title}」の抽選に当選しました。\n購入期限：${new Date(e.deadlineAt).toLocaleString('ja-JP')} まで\nマイページの抽選欄から購入手続きにお進みください。期限を過ぎると当選は無効になり、補欠の方へ繰り上がります。`);
 } else {
 lotteryNotify(member, '抽選結果のお知らせ',
-`「${l.title}」の抽選結果は落選でした。ご応募ありがとうございました。当選者の辞退・期限切れがあった場合は、補欠から繰り上げ当選となり、改めてお知らせします。`);
+`「${l.title}」の抽選結果は落選でした。ご応募ありがとうございました。当選者の辞退・期限切れがあった場合は、補欠から繰り上げ当選となり、改めてお知らせします。`, false); // 落選はサイト内メッセージのみ（メールは当選・繰り上げのみ）
 }
 }
 return true;
