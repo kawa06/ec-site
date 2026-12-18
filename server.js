@@ -634,7 +634,8 @@ function defaultDB() {
       link: { peerUrl: '', secret: '', inventoryEnabled: false, memberEnabled: false, markupPercent: 130, buybackPointsEnabled: false, buybackPointEarnAmount: 100, buybackPointEarnPoints: 1, lastSyncAt: null, lastError: '', peerName: '' }, // 買取サイト連携（初期値は無効・未設定）
        label72295: { offsetX: 0, offsetY: 0, start: 1}, inquirySeq: 0, additionalChargeSeq: 0,
  email: null, // メール通知（Resend）設定。normalizeEmailSettings で補完する（APIキーはサーバー側のみ）
- emailVerifyOnRegister: true, // 会員登録時のメール認証（初期値ON。Resend未設定・無効の間は自動バイパス） // 追加請求番号（AC-000001…）の連番 // お問い合わせ受付番号（TO-000001…）の連番 // エーワン72295ラベル調整（ずらしmm・開始位置）
+ emailVerifyOnRegister: true, // 会員登録時のメール認証（初期値ON。Resend未設定・無効の間は自動バイパス）
+ rankingEnabled: true, // ランキングページの表示（初期値ON。OFFでメニュー・ページ・APIを隠す） // 追加請求番号（AC-000001…）の連番 // お問い合わせ受付番号（TO-000001…）の連番 // エーワン72295ラベル調整（ずらしmm・開始位置）
     },
     rankTiers: defaultRankTiers(), // 会員ランク設定（管理画面で変更可。譲渡用リセットで初期値に戻る）
     products: [], orders: [], members: [], sessions: [], auctions: [], lotteries: [], notices: [], pointLedger: [], printJobs: [],
@@ -816,8 +817,11 @@ function loadDB() {
     // 会員登録時のメール認証は後から追加した項目。旧データ・不正値は初期値（有効）にする。
     // Resend未設定・無効の間は自動バイパスされるため、既存サイトの登録は止まらない
     if (typeof db.settings.emailVerifyOnRegister !== 'boolean') db.settings.emailVerifyOnRegister = true;
+    // ランキング表示は後から追加した項目。旧データ・不正値は初期値（有効）にする
+    if (typeof db.settings.rankingEnabled !== 'boolean') db.settings.rankingEnabled = true;
     ensurePendingRegistrations(); // 仮登録（認証コード待ち）の正規化・期限切れ破棄
     for (const m of db.members) if (typeof m.emailVerifiedAt !== 'string') m.emailVerifiedAt = null; // 既存会員は未認証表示（遡って認証は求めない）
+    for (const m of db.members) if (typeof m.rankingHidden !== 'boolean') m.rankingHidden = false; // ランキング非表示設定は後から追加。旧会員は表示（初期値）
     // Stripe Terminal 設定は後から追加した項目。旧データ・不正値は無効・未登録にする
     if (typeof db.settings.stripeTerminalEnabled !== 'boolean') db.settings.stripeTerminalEnabled = false;
     if (typeof db.settings.stripeTerminalReaderId !== 'string' || (db.settings.stripeTerminalReaderId && !/^tmr_[A-Za-z0-9]+$/.test(db.settings.stripeTerminalReaderId))) db.settings.stripeTerminalReaderId = '';
@@ -1363,10 +1367,28 @@ function markdownUndoView() {
   return { canUndo: true, label: h.label || '直前の一括値下げ', at: h.at || null, count: h.items.length };
 }
 /* お客様向けの商品表現。商品バーコードは店舗管理専用のため、公開APIには決して含めない */
+/* 新着バッジは付けた日時（newBadgeAt）から3日で自動的に消える。
+   旧データ（newBadgeAt なし）は商品登録日時（createdAt）を起点にし、それも無ければ期限切れ扱い */
+const NEW_BADGE_TTL_MS = 3 * 24 * 60 * 60 * 1000;
+function newBadgeStartMs(p) {
+  const t = Date.parse(p.newBadgeAt || p.createdAt || '');
+  return Number.isFinite(t) && t > 0 ? t : null;
+}
+function newBadgeEffective(p, nowMs = Date.now()) {
+  if (!p.newBadge) return false;
+  const start = newBadgeStartMs(p);
+  return start !== null && nowMs < start + NEW_BADGE_TTL_MS;
+}
+function newBadgeExpiresAt(p) {
+  const start = newBadgeStartMs(p);
+  return p.newBadge && start !== null ? new Date(start + NEW_BADGE_TTL_MS).toISOString() : null;
+}
 function publicProduct(p) {
   const { barcode, linkKey, linkSource, linkDraft, priceSet, costPrice, suggestedPrice, linkBarcode, linkWarning, labelPrintedAt, labelPrintedPrice, lastPriceChange, ...rest } = p;
   return {
     ...rest,
+    newBadge: newBadgeEffective(p),
+    newBadgeExpiresAt: newBadgeExpiresAt(p),
     taxMode: productTaxModeOf(p.taxMode),
     // 梱包料金の設定は注文画面の表示計算に必要な公開価格情報としてそのまま出す
     packingFeeMode: productPackingModeOf(p.packingFeeMode),
@@ -1675,12 +1697,12 @@ function purchaseLimitError(items, member) {
 /* 会員情報の本人向け表現（パスワードハッシュは含めない）。
    会員番号は本人（ログイン中の会員）と店舗管理にだけ出し、公開APIには決して含めない */
 function memberPublic(m) {
-  return { id: m.id, memberNumber: m.memberNumber || '', pointBalance: pointBalanceOf(m.id), rank: rankForMember(m.id), name: m.name, email: m.email, phone: m.phone, postal: m.postal || '', prefecture: m.prefecture || '', address: m.address || '', emailVerified: !!m.emailVerifiedAt, emailVerifiedAt: m.emailVerifiedAt || null };
+  return { id: m.id, memberNumber: m.memberNumber || '', pointBalance: pointBalanceOf(m.id), rank: rankForMember(m.id), name: m.name, nickname: m.nickname || '', email: m.email, phone: m.phone, postal: m.postal || '', prefecture: m.prefecture || '', address: m.address || '', emailVerified: !!m.emailVerifiedAt, emailVerifiedAt: m.emailVerifiedAt || null, rankingHidden: !!m.rankingHidden };
 }
 /* 店舗管理向けの会員表現（お客様一覧・会員番号検索で共用） */
 function adminMemberView(m) {
   return {
-    id: m.id, memberNumber: m.memberNumber || '', pointBalance: pointBalanceOf(m.id), rank: rankForMember(m.id), name: m.name, email: m.email, phone: m.phone,
+    id: m.id, memberNumber: m.memberNumber || '', pointBalance: pointBalanceOf(m.id), rank: rankForMember(m.id), name: m.name, nickname: m.nickname || '', email: m.email, phone: m.phone,
     postal: m.postal || '', prefecture: m.prefecture || '', address: m.address || '',
     createdAt: m.createdAt || '', withdrawn: !!m.withdrawn, withdrawnAt: m.withdrawnAt || '',
     emailVerified: !!m.emailVerifiedAt, emailVerifiedAt: m.emailVerifiedAt || null,
@@ -2455,6 +2477,159 @@ function maskName(name) {
   const s = String(name || '');
   return s ? s.charAt(0) + '***' : '';
 }
+/* ニックネーム検証：任意・前後空白除去・20文字以内・制御文字不可。空文字は未設定 */
+function validateNickname(v) {
+  if (v === undefined) return { value: undefined };
+  const s = String(v == null ? '' : v).trim();
+  if (/[\u0000-\u001F\u007F]/.test(s)) return { error: 'ニックネームに使えない文字が含まれています' };
+  if ([...s].length > 20) return { error: 'ニックネームは20文字以内で入力してください' };
+  return { value: s };
+}
+/* お客様向け入札者表示名：現在のニックネーム優先、未設定・退会済みは氏名マスク。
+   会員レコード自体が無い場合だけ入札時のニックネーム snapshot を使う。実名は出さない */
+function bidderDisplayName(bid) {
+  if (!bid) return '';
+  const m = db.members.find((x) => x.id === bid.memberId);
+  if (m) return (!m.withdrawn && m.nickname) ? m.nickname : maskName(m.name || bid.name);
+  return bid.nickname || maskName(bid.name);
+}
+
+/* ---- ランキング（お客様向け・購入数／購入金額／落札数／落札金額／抽選当選数／ポイント獲得数） ----
+   集計は保存済みレコードからその都度計算する（ランキング専用の保存データは持たない。
+   新しく保存するのは会員の非表示設定 rankingHidden と店舗設定 rankingEnabled だけ）。
+   共通：会員のみ（ゲスト注文・退会済み会員・削除済み会員は除く）。表示名はオークションと同じ
+   （ニックネーム優先、未設定は氏名マスク）。全期間／今月（日本時間の当月）を切り替えられる。
+   同点は同順位（1位・2位・2位・4位方式）。同点内の並びは、その値に到達した日時が早い順。
+   上位20件まで表示し、20件目と同点でも21件目以降は表示しない（自分の順位は別に表示する）。
+   非表示設定の会員は公開一覧から除くが、本人には「非表示の自分を含めた場合」の順位・値を返す
+   （他の非表示会員は順位計算にも入れないため、表示中の会員の順位は公開一覧と一致する）。
+   種別ごとの定義：
+   - 購入数：支払い済み（paid）かつキャンセル以外の注文件数（オンライン・店頭POS共通。
+     落札分・当選分の購入注文も通常の購入として数える。追加請求は数えない）。
+     日付は支払い日時（paidAt、無い旧注文は注文日時）。
+   - 購入金額：上記注文の商品代金として実際に支払った額。明細小計からポイント利用分を引き、
+     税別明細分の消費税を加えた額（ポイント付与対象額 pointsEarnBase と同じ考え方を明細から再計算）。
+     送料・梱包料金・追加請求は含めない。ポイント限定商品（単価0円）は0円。
+   - オークション落札数／落札金額：落札が確定し、落札分の注文が支払い済み（キャンセル以外）に
+     なったものだけを数える（未払い・キャンセル・注文削除は除く）。金額は落札額（最高入札額）合計で、
+     同梱した他商品・送料・梱包料金・ポイント利用による値引きは含めない／差し引かない。
+     日付は落札分注文の支払い日時（paidAt、無ければ注文日時）。
+   - 抽選当選数：当選（繰り上げ当選含む）のうち、購入手続き済み（当選分を含むキャンセル以外の
+     注文がある）ものだけを数える。辞退・期限切れ・補欠・落選・中止した抽選は除く。
+     未払いでも注文があれば手続き済みとして数え、キャンセルされれば外れる。日付は注文日時。
+   - ポイント獲得数：ポイント台帳の付与（type=grant、正の値）の合計から、付与取消
+     （type=adjust・負の値でメモが「ポイント付与取消」／「店頭販売取消」で始まる分）を差し引いた額。
+     取消は取消した月の集計から差し引く（合計は0未満にしない）。ポイント利用・返還・手動調整・
+     残高繰越・退会失効・買取サイト連携で入ったポイント（linkOrigin付き）は含めない。
+     日付は台帳の記録日時。
+   公開APIは順位・表示名・値だけを返し、メール・実名・会員ID・会員番号は決して含めない */
+const RANKING_TYPES = {
+  purchaseCount: { label: '購入数', unit: '回' },
+  purchaseAmount: { label: '購入金額', unit: '円' },
+  auctionCount: { label: 'オークション落札数', unit: '回' },
+  auctionAmount: { label: 'オークション落札金額', unit: '円' },
+  lotteryWins: { label: '抽選当選数', unit: '回' },
+  pointsEarned: { label: 'ポイント獲得数', unit: 'pt' },
+};
+function rankingEnabled() { return !db || !db.settings || db.settings.rankingEnabled !== false; }
+function rankingJstMonth(iso) {
+  const t = Date.parse(iso || '');
+  return Number.isFinite(t) ? new Date(t + 9 * 60 * 60 * 1000).toISOString().slice(0, 7) : null;
+}
+function rankingCurrentMonth() {
+  return new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 7);
+}
+/* 注文の商品代金として実際に支払った額（ポイント利用後・税別明細分の消費税込み。
+   送料・梱包料金・追加請求は含めない）。注文確定時の pointsEarnBase と同じ計算を
+   明細スナップショットから再計算するため、旧注文・店頭販売でも同じ定義で数えられる */
+function orderMerchandisePaid(o) {
+  const items = Array.isArray(o.items) ? o.items : [];
+  if (!items.length) return Math.max(0, yen(o.subtotal) - Math.max(0, parseInt(o.pointsUsed, 10) || 0));
+  const subtotal = items.reduce((sum, it) => sum + yen(it.unitPrice) * (parseInt(it.qty, 10) || 0), 0);
+  const exclBase = items.reduce((sum, it) => sum
+    + ((it.taxMode ? it.taxMode === 'excl' : o.taxMode === 'excl') ? yen(it.unitPrice) * (parseInt(it.qty, 10) || 0) : 0), 0);
+  const pointsUsed = Math.min(subtotal, Math.max(0, parseInt(o.pointsUsed, 10) || 0));
+  const pointsOnExcl = subtotal > 0 ? Math.round(pointsUsed * exclBase / subtotal) : 0;
+  const discountedExcl = Math.max(0, exclBase - pointsOnExcl);
+  const discountedIncl = Math.max(0, (subtotal - exclBase) - (pointsUsed - pointsOnExcl));
+  return discountedIncl + discountedExcl + Math.floor(discountedExcl / 10);
+}
+function rankingResult(type, period, selfMember) {
+  const membersById = new Map(db.members.filter((m) => m && !m.withdrawn).map((m) => [m.id, m]));
+  const currentMonth = rankingCurrentMonth();
+  const totals = new Map(); // memberId -> { member, value, achievedAtMs }
+  const addEvent = (memberId, delta, atIso, countsForAchievement = true) => {
+    const member = memberId ? membersById.get(memberId) : null;
+    if (!member || !delta) return;
+    if (period === 'month' && rankingJstMonth(atIso) !== currentMonth) return;
+    let e = totals.get(member.id);
+    if (!e) { e = { member, value: 0, achievedAtMs: null }; totals.set(member.id, e); }
+    e.value += delta;
+    if (countsForAchievement && delta > 0) {
+      const t = Date.parse(atIso || '');
+      if (Number.isFinite(t) && (e.achievedAtMs === null || t > e.achievedAtMs)) e.achievedAtMs = t;
+    }
+  };
+  if (type === 'purchaseCount' || type === 'purchaseAmount') {
+    for (const o of db.orders) {
+      if (!o.memberId || !o.paid || o.status === 'キャンセル') continue;
+      addEvent(o.memberId, type === 'purchaseCount' ? 1 : orderMerchandisePaid(o), o.paidAt || o.createdAt);
+    }
+  } else if (type === 'auctionCount' || type === 'auctionAmount') {
+    for (const a of db.auctions || []) {
+      if (!a.finalizedAt || !a.winnerId || !a.orderId) continue;
+      const order = db.orders.find((o) => o.id === a.orderId);
+      if (!order || !order.paid || order.status === 'キャンセル' || order.memberId !== a.winnerId) continue;
+      const top = auctionTopBid(a);
+      if (!top || top.memberId !== a.winnerId) continue;
+      addEvent(a.winnerId, type === 'auctionCount' ? 1 : yen(top.amount), order.paidAt || order.createdAt);
+    }
+  } else if (type === 'lotteryWins') {
+    for (const l of ensureLotteries()) {
+      if (l.cancelledAt) continue;
+      for (const e of l.entries || []) {
+        if (e.status !== 'winner') continue;
+        const order = lotteryEntryOrder(e);
+        if (!order || order.memberId !== e.memberId) continue;
+        addEvent(e.memberId, 1, order.createdAt);
+      }
+    }
+  } else if (type === 'pointsEarned') {
+    for (const e of db.pointLedger || []) {
+      if (!e.memberId || e.linkOrigin) continue;
+      const points = Number(e.points) || 0;
+      if (e.type === 'grant' && points > 0) addEvent(e.memberId, points, e.createdAt);
+      else if (e.type === 'adjust' && points < 0
+        && (/^ポイント付与取消/.test(String(e.memo || '')) || /^店頭販売取消/.test(String(e.memo || '')))) {
+        addEvent(e.memberId, points, e.createdAt, false); // 取消は差し引くが到達日時には数えない
+      }
+    }
+  }
+  const sorted = [...totals.values()]
+    .map((e) => ({ ...e, value: Math.max(0, e.value) }))
+    .filter((e) => e.value > 0)
+    .sort((a, b) => (b.value - a.value)
+      || ((a.achievedAtMs === null ? Infinity : a.achievedAtMs) - (b.achievedAtMs === null ? Infinity : b.achievedAtMs))
+      || String(a.member.id).localeCompare(String(b.member.id)));
+  const publicList = sorted.filter((e) => !e.member.rankingHidden);
+  const entries = [];
+  publicList.slice(0, 20).forEach((e, i) => {
+    const rank = i > 0 && e.value === publicList[i - 1].value ? entries[i - 1].rank : i + 1;
+    entries.push({ rank, displayName: bidderDisplayName({ memberId: e.member.id }), value: e.value });
+  });
+  let own = null;
+  if (selfMember) {
+    const mine = sorted.find((e) => e.member.id === selfMember.id);
+    const basis = sorted.filter((e) => !e.member.rankingHidden || e.member.id === selfMember.id);
+    own = {
+      rank: mine ? 1 + basis.filter((e) => e.value > mine.value).length : null,
+      displayName: bidderDisplayName({ memberId: selfMember.id }),
+      value: mine ? mine.value : 0,
+      hidden: !!selfMember.rankingHidden,
+    };
+  }
+  return { entries, own };
+}
 /* お客様向けのオークション表現（入札者名はマスク済み。会員IDなど内部情報は含めない） */
 function auctionPublic(a, detail) {
   const top = auctionTopBid(a);
@@ -2463,12 +2638,12 @@ function auctionPublic(a, detail) {
     startPrice: yen(a.startPrice), buyNowPrice: yen(a.buyNowPrice), increment: yen(a.increment) || 100,
     startsAt: a.startsAt, endsAt: a.endsAt, status: auctionStatus(a),
     currentPrice: auctionCurrentPrice(a), bidCount: a.bids ? a.bids.length : 0,
-    topBidder: top ? maskName(top.name) : null,
+    topBidder: top ? bidderDisplayName(top) : null,
     finalizedAt: a.finalizedAt || null,
-    winner: a.finalizedAt && a.winnerId ? maskName((db.members.find((m) => m.id === a.winnerId) || {}).name || (top ? top.name : '')) : null,
+    winner: a.finalizedAt && a.winnerId ? bidderDisplayName(top && top.memberId === a.winnerId ? top : { memberId: a.winnerId, name: top ? top.name : '', nickname: '' }) : null,
   };
   if (detail) {
-    out.bids = [...(a.bids || [])].reverse().map((b) => ({ amount: yen(b.amount), at: b.at, name: maskName(b.name) }));
+    out.bids = [...(a.bids || [])].reverse().map((b) => ({ amount: yen(b.amount), at: b.at, name: bidderDisplayName(b) }));
   }
   return out;
 }
@@ -2484,14 +2659,14 @@ function placeBid(a, m, amount) {
   if (top && top.memberId === m.id) return 'あなたが現在の最高額入札者です。追加の入札はできません';
   // 即決価格以上の入札は、即決価格で即落札にする
   if (yen(a.buyNowPrice) > 0 && amount >= yen(a.buyNowPrice)) {
-    a.bids.push({ memberId: m.id, name: m.name, amount: yen(a.buyNowPrice), at: new Date().toISOString() });
+    a.bids.push({ memberId: m.id, name: m.name, nickname: m.nickname || '', amount: yen(a.buyNowPrice), at: new Date().toISOString() });
     a.endsAt = new Date().toISOString();
     finalizeAuction(a);
     return null;
   }
   const min = top ? yen(top.amount) + (yen(a.increment) || 100) : yen(a.startPrice);
   if (amount < min) return `入札額は ${min.toLocaleString('ja-JP')} 円以上で入力してください`;
-  a.bids.push({ memberId: m.id, name: m.name, amount, at: new Date().toISOString() });
+  a.bids.push({ memberId: m.id, name: m.name, nickname: m.nickname || '', amount, at: new Date().toISOString() });
   // 自動延長：終了5分前以内に入札があったら、終了時刻を「今から5分後」に延ばす
   if (new Date(a.endsAt).getTime() - Date.now() < 5 * 60 * 1000) {
     a.endsAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
@@ -4126,6 +4301,7 @@ route('GET', '/api/public', async (req, res) => {
     stripeEnabled: stripeEnabled(),
     points: pointSettingsView(), // ポイント設定のみ（残高は含めない。獲得予定・利用条件の表示用）
     memberRegisterEmailVerify: regVerifyActive(), // 会員登録時に認証コードを送るか（登録画面の案内表示用）
+    rankingEnabled: rankingEnabled(), // ランキングページを表示するか（メニューの表示切替用）
     rankTiers: rankTiersView(), // ランク名・条件（商品のランク制限バッジ表示とマイページ表示用）
     // 落札者専用の非公開商品（prizeFor 付き）は通常の商品一覧・カテゴリに出さない
     products: db.products.filter((p) => p.active && !p.prizeFor).map(publicProduct),
@@ -4142,10 +4318,11 @@ function memberEmailTaken(email) {
    emailVerifiedAt は認証コードを確認できた場合のみ入り、それ以外は null（未認証） */
 function completeRegistration(profile, emailVerifiedAt) {
   const m = {
-    id: uid(), memberNumber: nextMemberNumber(), name: profile.name, email: profile.email, phone: profile.phone,
+    id: uid(), memberNumber: nextMemberNumber(), name: profile.name, nickname: profile.nickname || '', email: profile.email, phone: profile.phone,
     postal: profile.postal || '', prefecture: profile.prefecture || '', address: profile.address || '',
     passHash: profile.passHash, createdAt: new Date().toISOString(), agreedAt: profile.agreedAt || new Date().toISOString(),
     emailVerifiedAt: emailVerifiedAt || null,
+    rankingHidden: false, // ランキング表示は初期値ON（マイページで非表示にできる）
     withdrawn: false, withdrawnAt: null,
   };
   db.members.push(m); saveDB();
@@ -4159,9 +4336,11 @@ route('POST', '/api/member/register', async (req, res) => {
   if (b.agreed !== true) return send(res, 400, { ok: false, error: '利用規約とプライバシーポリシーへの同意が必要です' });
   const email = String(b.email).trim();
   if (memberEmailTaken(email)) return send(res, 400, { ok: false, error: 'そのメールアドレスは登録済みです' });
+  const nick = validateNickname(b.nickname);
+  if (nick.error) return send(res, 400, { ok: false, error: nick.error });
   // パスワードは仮登録の時点ですぐハッシュ化し、平文は保持・送信・記録しない
   const profile = {
-    name: b.name, email, phone: b.phone,
+    name: b.name, nickname: nick.value || '', email, phone: b.phone,
     postal: typeof b.postal === 'string' ? b.postal.trim() : '',
     prefecture: PREFECTURES.includes(b.prefecture) ? b.prefecture : '',
     address: typeof b.address === 'string' ? b.address.trim() : '',
@@ -4191,10 +4370,17 @@ route('PUT', '/api/member/profile', async (req, res) => {
   const m = needMember(req, res);
   if (!m) return;
   const b = await readBody(req);
+  const nick = validateNickname(b.nickname);
+  if (nick.error) return send(res, 400, { ok: false, error: nick.error });
   if (b.name !== undefined) {
     const v = String(b.name).trim();
     if (!v) return send(res, 400, { ok: false, error: '氏名は必須です' });
     m.name = v;
+  }
+  if (nick.value !== undefined) m.nickname = nick.value;
+  if (b.rankingHidden !== undefined) {
+    if (typeof b.rankingHidden !== 'boolean') return send(res, 400, { ok: false, error: 'ランキング表示設定が不正です' });
+    m.rankingHidden = b.rankingHidden;
   }
   if (b.phone !== undefined) {
     const v = String(b.phone).trim();
@@ -4253,6 +4439,9 @@ route('POST', '/api/member/withdraw', async (req, res) => {
   // 会員レコードの個人情報を削除／匿名化し、パスワードハッシュを破棄する。
   // 会員番号は「退会済み」として記録に残して廃止扱いにし、カウンタを戻さないため再利用されない
   m.name = WITHDRAWN_NAME;
+  m.nickname = '';
+  m.rankingHidden = false; // 非表示設定も退会で消す（退会済み会員はランキング対象外）
+  for (const a of db.auctions) for (const bid of (a.bids || [])) if (bid.memberId === m.id) bid.nickname = '';
   m.email = ''; m.phone = ''; m.postal = ''; m.prefecture = ''; m.address = '';
   m.emailVerifiedAt = null;
   m.passHash = null;
@@ -4623,6 +4812,30 @@ route('GET', '/api/member/lotteries', async (req, res) => {
   }
   list.sort((a, b) => String(b.endsAt).localeCompare(String(a.endsAt)));
   send(res, 200, { ok: true, lotteries: list });
+});
+
+/* ランキング（お客様向け）：種別×全期間／今月。順位・表示名・値だけを返し、
+   ログイン中は自分の順位・値（非表示設定中も本人分だけ）も返す。管理設定OFFでは空を返す */
+route('GET', '/api/ranking', async (req, res) => {
+  const q = new URL(req.url, 'http://localhost').searchParams;
+  const type = q.get('type') || 'purchaseCount';
+  const period = q.get('period') || 'all';
+  if (!RANKING_TYPES[type]) return send(res, 400, { ok: false, error: 'ランキングの種類が不正です' });
+  if (!['all', 'month'].includes(period)) return send(res, 400, { ok: false, error: 'ランキングの期間が不正です' });
+  if (!rankingEnabled()) {
+    return send(res, 200, { ok: true, enabled: false, type, period, label: RANKING_TYPES[type].label, unit: RANKING_TYPES[type].unit, month: null, entries: [], own: null });
+  }
+  finalizeAuctions();
+  processLotteries();
+  const s = getSession(req, 'member');
+  const self = s ? db.members.find((x) => x.id === s.ownerId && !x.withdrawn) || null : null;
+  const r = rankingResult(type, period, self);
+  send(res, 200, {
+    ok: true, enabled: true, type, period,
+    label: RANKING_TYPES[type].label, unit: RANKING_TYPES[type].unit,
+    month: period === 'month' ? rankingCurrentMonth() : null,
+    entries: r.entries, own: r.own,
+  });
 });
 
 /* ---- オークション（お客様・会員） ---- */
@@ -5471,6 +5684,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.settings.autoCancelThreadsCompletedMigrated = true; // 強制キャンセル注文のメッセージ完了移行も済んだものとして扱う（再オープン分を完了へ戻さない）
   db.settings.thankYouMessage = DEFAULT_THANK_YOU_MESSAGE; // お礼メッセージも初期文に戻す
   db.settings.packingNotice = DEFAULT_PACKING_NOTICE; // 梱包についてのお知らせも初期文に戻す
+  db.settings.rankingEnabled = true; // ランキング表示も初期値（有効）に戻す（会員の非表示設定は会員ごと消える／データ保持時はそのまま）
   db.settings.receiptStoreCopyEnabled = true; // 領収書の店用控えも初期値（有効＝2枚）に戻す
   db.settings.registerReceiptStoreCopyEnabled = false; // 店頭レシートの店用控えも初期値（無効＝1枚）に戻す
   // 配送方法ごとの梱包料金も初期値（小型50円・大型160円・無料0円）に戻す
@@ -5937,6 +6151,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
       packingNotice: packingNotice(),
       receiptStoreCopyEnabled: receiptStoreCopyEnabled(),
       registerReceiptStoreCopyEnabled: registerReceiptStoreCopyEnabled(),
+      rankingEnabled: rankingEnabled(),
       pointsEnabled: pointSettingsView().enabled,
       pointEarnAmount: pointSettingsView().earnAmount,
       pointEarnPoints: pointSettingsView().earnPoints,
@@ -6413,7 +6628,14 @@ function productFromBody(b, base) {
   if (b.stock !== undefined) p.stock = Math.max(0, parseInt(b.stock, 10) || 0);
   if (b.condition !== undefined) p.condition = String(b.condition);
   if (b.description !== undefined) p.description = String(b.description);
-  if (b.newBadge !== undefined) p.newBadge = !!b.newBadge;
+  if (b.newBadge !== undefined) {
+    if (!b.newBadge) { p.newBadge = false; p.newBadgeAt = null; }
+    else {
+      // 期限切れ・未設定から付け直した時だけ3日の起点を更新する（表示中の編集では延ばさない）
+      if (!newBadgeEffective(p)) p.newBadgeAt = new Date().toISOString();
+      p.newBadge = true;
+    }
+  }
   if (b.parcelSize !== undefined && parcelSizeOf(b.parcelSize)) {
     p.parcelSize = b.parcelSize;
     p.noSmallDelivery = p.parcelSize !== 'small'; // 小型配送不可フラグと常に同期する
@@ -7180,6 +7402,10 @@ route('PUT', '/api/admin/settings', async (req, res) => {
     if (!Number.isInteger(v) || v < 1 || v > 100000) return send(res, 400, { ok: false, error: '付与ポイント数は1〜100,000の整数で入力してください' });
     db.settings.pointEarnPoints = v;
   }
+  if (b.rankingEnabled !== undefined) {
+    if (typeof b.rankingEnabled !== 'boolean') return send(res, 400, { ok: false, error: 'ランキング表示の設定が不正です' });
+    db.settings.rankingEnabled = b.rankingEnabled;
+  }
   if (b.label72295 !== undefined) db.settings.label72295 = normalizeLabel72295(b.label72295);
   saveDB();
   send(res, 200, { ok: true });
@@ -7395,13 +7621,21 @@ function auctionAdmin(a) {
   const top = auctionTopBid(a);
   const winner = a.winnerId ? db.members.find((m) => m.id === a.winnerId) : null;
   const order = a.orderId ? db.orders.find((o) => o.id === a.orderId) : null;
+  const nickOf = (bid) => {
+    if (!bid) return '';
+    const mm = db.members.find((x) => x.id === bid.memberId);
+    return mm ? (mm.nickname || '') : (bid.nickname || '');
+  };
   return {
     ...a,
+    bids: (a.bids || []).map((b) => ({ ...b, nickname: nickOf(b) })),
     status: auctionStatus(a),
     currentPrice: auctionCurrentPrice(a),
     bidCount: a.bids ? a.bids.length : 0,
     topBidderName: top ? top.name : null,
+    topBidderNickname: nickOf(top),
     winnerName: winner ? winner.name : (top && a.winnerId ? top.name : null),
+    winnerNickname: winner ? (winner.nickname || '') : nickOf(top && a.winnerId ? top : null),
     orderNumber: order ? order.number : null,
   };
 }
