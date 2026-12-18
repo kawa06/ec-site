@@ -443,6 +443,7 @@ tr.memberExact td{background:var(--acc-soft)}
   <nav id="custNav">
     <button data-view="list">商品リスト</button>
     <button data-view="auctions">オークション</button>
+    <button data-view="lotteries">抽選販売</button>
     <button data-view="notices">お知らせ</button>
     <button data-view="cart">カート <span id="cartCount"></span></button>
     <button data-view="lookup">注文状況の確認</button>
@@ -468,6 +469,7 @@ tr.memberExact td{background:var(--acc-soft)}
     <button data-t="aSecAnalytics">売上集計</button>
     <button data-t="aSecRegister">店頭レジ</button>
     <button data-t="aSecAuctions">オークション</button>
+    <button data-t="aSecLotteries">抽選</button>
     <button data-t="aSecNotices">お知らせ</button>
     <button data-t="aSecInquiries">お問い合わせ・メッセージ <span id="adminInquiryBadge"></span></button>
     <button data-t="aSecOrders">注文一覧</button>
@@ -495,6 +497,7 @@ tr.memberExact td{background:var(--acc-soft)}
       <select id="catSel" class="catHidden" aria-hidden="true" tabindex="-1"><option value="">すべてのカテゴリ</option></select>
     </div>
     <div id="noticeArea"></div>
+    <p style="margin:8px 0 0"><button class="btn" onclick="show('lotteries')">🎯 抽選販売はこちら</button></p>
     <div class="listHead"><h2>商品リスト</h2></div>
     <div class="sortRow"><div class="viewSeg" id="viewSeg" style="margin:0"><span class="lbl">表示</span><button data-v="list">1列</button><button data-v="2">2列</button><button data-v="3">3列</button><button data-v="4">4列</button><button data-v="5">5列</button></div><select id="sortSel" aria-label="並び順"><option value="new">新着順</option><option value="priceAsc">価格の安い順</option><option value="priceDesc">価格の高い順</option></select></div>
     <div class="cardGrid" id="cardGrid" data-cols="3"></div>
@@ -521,6 +524,21 @@ tr.memberExact td{background:var(--acc-soft)}
     <div class="listHead"><h2>オークション詳細</h2><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
     <p><button class="btn" id="auctionBack">← オークション一覧に戻る</button></p>
     <div id="auctionDetail"></div>
+  </section>
+
+  <!-- 抽選販売一覧 -->
+  <section id="view-lotteries" class="hidden">
+    <div class="listHead"><h2>抽選販売</h2></div>
+    <p style="margin:0 0 6px"><button class="btn backToList">← 商品リストに戻る</button></p>
+    <p class="mut">人気商品を抽選で販売します。応募は会員ログインが必要です（1人1回）。当選した方だけが購入できます。</p>
+    <div id="lotteryList"></div>
+  </section>
+
+  <!-- 抽選販売詳細 -->
+  <section id="view-lottery" class="hidden">
+    <div class="listHead"><h2>抽選販売詳細</h2></div>
+    <p><button class="btn" id="lotteryBack">← 抽選一覧に戻る</button></p>
+    <div id="lotteryDetail"></div>
   </section>
 
   <!-- お知らせ -->
@@ -671,6 +689,8 @@ tr.memberExact td{background:var(--acc-soft)}
     <div id="myOrders"></div>
     <h3>オークション</h3>
     <div id="myAuctions"></div>
+    <h3>抽選販売</h3>
+    <div id="myLotteries"></div>
     <p><button class="btn" id="logoutBtn">ログアウト</button></p>
     <h3>退会</h3>
     <div class="card">
@@ -1060,6 +1080,33 @@ tr.memberExact td{background:var(--acc-soft)}
             <p class="mut">入札が入った出品は、開始価格・即決価格・入札単位・開始日時は変更できません（終了日時は延長のみ可能）。</p>
             <label>画像URLから読み込む（任意・入力すると現在の画像と差し替えます）</label><input id="eauImageUrl" placeholder="https://example.com/item.jpg">
             <div class="row"><button class="btn primary" id="eauSave">変更を保存</button><button class="btn" id="eauCancel">キャンセル</button></div>
+          </div>
+        </div>
+      </div>
+      <div id="aSecLotteries">
+        <h3>抽選販売を作成</h3>
+        <div class="card">
+          <label>対象商品</label><select id="lotProduct"></select>
+          <p class="mut" style="margin:2px 0">作成すると、抽選が終わるまで対象商品は通常購入できなくなります。価格は作成時点の販売価格で固定されます。</p>
+          <label>タイトル（空欄なら商品名）</label><input id="lotTitle">
+          <label>説明（任意）</label><textarea id="lotDesc" rows="3"></textarea>
+          <div class="formGrid"><div style="flex:1"><label>当選人数</label><input id="lotWinnerCount" type="number" min="1" value="1"></div><div style="flex:1"><label>購入期限（当選から◯時間）</label><input id="lotDeadlineHours" type="number" min="1" value="48"></div><div style="flex:1"><label>最低ランク</label><select id="lotMinRank"></select></div></div>
+          <label>応募開始日時</label><input id="lotStartsAt" type="datetime-local">
+          <label>応募終了日時（この後に自動抽選）</label><input id="lotEndsAt" type="datetime-local">
+          <button class="btn primary" id="lotAdd">抽選を作成</button>
+        </div>
+        <h3>抽選一覧</h3>
+        <div id="aLotteries"></div>
+        <div id="aLotteryEdit" class="hidden">
+          <h3>抽選を編集</h3>
+          <div class="card">
+            <label>対象商品</label><select id="elotProduct"></select>
+            <label>タイトル</label><input id="elotTitle">
+            <label>説明（任意）</label><textarea id="elotDesc" rows="3"></textarea>
+            <div class="formGrid"><div style="flex:1"><label>当選人数</label><input id="elotWinnerCount" type="number" min="1"></div><div style="flex:1"><label>購入期限（当選から◯時間）</label><input id="elotDeadlineHours" type="number" min="1"></div><div style="flex:1"><label>最低ランク</label><select id="elotMinRank"></select></div></div>
+            <label>応募開始日時</label><input id="elotStartsAt" type="datetime-local">
+            <label>応募終了日時</label><input id="elotEndsAt" type="datetime-local">
+            <div class="row"><button class="btn primary" id="elotSave">変更を保存</button><button class="btn" id="elotCancel">キャンセル</button></div>
           </div>
         </div>
       </div>
@@ -1538,6 +1585,7 @@ function limitBadgesHtml(p){
 /* 購入できない理由（ランク不足・未ログイン）。購入できる場合は空文字。
    累計個数の残りはサーバー側で判定するため、ここではログイン要否だけを見る */
 function purchaseBlockReason(p){
+  if(p&&p.lottery)return '抽選販売のため通常購入はできません（抽選ページから応募）';
   if(!p||p.soldOut)return '';
   if(isPointsOnly(p)){
     if(!myMember)return 'ポイント限定商品（ログインが必要です）';
@@ -1560,6 +1608,7 @@ function productLimitNote(p){
   if(Number(p.maxQtyPerMember||0)>0)lines.push('お一人様合計 '+Number(p.maxQtyPerMember)+' 点まで（過去のご注文分を含みます。ログインが必要です）');
   if(p.minRank)lines.push(minRankLabel(p)+'の商品です');
   if(isPointsOnly(p))lines.push(pointsText(requiredPointsOf(p))+'で交換できるポイント限定商品です（会員ログイン必須。送料・梱包料金は通常どおりかかります）');
+  if(p.lottery)lines.push('抽選販売の商品です。通常購入はできず、抽選ページから応募してください');
   if(Number(p.smallDeliveryQtyThreshold||0)>0)lines.push(Number(p.smallDeliveryQtyThreshold)+' 点以上のご注文では小型配送（ネコポス等）は選べません');
   if(parcelSizeOfProduct(p)!=='small')lines.push('荷物サイズ'+parcelSizeOfProduct(p)+'のため、小型配送（ネコポス等）は選べません');
   else if(p.noSmallDelivery)lines.push('小型配送（ネコポス等）は選べません');
@@ -1812,6 +1861,7 @@ function show(view){
   if(view==='mypage')loadMypage();
   if(view==='admin')initAdmin();
   if(view==='auctions')loadAuctions();
+  if(view==='lotteries')loadLotteries();
   if(view==='notices')renderNoticesPage();
   if(view==='inquiry')prefillInquiryForm();
   syncBottomNav(view);
@@ -1929,6 +1979,7 @@ function badgesHtml(p){
   if(p.newBadge)h+='<span class="badge newb">新着</span>';
   if(p.salePrice!=null&&!isPointsOnly(p))h+='<span class="badge sale">セール</span>';
   if(p.soldOut)h+='<span class="badge stop">売り切れ</span>';
+  if(p.lottery)h+='<span class="badge sale">抽選販売</span>';
   h+=limitBadgesHtml(p);
   return h;
 }
@@ -1954,7 +2005,7 @@ function renderCatChips(){
 /* 下部ナビの選択状態と管理画面での非表示 */
 function syncBottomNav(view){
   document.body.classList.toggle('adminMode',view==='admin');
-  const map={list:'list',detail:'list',auctions:'auctions',auction:'auctions',cart:'cart',mypage:'mypage',auth:'mypage',prize:'mypage',inquiry:'menu',lookup:'menu'};
+  const map={list:'list',detail:'list',auctions:'auctions',auction:'auctions',lotteries:'menu',lottery:'menu',cart:'cart',mypage:'mypage',auth:'mypage',prize:'mypage',inquiry:'menu',lookup:'menu'};
   const key=map[view]||'';
   document.querySelectorAll('.bottomNav button[data-bn]').forEach(b=>b.classList.toggle('on',b.dataset.bn===key));
 }
@@ -2073,6 +2124,7 @@ function showDetail(id){
     <div class="row"><label style="margin:0">数量</label><input type="number" id="dQty" min="1" max="${maxQty}" value="1" style="width:90px">
     <button class="btn primary" id="dAdd" ${p.soldOut||block?'disabled':''}>${block?'購入できません':'カートに入れる'}</button></div>
     ${block?`<p class="mut">${esc(block)}</p>`:''}
+    ${p.lottery?`<p><button class="btn primary" onclick="showLotteryDetail('${p.lottery.id}')">抽選ページで応募する</button></p>`:''}
   </div>`;
   show('detail');
   const addBtn=$('#dAdd');
@@ -2109,6 +2161,98 @@ function renderNoticesPage(){
     <div class="hidden" id="nbody-${n.id}" style="white-space:pre-wrap;margin-top:8px">${esc(n.body||'')}</div>
   </div>`).join('');
   box.querySelectorAll('[data-ntoggle]').forEach(d=>d.onclick=()=>{const b=$('#nbody-'+d.dataset.ntoggle);if(b)b.classList.toggle('hidden');});
+}
+
+
+/* ---- 抽選販売 ---- */
+let lotteriesCache=[]; let currentLotteryId=null;
+function lotteryStatusBadge(l){
+  const cls=l.status==='受付中'?'sale':(l.status==='受付前'?'newb':'stop');
+  return `<span class="badge ${cls}">抽選${esc(l.status)}</span>`;
+}
+function lotteryMinRankLabel(l){
+  if(!l.minRank)return '';
+  const t=rankTiers().find(x=>x.id===l.minRank);
+  return t?rankDisplayName(t)+'以上限定':'';
+}
+async function loadLotteries(){
+  const box=$('#lotteryList'); if(!box)return;
+  try{
+    const r=await api('/api/lotteries');
+    lotteriesCache=r.lotteries;
+    if(!lotteriesCache.length){box.innerHTML='<p class="mut">現在、抽選販売はありません。</p>';return;}
+    box.innerHTML='';
+    lotteriesCache.forEach(l=>{
+      const d=document.createElement('div'); d.className='card'; d.style.marginBottom='8px';
+      d.innerHTML=`${l.image?`<img class="thumb-s" src="${escAttr(l.image)}" alt="">`:''} <b>${esc(l.title)}</b> ${lotteryStatusBadge(l)}<br>
+        価格：<b>${yen(l.price)}</b>${itemTaxExcl({taxMode:l.taxMode})?'（税別）':''} ／ 当選 ${l.winnerCount} 名 ／ 応募 ${l.entryCount} 件${lotteryMinRankLabel(l)?' ／ '+esc(lotteryMinRankLabel(l)):''}<br>
+        <span class="mut">応募期間：${fmtDate(l.startsAt)} 〜 ${fmtDate(l.endsAt)}（結果は締切後に発表）</span>
+        <div class="row" style="margin-top:6px"><button class="btn primary" data-lot="${l.id}">詳細・応募</button></div>`;
+      d.querySelector('[data-lot]').onclick=()=>showLotteryDetail(l.id);
+      box.appendChild(d);
+    });
+  }catch(e){box.innerHTML=`<div class="err">${esc(e.message)}</div>`;}
+}
+async function showLotteryDetail(id){
+  currentLotteryId=id; show('lottery');
+  const box=$('#lotteryDetail'); box.innerHTML='<p class="mut">読み込み中…</p>';
+  try{
+    const r=await api('/api/lotteries/'+id);
+    const l=r.lottery;
+    let myEntry=null;
+    if(memberToken){
+      try{const mr=await api('/api/member/lotteries',{headers:mHead()}); myEntry=mr.lotteries.find(x=>x.id===id)||null;}catch(e){}
+    }
+    let action='';
+    if(l.status==='受付中'){
+      if(!memberToken)action='<p><b>応募には会員ログインが必要です。</b></p><button class="btn primary" onclick="show(\'auth\')">会員登録／ログイン</button>';
+      else if(myEntry&&myEntry.entryStatus==='entered')action='<p><b>応募済みです。</b>結果は締切後にメールとマイページでお知らせします。</p><button class="btn" id="lotCancelEntry">応募を取り消す</button>';
+      else action='<button class="btn primary" id="lotEnter">この抽選に応募する（1人1回）</button>';
+    }else if(l.status==='受付前')action=`<p class="mut">応募受付は ${fmtDate(l.startsAt)} からです。</p>`;
+    else action='<p class="mut">この抽選は終了しています。結果は応募した方へメールとマイページでお知らせしています。</p>';
+    box.innerHTML=`<div class="card">
+      ${l.image?`<img class="detail" src="${escAttr(l.image)}" alt="">`:''}
+      <h2 style="margin-top:4px">${esc(l.title)} ${lotteryStatusBadge(l)}</h2>
+      <div class="price" style="font-size:26px">${yen(l.price)}${itemTaxExcl({taxMode:l.taxMode})?'（税別）':''}</div>
+      <p>当選人数：${l.winnerCount} 名 ／ 現在の応募：${l.entryCount} 件${lotteryMinRankLabel(l)?'<br>'+esc(lotteryMinRankLabel(l)):''}</p>
+      <p class="mut">応募期間：${fmtDate(l.startsAt)} 〜 ${fmtDate(l.endsAt)}<br>
+      結果発表：応募締切後（当選・落選ともメールとマイページでお知らせ）<br>
+      当選した方は発表から${l.purchaseDeadlineHours}時間以内に購入手続きが必要です。期限を過ぎると補欠の方へ繰り上がります。</p>
+      ${l.description?`<p style="white-space:pre-wrap">${esc(l.description)}</p>`:''}
+      ${action}
+    </div>`;
+    const eb=$('#lotEnter');
+    if(eb)eb.onclick=async()=>{try{await api('/api/member/lotteries/'+id+'/enter',{method:'POST',headers:mHead(),body:'{}'});msg('応募しました。結果をお待ちください',1);showLotteryDetail(id);}catch(e){msg(e.message);}};
+    const cb=$('#lotCancelEntry');
+    if(cb)cb.onclick=async()=>{if(!confirm('応募を取り消しますか？'))return;try{await api('/api/member/lotteries/'+id+'/cancel-entry',{method:'POST',headers:mHead(),body:'{}'});msg('応募を取り消しました',1);showLotteryDetail(id);}catch(e){msg(e.message);}};
+  }catch(e){box.innerHTML=`<div class="err">${esc(e.message)}</div>`;}
+}
+$('#lotteryBack').onclick=()=>show('lotteries');
+/* マイページの抽選欄 */
+async function loadMyLotteries(){
+  const box=$('#myLotteries'); if(!box)return;
+  try{
+    const r=await api('/api/member/lotteries',{headers:mHead()});
+    if(!r.lotteries.length){box.innerHTML='<p class="mut">応募した抽選はまだありません。</p>';return;}
+    box.innerHTML='';
+    r.lotteries.forEach(e=>{
+      const d=document.createElement('div'); d.className='card'; d.style.marginBottom='8px';
+      const canBuy=e.entryStatus==='winner'&&e.prizeProductId&&!e.orderNumber;
+      d.innerHTML=`${e.image?`<img class="thumb-s" src="${escAttr(e.image)}" alt="">`:''} <b>${esc(e.title)}</b><br>
+        <span class="badge ${canBuy?'sale':'stop'}">${esc(e.statusLabel)}</span>
+        価格：${yen(e.price)} ／ 応募締切：${fmtDate(e.endsAt)}
+        ${canBuy?`<div class="row" style="margin-top:6px"><button class="btn primary" data-buy>購入手続きへ（${yen(e.prizePrice)}）</button><button class="btn" data-decline>当選を辞退する</button></div>
+        <p class="mut" style="margin:4px 0 0">購入期限：${fmtDate(e.deadlineAt)} まで。期限を過ぎると補欠の方へ繰り上がります。</p>`:''}
+        ${e.orderNumber?`<br><span class="mut">注文番号：${esc(e.orderNumber)}</span>`:''}
+        <div class="row" style="margin-top:6px"><button class="btn" data-goto>抽選ページを見る</button></div>`;
+      const bb=d.querySelector('[data-buy]'); if(bb)bb.onclick=()=>openPrizeCheckout(e);
+      const db=d.querySelector('[data-decline]');
+      if(db)db.onclick=async()=>{if(!confirm('当選を辞退しますか？補欠の方へ繰り上がります。'))return;
+        try{await api('/api/member/lotteries/'+e.id+'/cancel-entry',{method:'POST',headers:mHead(),body:'{}'});msg('辞退しました',1);loadMyLotteries();}catch(err){msg(err.message);}};
+      d.querySelector('[data-goto]').onclick=()=>showLotteryDetail(e.id);
+      box.appendChild(d);
+    });
+  }catch(err){box.innerHTML=`<div class="err">${esc(err.message)}</div>`;}
 }
 
 /* ---- オークション ---- */
@@ -2240,7 +2384,7 @@ function openPrizeCheckout(entry){
   $('#prizeInfo').innerHTML=`<div class="card">
     ${entry.image?`<img class="thumb" src="${entry.image}" alt="">`:''}
     <div class="cname"><b>${esc(entry.prizeName||entry.title)}</b></div>
-    <div class="price">落札額 ${yen(entry.prizePrice)}${taxTagFor({taxMode:entry.prizeTaxMode})}</div>
+    <div class="price">${esc(entry.prizeLabel||'落札額')} ${yen(entry.prizePrice)}${taxTagFor({taxMode:entry.prizeTaxMode})}</div>
     ${entry.prizeExpiresAt?`<p class="mut" style="margin:4px 0 0">購入期限：${fmtDate(entry.prizeExpiresAt)} までにお手続きください。</p>`:''}
   </div>`;
   $('#prizeResult').innerHTML='';
@@ -3317,6 +3461,7 @@ async function loadMypage(){
     $('#myOrders').innerHTML=r.orders.length?r.orders.map(o=>orderHtml(o,true)).join(''):'<p class="mut">注文履歴はまだありません。</p>';
     loadMyMessages();
     loadMyAuctions();
+    loadMyLotteries();
   }catch(e){
     // 401（セッション無効）のときだけトークンを破棄する。通信エラーやサーバー再起動中の一時的な
     // 失敗でトークンを消すと、セッション自体は有効なのに「すぐログアウトされる」状態になるため
@@ -3729,6 +3874,7 @@ async function loadAdmin(keepSec,focusScan){
   loadLink();
   loadPurchaseReceipts();
   loadAdminAuctions();
+  loadAdminLotteries();
   loadAdminNotices();
   setAdminUnreadBadge(adminData.inquiryUnreadCount);
   loadAdminInquiries();
@@ -6379,6 +6525,96 @@ window.setAuctionImage=async aid=>{
 };
 window.delAuctionImage=async aid=>{
   try{await api(`/api/admin/auctions/${aid}/image`,{method:'DELETE',headers:aHead()});msg('画像を削除しました',1);loadAdminAuctions();}catch(e){msg(e.message);}
+};
+
+
+/* ---- 抽選販売管理 ---- */
+let adminLotteries=[];
+function lotteryProductOptions(sel){
+  const prods=(adminData?adminData.products:[]).filter(p=>!p.prizeFor&&!p.pointsOnly);
+  return prods.map(p=>`<option value="${p.id}" ${p.id===sel?'selected':''}>${esc(p.name)}（在庫${p.stock}・${yen(p.effectivePrice!=null?p.effectivePrice:p.price)}）</option>`).join('');
+}
+function lotteryRankOptions(sel){
+  return '<option value="">制限なし</option>'+rankTiers().slice(1).map(t=>`<option value="${t.id}" ${t.id===sel?'selected':''}>${esc(rankDisplayName(t))}以上限定</option>`).join('');
+}
+async function loadAdminLotteries(){
+  const sel=$('#lotProduct'); if(sel)sel.innerHTML=lotteryProductOptions(sel.value);
+  const rs=$('#lotMinRank'); if(rs)rs.innerHTML=lotteryRankOptions(rs.value);
+  if(!$('#lotStartsAt').value)$('#lotStartsAt').value=toLocalInput(new Date().toISOString());
+  if(!$('#lotEndsAt').value)$('#lotEndsAt').value=toLocalInput(new Date(Date.now()+3*24*3600*1000).toISOString());
+  try{
+    const r=await api('/api/admin/lotteries',{headers:aHead()});
+    adminLotteries=r.lotteries;
+    renderAdminLotteries();
+  }catch(e){ $('#aLotteries').innerHTML=`<div class="err">${esc(e.message)}</div>`; }
+}
+function renderAdminLotteries(){
+  const box=$('#aLotteries');
+  if(!adminLotteries.length){box.innerHTML='<p class="mut">抽選はまだありません。</p>';return;}
+  const entryStatusLabel={entered:'応募中',winner:'当選',waitlist:'落選（補欠）',declined:'辞退',expired:'期限切れ',cancelled:'取消'};
+  box.innerHTML=adminLotteries.map(l=>{
+    const entries=(l.entries||[]).filter(e=>e.status!=='cancelled');
+    const rows=entries.length?`<table><tr><th>氏名</th><th>メール</th><th>ランク</th><th>状態</th><th>応募日時</th></tr>${entries.map(e=>`<tr><td>${esc(e.name)}</td><td>${esc(e.email)}</td><td>${esc(e.rank)}</td><td>${esc(entryStatusLabel[e.status]||e.status)}${e.promoted?'（繰り上げ）':''}${e.ordered?'・購入済み':''}</td><td>${fmtDate(e.enteredAt)}</td></tr>`).join('')}</table>`:'<p class="mut" style="margin:4px 0">応募はまだありません。</p>';
+    const editable=l.status==='受付前'||l.status==='受付中';
+    return `<div class="card" style="margin-bottom:10px">
+      ${l.image?`<img class="thumb-s" src="${escAttr(l.image)}" alt="">`:''} <b>${esc(l.title)}</b> ${lotteryStatusBadge(l)}<br>
+      価格：<b>${yen(l.price)}</b> ／ 当選 ${l.winnerCount} 名 ／ 応募 ${l.entryCount} 件${lotteryMinRankLabel(l)?' ／ '+esc(lotteryMinRankLabel(l)):''}<br>
+      <span class="mut">応募期間：${fmtDate(l.startsAt)} 〜 ${fmtDate(l.endsAt)} ／ 購入期限：当選から${l.purchaseDeadlineHours}時間${l.drawnAt?`<br>抽選日時：${fmtDate(l.drawnAt)}`:''}</span>
+      <div class="row" style="margin-top:6px">
+        ${editable?`<button class="btn" onclick="editLottery('${l.id}')">編集</button>
+        <button class="btn primary" onclick="drawLotteryNow('${l.id}')">今すぐ抽選する</button>
+        <button class="btn danger" onclick="cancelLottery('${l.id}')">抽選を中止</button>`:''}
+      </div>
+      ${rows}
+    </div>`;
+  }).join('');
+}
+$('#lotAdd').onclick=async()=>{
+  const body={productId:$('#lotProduct').value,title:$('#lotTitle').value.trim(),description:$('#lotDesc').value,
+    winnerCount:Number($('#lotWinnerCount').value||0),startsAt:fromLocalInput($('#lotStartsAt').value),
+    endsAt:fromLocalInput($('#lotEndsAt').value),purchaseDeadlineHours:Number($('#lotDeadlineHours').value||48),
+    minRank:$('#lotMinRank').value};
+  if(!body.productId){msg('対象商品を選択してください');return;}
+  if(!body.startsAt||!body.endsAt){msg('応募開始・終了日時を入力してください');return;}
+  try{
+    await api('/api/admin/lotteries',{method:'POST',headers:aHead(),body:JSON.stringify(body)});
+    $('#lotTitle').value='';$('#lotDesc').value='';
+    msg('抽選を作成しました（対象商品は抽選中、通常購入できなくなります）',1);
+    loadAdminLotteries(); loadPublic();
+  }catch(e){msg(e.message);}
+};
+window.editLottery=id=>{
+  const l=adminLotteries.find(x=>x.id===id); if(!l)return;
+  $('#aLotteryEdit').classList.remove('hidden');
+  $('#elotProduct').innerHTML=lotteryProductOptions(l.productId);
+  $('#elotTitle').value=l.title; $('#elotDesc').value=l.description||'';
+  $('#elotWinnerCount').value=l.winnerCount;
+  $('#elotStartsAt').value=toLocalInput(l.startsAt); $('#elotEndsAt').value=toLocalInput(l.endsAt);
+  $('#elotDeadlineHours').value=l.purchaseDeadlineHours;
+  $('#elotMinRank').innerHTML=lotteryRankOptions(l.minRank);
+  $('#elotSave').onclick=async()=>{
+    try{
+      const body={productId:$('#elotProduct').value,title:$('#elotTitle').value.trim(),description:$('#elotDesc').value,
+        winnerCount:Number($('#elotWinnerCount').value||0),startsAt:fromLocalInput($('#elotStartsAt').value),
+        endsAt:fromLocalInput($('#elotEndsAt').value),purchaseDeadlineHours:Number($('#elotDeadlineHours').value||48),
+        minRank:$('#elotMinRank').value};
+      await api('/api/admin/lotteries/'+id,{method:'PUT',headers:aHead(),body:JSON.stringify(body)});
+      $('#aLotteryEdit').classList.add('hidden');
+      msg('抽選を更新しました',1); loadAdminLotteries(); loadPublic();
+    }catch(e){msg(e.message);}
+  };
+  $('#elotCancel').onclick=()=>$('#aLotteryEdit').classList.add('hidden');
+  $('#aLotteryEdit').scrollIntoView({behavior:'smooth'});
+};
+window.drawLotteryNow=async id=>{
+  const l=adminLotteries.find(x=>x.id===id);
+  if(!confirm(`「${l?l.title:''}」を今すぐ抽選しますか？\n応募 ${l?l.entryCount:0} 件から当選 ${l?l.winnerCount:0} 名を決め、結果を全員に通知します。元に戻せません。`))return;
+  try{await api('/api/admin/lotteries/'+id+'/draw',{method:'POST',headers:aHead(),body:'{}'});msg('抽選が完了しました',1);loadAdminLotteries();loadPublic();}catch(e){msg(e.message);}
+};
+window.cancelLottery=async id=>{
+  const l=adminLotteries.find(x=>x.id===id);
+  if(!confirm(`「${l?l.title:''}」の抽選を中止しますか？\n対象商品は通常販売に戻り、応募者へ中止を通知します。`))return;
+  try{await api('/api/admin/lotteries/'+id+'/cancel',{method:'POST',headers:aHead(),body:'{}'});msg('抽選を中止しました',1);loadAdminLotteries();loadPublic();}catch(e){msg(e.message);}
 };
 
 /* ---- お知らせ管理 ---- */
