@@ -1406,7 +1406,7 @@ tr.memberExact td{background:var(--acc-soft)}
         </div>
         <h3>サイト連携（買取⇔販売）</h3>
         <div class="card" id="linkCard">
-          <p class="mut">買取サイトと販売サイトをつなぎます。在庫連携を有効にすると、買取の支払い完了分が販売サイトへ<b>下書き商品（非公開・価格未設定）</b>として自動登録され、販売価格を入力して公開するまでお客様には表示されません。画像は買取側から引き継がず、販売サイトの管理画面で店舗が設定します。会員連携を有効にすると、同じメールアドレスの会員のランク実績とポイント残高が両サイトで合算・共有されます（パスワード・本人確認書類・口座情報は絶対に同期されません）。</p>
+          <p class="mut">買取サイトと販売サイトをつなぎます。在庫連携を有効にすると、買取の支払い完了分が販売サイトへ<b>下書き商品（非公開・価格未設定）</b>として自動登録され、販売価格を入力して公開するまでお客様には表示されません。画像は買取側から引き継がず、販売サイトの管理画面で店舗が設定します。会員連携を有効にし相手サイトを設定すると、<b>会員アカウントが統一</b>されます：会員登録・ログイン・パスワード変更・プロフィール変更・退会が両サイトで同期され、同じメールアドレスとパスワードで両サイトにログインでき、上部の切替（メニュー内の切替も含む）で移動すると自動でログインします。同じメールアドレスの会員のランク実績とポイント残高も両サイトで合算・共有されます。本人確認書類・口座情報は絶対に同期されません。連携前から両サイトに同じメールアドレスで登録がありパスワードが違う場合は、<b>最後にログインに成功したサイトのパスワード</b>に統一されます。</p>
           <p class="mut">設定手順：①どちらか一方で「連携トークンを生成」する ②表示されたトークンをもう一方へ貼り付ける ③両サイトに相手サイトのURLを入力し、在庫連携・会員連携を有効にして保存する ④「接続テスト」で確認する。</p>
           <div id="linkMsg"></div>
           <label>相手サイトのURL</label><input id="linkPeerUrl" placeholder="例：https://buyback-site.onrender.com" autocomplete="off">
@@ -1416,7 +1416,7 @@ tr.memberExact td{background:var(--acc-soft)}
           <div class="row"><button type="button" class="btn" id="linkGenSecret">連携トークンを生成（このサイトに保存）</button></div>
           <div id="linkGenerated"></div>
           <label><input type="checkbox" id="linkInventory" style="width:auto"> 在庫連携を有効にする</label>
-          <label><input type="checkbox" id="linkMember" style="width:auto"> 会員連携（ランク・ポイント）を有効にする</label>
+          <label><input type="checkbox" id="linkMember" style="width:auto"> 会員連携（会員アカウント統一・ランク・ポイント）を有効にする</label>
           <div id="linkEcFields">
             <label>推奨販売価格の倍率（買取原価×◯%。下書きの推奨価格に使います）</label>
             <input id="linkMarkup" type="number" min="1" max="10000" step="1">
@@ -1430,6 +1430,8 @@ tr.memberExact td{background:var(--acc-soft)}
             <button type="button" class="btn" id="linkTest">接続テスト</button>
             <button type="button" class="btn" id="linkRetry">未送信を再送</button>
           </div>
+          <p class="mut">ランク設定は自動では同期されません。下のボタンで、相手サイトのランクの段数・名前・条件・アイコンをこのサイトへ取り込めます（会員連携ONで使えます）。このサイト固有のランク別ポイント付与レートは保持されます。初期ランクのIDはこのサイトのものが保持され、商品のランク制限に使われているランクが消える場合は取り込みを中止します。</p>
+          <div class="row"><button type="button" class="btn" id="linkImportRanks" disabled>相手サイトのランク設定を取り込む</button></div>
           <p class="mut" id="linkStatus">読み込み中…</p>
           <div id="linkExtra"></div>
         </div>
@@ -2034,11 +2036,24 @@ function sisterSiteUrl(pub){
   if(location.hostname==='ec-site-18wo.onrender.com')return 'https://buyback-site.onrender.com/';
   return '';
 }
+let memberLinkEnabled=false;
+/* 会員連携ON＋ログイン中なら、相手サイトへ自動ログイン付きで移動する。
+   失敗したら通常のリンク移動にフォールバックし、ログイン画面で手動ログインできる */
+async function goSisterSite(url){
+  if(memberToken&&memberLinkEnabled){
+    try{
+      const r=await api('/api/member/sso-link',{method:'POST',headers:mHead(),body:'{}'});
+      if(r&&r.url){location.href=r.url;return;}
+    }catch(e){/* 通常移動へフォールバック */}
+  }
+  location.href=url;
+}
 function updateSisterSite(pub){
+  memberLinkEnabled=!!(pub&&pub.shop&&pub.shop.memberLinkEnabled);
   const url=sisterSiteUrl(pub); if(!url)return;
   const sw=$('#siteSwitch'); if(sw)sw.classList.remove('hidden');
-  const a=$('#sisterSiteLink'); if(a)a.href=url;
-  const d=$('#sisterDrawerLink'); if(d){d.classList.remove('hidden');d.onclick=()=>{location.href=url;};}
+  const a=$('#sisterSiteLink'); if(a){a.href=url;a.onclick=(e)=>{e.preventDefault();goSisterSite(url);};}
+  const d=$('#sisterDrawerLink'); if(d){d.classList.remove('hidden');d.onclick=()=>{goSisterSite(url);};}
   const ad=$('#sisterAdminLink'); if(ad){ad.classList.remove('hidden');ad.onclick=()=>{location.href=url+'#shop-admin';};}
 }
 $('#shopTitle').onclick=()=>show('list');
@@ -6648,6 +6663,12 @@ function renderLink(){
   if(bbF)bbF.classList.toggle('hidden',L.site!=='buyback');
   if(L.site==='ec')$('#linkMarkup').value=L.markupPercent;
   if(L.site==='buyback'){$('#linkBbPoints').checked=!!L.buybackPointsEnabled;$('#linkBbEarnAmount').value=L.buybackPointEarnAmount;$('#linkBbEarnPoints').value=L.buybackPointEarnPoints;}
+  const importBtn=$('#linkImportRanks');
+  if(importBtn){
+    const canImport=!!(L.peerUrl&&L.secretSet&&L.memberEnabled);
+    importBtn.disabled=!canImport;
+    importBtn.title=canImport?'':'相手サイトURL・連携トークンを設定し、会員連携を有効にすると使えます';
+  }
   const parts=[];
   parts.push(L.peerName?`相手サイト：${L.peerName}`:'相手サイト未確認（接続テストで確認できます）');
   parts.push(L.lastSyncAt?`最終同期：${fmtDate(L.lastSyncAt)}`:'まだ同期していません');
@@ -6734,6 +6755,24 @@ window.linkUnpublish=async id=>{
       const r=await api('/api/admin/link/retry',{method:'POST',headers:aHead(),body:'{}'});
       linkState=r.link; renderLink(); linkMsg(`再送しました（未送信 ${r.link.pending}件）`,1);
     }catch(e){linkMsg(e.message);}
+  };
+  const importBtn=$('#linkImportRanks');
+  if(importBtn)importBtn.onclick=async()=>{
+    if(!linkState||!linkState.peerUrl||!linkState.secretSet||!linkState.memberEnabled){
+      linkMsg('ランク設定の取り込みは、相手サイトを設定し会員連携を有効にすると使えます');return;
+    }
+    if(!confirm('相手サイトのランク設定を取り込みますか？\nこのサイトのランクの段数・名前・条件・アイコンが相手サイトに合わせて上書きされます。\nこのサイト固有のランク別ポイント付与レートは保持されます。初期ランクのIDはこのサイトのものが保持されます。\n商品のランク制限に使われているランクが消える場合は、取り込みを中止します。'))return;
+    importBtn.disabled=true;
+    try{
+      const r=await api('/api/admin/link/import-ranks',{method:'POST',headers:aHead(),body:JSON.stringify({confirm:true})});
+      if(typeof adminData!=='undefined'&&adminData)adminData.rankTiers=r.rankTiers;
+      if(typeof renderRankTierRows==='function')renderRankTierRows();
+      if(typeof renderMinRankOptions==='function')renderMinRankOptions();
+      if(typeof loadPublic==='function')loadPublic();
+      const warnings=Array.isArray(r.warnings)?r.warnings:[];
+      linkMsg('相手サイトのランク設定を取り込みました'+(warnings.length?'。警告：'+warnings.join(' / '):''),1);
+    }catch(e){linkMsg(e.message);}
+    finally{renderLink();}
   };
 })();
 
@@ -7389,9 +7428,22 @@ async function handleStripeReturn(){
     msg('決済がキャンセルされました。注文は未払いのまま残っています。「注文状況の確認」からお支払いを再開できます');
   }
 }
+/* 相手サイトからの自動ログイン（#sso=ワンタイムトークン）。トークンはURLから即消し、
+   失敗しても通常の未ログイン表示にする（怖いエラーは出さない） */
+const ssoHashMatch=location.hash.match(/^#sso=([0-9a-f]{64})$/);
+const ssoToken=ssoHashMatch?ssoHashMatch[1]:'';
+if(ssoToken)history.replaceState(null,'',location.pathname+location.search);
 loadPublic().then(async ()=>{
   const hadPaid=new URLSearchParams(location.search).has('paid');
   await handleStripeReturn();
+  if(ssoToken){
+    try{
+      const r=await api('/api/member/sso-login',{method:'POST',body:JSON.stringify({token:ssoToken})});
+      memberToken=r.token; localStorage.setItem('memberToken',memberToken); myMember=r.member;
+      if(pub)renderProducts();
+      msg('ログインしました',1); show('mypage'); return;
+    }catch(e){msg('自動ログインできませんでした。ログイン画面からログインしてください');}
+  }
   if(location.hash==='#shop-admin')show('admin');
   else if(!hadPaid)show('list');
 });
