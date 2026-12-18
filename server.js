@@ -657,7 +657,8 @@ function defaultDB() {
       deliveryMethods: defaultDeliveryMethods(), // 配送方法（地域別／全国一律／無料、管理画面で編集可能）
       compactDeliveryMethodMigrated: false, // 宅急便コンパクト追加の移行済みフラグ（旧データ補完用。新規作成時はtrueで保存。削除後は復活させない）
       deliveryDescriptionMigrated: false, // 配送方法の説明文（補償等）初期値の移行済みフラグ（空の方法へ一度だけ初期値を入れる。管理編集・意図的な空欄は上書きしない）
-      teigai250Migrated: false, // 定形外郵便を全国一律250円・有効にする移行済みフラグ（店主指定で既存料金を一度だけ上書き。新規作成時はtrueで保存。移行後の管理編集・削除は上書き／復活させない）
+      teigai250Migrated: false, // 定形外郵便250円移行の旧フラグ（V2移行時にtrueへ揃える）
+      teigai250MigratedV2: false, // 定形外郵便を全国一律250円・有効にする移行済みフラグV2。本番で旧フラグだけ立って方法が無い状態（移行直後の削除等）でも一度だけ再適用するため新設。新規作成時はtrueで保存。V2移行後の管理編集・削除は上書き／復活させない
       freeShippingThreshold: 0, // 送料無料になる購入金額（0=送料無料設定なし・全配送方法共通）
       smallDeliveryTotalQtyThreshold: 0, // 注文の合計点数がこの数以上で小型配送不可（0=しきい値なし）
       sizeUpEnabled: true, // 合算サイズアップ（60=1単位・80=2・100=4…の体積合算。初期値は有効）
@@ -727,7 +728,7 @@ function loadDB() {
       try { if (fs.existsSync(DB_FILE)) fs.renameSync(DB_FILE, DB_FILE + '.corrupt-' + Date.now()); } catch {}
     }
   }
-  if (!loaded) { db = defaultDB(); db.settings.pointEarnRate300Migrated = true; db.settings.compactDeliveryMethodMigrated = true; db.settings.deliveryDescriptionMigrated = true; db.settings.teigai250Migrated = true; saveDB(); return; } // 新規は初期値300円・宅急便コンパクト／定形外郵便250円入りプリセットのため移行不要
+  if (!loaded) { db = defaultDB(); db.settings.pointEarnRate300Migrated = true; db.settings.compactDeliveryMethodMigrated = true; db.settings.deliveryDescriptionMigrated = true; db.settings.teigai250Migrated = true; db.settings.teigai250MigratedV2 = true; saveDB(); return; } // 新規は初期値300円・宅急便コンパクト／定形外郵便250円入りプリセットのため移行不要
   db = loaded;
   try {
     db.settings = Object.assign(defaultDB().settings, db.settings);
@@ -995,8 +996,8 @@ function loadDB() {
     // 無効・未設定なら小型配送の初期値50円にする。説明文は空または旧初期値
     // 「補償なし」のときだけ「補償なし・追跡なし」へ揃え、カスタム説明は保持する。
     // 方法が無ければ有効なプリセットを追加する。移行後の管理編集・削除は
-    // フラグにより再上書き／復活させない
-    if (db.settings.teigai250Migrated !== true) {
+    // V2フラグにより再上書き／復活させない（旧フラグだけ立って方法が無い本番状態の救済を兼ねる）
+    if (db.settings.teigai250MigratedV2 !== true) {
       const teigai = db.settings.deliveryMethods.find((d) => isTeigaiDeliveryMethod(d));
       if (teigai) {
         teigai.type = 'flat';
@@ -1014,6 +1015,7 @@ function loadDB() {
         else db.settings.deliveryMethods.push(defaultTeigaiDeliveryMethod());
       }
       db.settings.teigai250Migrated = true;
+      db.settings.teigai250MigratedV2 = true;
       migrated = true;
     }
     // 配送方法の説明文（補償・手渡し／ポスト投函等）は後から追加した項目。
@@ -6581,7 +6583,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.settings.stockRuleV2Migrated = true; // 在庫ルール移行は済んだものとして扱う（リセット後に旧方式の在庫戻しをしない）
   db.settings.compactDeliveryMethodMigrated = true; // 宅急便コンパクトは初期プリセット／保持設定側で扱い、移行で再追加しない
   db.settings.deliveryDescriptionMigrated = true; // 配送方法の説明文は初期プリセット／保持設定側で扱い、移行で再投入しない
-  db.settings.teigai250Migrated = true; // 定形外郵便250円は初期プリセット／保持設定側で扱い、移行で再上書き・再追加しない
+  db.settings.teigai250Migrated = true; db.settings.teigai250MigratedV2 = true; // 定形外郵便250円は初期プリセット／保持設定側で扱い、移行で再上書き・再追加しない
   db.settings.autoCancelThreadsCompletedMigrated = true; // 強制キャンセル注文のメッセージ完了移行も済んだものとして扱う（再オープン分を完了へ戻さない）
   db.settings.thankYouMessage = DEFAULT_THANK_YOU_MESSAGE; // お礼メッセージも初期文に戻す
   db.settings.packingNotice = DEFAULT_PACKING_NOTICE; // 梱包についてのお知らせも初期文に戻す
@@ -6713,7 +6715,7 @@ route('POST', '/api/admin/clone-reset', async (req, res) => {
   s.stockRuleV2Migrated = true;
   s.compactDeliveryMethodMigrated = true; // 残した配送方法を移行で上書き・再追加しない
   s.deliveryDescriptionMigrated = true; // 残した配送方法の説明文を移行で上書き・再投入しない
-  s.teigai250Migrated = true; // 残した定形外郵便の設定を移行で上書き・再追加しない
+  s.teigai250Migrated = true; s.teigai250MigratedV2 = true; // 残した定形外郵便の設定を移行で上書き・再追加しない
   s.autoCancelThreadsCompletedMigrated = true;
   s.pointEarnRate300Migrated = true; // 残したポイント付与レートを移行で上書きしない
   db.rankTiers = keptRankTiers;
