@@ -636,7 +636,7 @@ function defaultDB() {
  emailVerifyOnRegister: true, // 会員登録時のメール認証（初期値ON。Resend未設定・無効の間は自動バイパス） // 追加請求番号（AC-000001…）の連番 // お問い合わせ受付番号（TO-000001…）の連番 // エーワン72295ラベル調整（ずらしmm・開始位置）
     },
     rankTiers: defaultRankTiers(), // 会員ランク設定（管理画面で変更可。譲渡用リセットで初期値に戻る）
-    products: [], orders: [], members: [], sessions: [], auctions: [], notices: [], pointLedger: [], printJobs: [],
+    products: [], orders: [], members: [], sessions: [], auctions: [], lotteries: [], notices: [], pointLedger: [], printJobs: [],
     purchaseReceipts: [], inquiries: [], additionalCharges: [], // 追加請求（注文への追加分請求。公開APIには出さない） // お問い合わせ・店舗からのメッセージ（サイト内完結・メール送信なし。公開APIには出さない） // レシート保管（仕入／備品。店舗管理のみ。公開API・お客様画面には出さない）
     labelHistory: [], // ラベル印刷記録の変更履歴（「一つ戻る」用・直近20件。店舗管理のみ）
  emailLog: [], // メール通知の送信ログ（直近20件。店舗管理のみ）
@@ -675,6 +675,7 @@ function loadDB() {
     if (!Array.isArray(db.members)) db.members = [];
     if (!Array.isArray(db.sessions)) db.sessions = [];
     if (!Array.isArray(db.auctions)) db.auctions = [];
+    if (!Array.isArray(db.lotteries)) db.lotteries = [];
     if (!Array.isArray(db.notices)) db.notices = [];
     // お問い合わせ・メッセージは後から追加した項目。旧データは空で補完し、
     // 不正なスレッド・メッセージは正規化する。受付番号の連番は既存の最大値より
@@ -1319,6 +1320,7 @@ function publicProduct(p) {
     // ポイント限定商品：お金では買えず、必要ポイント数で交換する（会員ログイン必須）
     pointsOnly: !!p.pointsOnly,
     requiredPoints: Number.isInteger(p.requiredPoints) && p.requiredPoints > 0 ? p.requiredPoints : 0,
+    lottery: (() => { const l = activeLotteryForProduct(p.id); return l ? { id: l.id, status: lotteryStatus(l) } : null; })(),
     soldOut: p.stock <= 0,
     lowStock: p.stock > 0 && p.stock <= LOW_STOCK,
   };
@@ -2437,6 +2439,192 @@ function placeBid(a, m, amount) {
   return null;
 }
 
+
+/* ---- 抽選販売 ----
+商品に紐付けた抽選。受付前・受付中は対象商品を通常購入できず、応募のみ。
+抽選後は当選者数だけ対象商品の在庫を減らし、残りは通常販売に戻る。
+当選者には当選者専用の非公開商品（prizeFor 付き＝オークション落札分と同じ
+扱いで、本人だけ注文でき個数・ランク制限を受けない）を発行する。
+期限切れ・辞退では補欠（抽選順の次点）を繰り上げ、補欠がいなければ
+対象商品の在庫を1つ戻す。応募者名・メールは公開APIに出さない */
+function ensureLotteries() {
+if (!Array.isArray(db.lotteries)) db.lotteries = [];
+return db.lotteries;
+}
+function lotteryStatus(l) {
+if (l.cancelledAt) return '中止';
+if (l.drawnAt) {
+const active = (l.entries || []).some((e) => e.status === 'winner' &&!lotteryEntryOrder(e));
+return active? '抽選済み': '終了';
+}
+const now = Date.now();
+if (now < new Date(l.startsAt).getTime()) return '受付前';
+if (now < new Date(l.endsAt).getTime()) return '受付中';
+return '抽選済み'; // 締切直後（processLotteries で確定するまでの表示）
+}
+function activeLotteryForProduct(productId) {
+return ensureLotteries().find((l) => l.productId === productId &&!l.cancelledAt &&!l.drawnAt
+&& Date.now() < new Date(l.endsAt).getTime()) || null;
+}
+function lotteryEntryOrder(e) {
+if (!e.prizeProductId) return null;
+return db.orders.find((o) => o.status!== 'キャンセル'
+&& (o.items || []).some((x) => x.productId === e.prizeProductId)) || null;
+}
+function lotteryNotify(member, subject, body) {
+if (!member || member.withdrawn) return;
+const existing = findMemberGeneralThread(member.id);
+if (existing) appendAdminMessage(existing, body);
+else {
+const now = new Date().toISOString();
+ensureInquiries().push({
+id: uid(), number: null, kind: 'shop', memberId: member.id, orderId: null, orderNumber: null,
+name: member.name, email: member.email, phone: member.phone, subject,
+status: '対応中', messages: [{ from: 'admin', body, at: now}],
+adminUnread: false, customerUnread: true, withdrawn: false, mergedNumbers: [],
+createdAt: now, updatedAt: now,
+});
+}
+const shop = (db.settings && db.settings.shopName) || 'カードショップ';
+queueEmail({ event: 'lotteryResult', to: member.email, subject: '' + subject, text: body});
+}
+function createLotteryPrizeProduct(l, entry) {
+const src = db.products.find((x) => x.id === l.productId) || {};
+const prod = {
+id: uid(), name: l.title + '（当選分）', category: src.category || '', price: yen(l.price), salePrice: null, stock: 1,
+condition: src.condition || '', description: l.description || src.description || '', newBadge: false,
+noSmallDelivery: productParcelSize(src)!== 'small', parcelSize: productParcelSize(src), active: true,
+taxMode: productTaxModeOf(src.taxMode) || taxModeOf(db.settings.taxMode),
+maxQtyPerOrder: 0, maxQtyPerMember: 0, minRank: '', smallDeliveryQtyThreshold: 0,
+packingFeeMode: productPackingModeOf(src.packingFeeMode), packingFee: packingFeeOf(src.packingFee, 0),
+allowedDeliveryMethodIds: productAllowedMethodIds(src),
+pointsOnly: false, requiredPoints: 0,
+image: src.image || '', createdAt: new Date().toISOString(),
+barcode: nextProductBarcode(),
+prizeFor: 'lottery:' + l.id, prizeWinnerId: entry.memberId,
+lotteryFor: l.id, lotteryEntryId: entry.id,
+};
+db.products.push(prod);
+entry.prizeProductId = prod.id;
+entry.deadlineAt = new Date(Date.now() + (Number(l.purchaseDeadlineHours) || 48) * 60 * 60 * 1000).toISOString();
+return prod;
+}
+function promoteLotteryWaitlist(l) {
+const next = (l.entries || []).filter((e) => e.status === 'waitlist')
+.sort((a, b) => (a.drawOrder || 0) - (b.drawOrder || 0))[0];
+if (!next) {
+const prod = db.products.find((x) => x.id === l.productId);
+if (prod) prod.stock = Number(prod.stock || 0) + 1; // 枠が空いた分は通常販売へ戻す
+return null;
+}
+next.status = 'winner'; next.promoted = true; next.wonAt = new Date().toISOString();
+createLotteryPrizeProduct(l, next);
+const member = db.members.find((x) => x.id === next.memberId);
+lotteryNotify(member, '抽選繰り上げ当選のお知らせ',
+`「${l.title}」の抽選で繰り上げ当選しました。\n購入期限：${new Date(next.deadlineAt).toLocaleString('ja-JP')} まで\nマイページの抽選欄から購入手続きにお進みください。`);
+return next;
+}
+function releaseLotteryWinner(l, entry, newStatus) {
+entry.status = newStatus;
+if (entry.prizeProductId) {
+db.products = db.products.filter((x) => x.id!== entry.prizeProductId);
+entry.prizeProductId = null;
+}
+promoteLotteryWaitlist(l);
+}
+function drawLottery(l) {
+if (l.drawnAt || l.cancelledAt) return false; // 二重抽選防止（冪等）
+l.drawnAt = new Date().toISOString();
+const entries = (l.entries || []).filter((e) => e.status === 'entered');
+// 暗号論的乱数でシャッフル（Fisher-Yates）
+for (let i = entries.length - 1; i > 0; i--) {
+const j = crypto.randomInt(i + 1);
+[entries[i], entries[j]] = [entries[j], entries[i]];
+}
+const winners = entries.slice(0, Math.min(Number(l.winnerCount) || 0, entries.length));
+entries.forEach((e, i) => { e.drawOrder = i + 1;});
+winners.forEach((e) => { e.status = 'winner'; e.wonAt = l.drawnAt; createLotteryPrizeProduct(l, e);});
+entries.slice(winners.length).forEach((e) => { e.status = 'waitlist';});
+// 当選者数だけ対象商品の在庫を減らす（残りは通常販売に戻る）
+const prod = db.products.find((x) => x.id === l.productId);
+if (prod) prod.stock = Math.max(0, Number(prod.stock || 0) - winners.length);
+for (const e of entries) {
+const member = db.members.find((x) => x.id === e.memberId);
+if (e.status === 'winner') {
+lotteryNotify(member, '抽選当選のお知らせ',
+`「${l.title}」の抽選に当選しました。\n購入期限：${new Date(e.deadlineAt).toLocaleString('ja-JP')} まで\nマイページの抽選欄から購入手続きにお進みください。期限を過ぎると当選は無効になり、補欠の方へ繰り上がります。`);
+} else {
+lotteryNotify(member, '抽選結果のお知らせ',
+`「${l.title}」の抽選結果は落選でした。ご応募ありがとうございました。当選者の辞退・期限切れがあった場合は、補欠から繰り上げ当選となり、改めてお知らせします。`);
+}
+}
+return true;
+}
+/* 締切を過ぎた抽選の確定と、当選者の購入期限切れ処理（遅延実行方式＋定期タイマー） */
+function processLotteries() {
+let changed = false;
+for (const l of ensureLotteries()) {
+if (l.cancelledAt) continue;
+if (!l.drawnAt && Date.now() >= new Date(l.endsAt).getTime()) {
+if (drawLottery(l)) changed = true;
+continue;
+}
+if (l.drawnAt) {
+for (const e of [...(l.entries || [])]) {
+if (e.status === 'winner' && e.deadlineAt && Date.now() >= new Date(e.deadlineAt).getTime()
+&&!lotteryEntryOrder(e)) {
+releaseLotteryWinner(l, e, 'expired');
+changed = true;
+}
+}
+}
+}
+if (changed) saveDB();
+return changed;
+}
+function lotteryPublic(l) {
+const prod = db.products.find((x) => x.id === l.productId);
+return {
+id: l.id, productId: l.productId, title: l.title, description: l.description || '',
+image: prod? (prod.image || ''): '', price: yen(l.price),
+taxMode: prod? productTaxModeOf(prod.taxMode): '',
+winnerCount: Number(l.winnerCount) || 0,
+entryCount: (l.entries || []).filter((e) => e.status!== 'cancelled').length,
+startsAt: l.startsAt, endsAt: l.endsAt, drawnAt: l.drawnAt || null,
+purchaseDeadlineHours: Number(l.purchaseDeadlineHours) || 48,
+minRank: l.minRank || '', status: lotteryStatus(l),
+};
+}
+function lotteryAdmin(l) {
+return {
+...lotteryPublic(l),
+entries: (l.entries || []).map((e) => {
+const m = db.members.find((x) => x.id === e.memberId);
+return {
+id: e.id, memberId: e.memberId, name: m? m.name: '(退会済み)', email: m? m.email: '',
+rank: m? rankDisplayName(rankForMember(m.id).tier): '',
+status: e.status, enteredAt: e.enteredAt, drawOrder: e.drawOrder || null,
+promoted:!!e.promoted, deadlineAt: e.deadlineAt || null,
+ordered:!!lotteryEntryOrder(e),
+};
+}),
+};
+}
+function validateLottery(l, isNew) {
+const prod = db.products.find((x) => x.id === l.productId);
+if (!prod || prod.prizeFor) return '対象商品を選択してください';
+if (prod.pointsOnly) return 'ポイント限定商品は抽選販売の対象にできません';
+if (!Number.isInteger(l.winnerCount) || l.winnerCount < 1) return '当選人数は1以上の整数で入力してください';
+if (isNew && l.winnerCount > Number(prod.stock || 0)) return `当選人数は在庫（${Number(prod.stock || 0)}点）以下にしてください`;
+if (isNaN(new Date(l.startsAt).getTime()) || isNaN(new Date(l.endsAt).getTime())) return '応募開始・終了日時が不正です';
+if (new Date(l.endsAt).getTime() <= new Date(l.startsAt).getTime()) return '応募終了日時は開始日時より後に設定してください';
+if (!Number.isInteger(l.purchaseDeadlineHours) || l.purchaseDeadlineHours < 1 || l.purchaseDeadlineHours > 24 * 30) return '購入期限は1〜720時間で入力してください';
+if (l.minRank &&!rankTiersView().some((t) => t.id === l.minRank)) return '最低ランクが不正です';
+const dup = ensureLotteries().find((x) => x.id!== l.id && x.productId === l.productId &&!x.cancelledAt &&!x.drawnAt);
+if (dup) return 'この商品には受付前・受付中の抽選が既にあります';
+return null;
+}
+
 /* ---- Star CloudPRNT（レシート／ラベルプリンター連携） ----
    プリンター（mC-Print3＝receipt／mC-Label3＝label）が設定されたURL
    /cloudprnt/:role/:token を定期的にポーリングし、印刷ジョブを取りに来る方式
@@ -2858,6 +3046,7 @@ const EMAIL_EVENTS = [
 { key: 'shopMessage', label: '店舗からのメッセージ'},
 { key: 'additionalCharge', label: '追加請求の作成'},
 { key: 'orderAutoCancelled', label: '強制キャンセル'},
+{ key: 'lotteryResult', label: '抽選結果'},
 ];
 const EMAIL_EVENT_KEYS = EMAIL_EVENTS.map((e) => e.key);
 function defaultEmailSettings() {
@@ -3859,6 +4048,7 @@ function linkPushOrderStock(order) {
 
 /* ---- 公開・会員 API ---- */
 route('GET', '/api/public', async (req, res) => {
+  processLotteries();
   const s = db.settings;
   send(res, 200, {
     ok: true,
@@ -4279,6 +4469,99 @@ emailShopMessage(t, body); // メール通知（店舗からのメッセージ�
 send(res, 200, { ok: true, inquiry: inquiryAdminView(t), unreadCount: inquiryAdminUnreadCount()});
 });
 
+/* ---- 抽選販売（お客様・会員） ---- */
+route('GET', '/api/lotteries', async (req, res) => {
+  processLotteries();
+  const list = [...ensureLotteries()].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  send(res, 200, { ok: true, lotteries: list.map(lotteryPublic) });
+});
+route('GET', '/api/lotteries/:id', async (req, res, p) => {
+  processLotteries();
+  const l = ensureLotteries().find((x) => x.id === p.id);
+  if (!l) return send(res, 404, { ok: false, error: '抽選が見つかりません' });
+  send(res, 200, { ok: true, lottery: lotteryPublic(l) });
+});
+route('POST', '/api/member/lotteries/:id/enter', async (req, res, p) => {
+  const m = needMember(req, res); if (!m) return;
+  processLotteries();
+  const l = ensureLotteries().find((x) => x.id === p.id);
+  if (!l) return send(res, 404, { ok: false, error: '抽選が見つかりません' });
+  if (l.cancelledAt) return send(res, 400, { ok: false, error: 'この抽選は中止になりました' });
+  const now = Date.now();
+  if (now < new Date(l.startsAt).getTime()) return send(res, 400, { ok: false, error: 'まだ応募受付前です' });
+  if (l.drawnAt || now >= new Date(l.endsAt).getTime()) return send(res, 400, { ok: false, error: '応募受付は終了しています' });
+  if ((l.entries || []).some((e) => e.memberId === m.id && e.status !== 'cancelled')) {
+    return send(res, 400, { ok: false, error: '既に応募済みです（1人1回まで）' });
+  }
+  const needLevel = minRankLevel(l.minRank);
+  if (needLevel > 0 && rankForMember(m.id).level < needLevel) {
+    const tierName = rankDisplayName(rankTiersView().find((x) => x.id === l.minRank));
+    return send(res, 400, { ok: false, error: `この抽選は${tierName}以上限定です（現在のランク：${rankDisplayName(rankForMember(m.id).tier)}）` });
+  }
+  // 応募取消後の再応募は同じレコードを復活させる
+  let entry = (l.entries || []).find((e) => e.memberId === m.id);
+  if (entry) { entry.status = 'entered'; entry.enteredAt = new Date().toISOString(); }
+  else {
+    entry = { id: uid(), memberId: m.id, status: 'entered', enteredAt: new Date().toISOString(), drawOrder: null, prizeProductId: null, deadlineAt: null, promoted: false };
+    if (!Array.isArray(l.entries)) l.entries = [];
+    l.entries.push(entry);
+  }
+  saveDB();
+  send(res, 200, { ok: true, lottery: lotteryPublic(l) });
+});
+route('POST', '/api/member/lotteries/:id/cancel-entry', async (req, res, p) => {
+  const m = needMember(req, res); if (!m) return;
+  processLotteries();
+  const l = ensureLotteries().find((x) => x.id === p.id);
+  if (!l) return send(res, 404, { ok: false, error: '抽選が見つかりません' });
+  const entry = (l.entries || []).find((e) => e.memberId === m.id);
+  if (!entry || entry.status === 'cancelled') return send(res, 404, { ok: false, error: '応募が見つかりません' });
+  if (entry.status === 'winner') {
+    if (lotteryEntryOrder(entry)) return send(res, 400, { ok: false, error: '購入手続き済みのため辞退できません' });
+    releaseLotteryWinner(l, entry, 'declined'); // 辞退→補欠繰り上げ
+    saveDB();
+    return send(res, 200, { ok: true, lottery: lotteryPublic(l) });
+  }
+  if (l.drawnAt) return send(res, 400, { ok: false, error: '抽選後の応募取消はできません' });
+  entry.status = 'cancelled';
+  saveDB();
+  send(res, 200, { ok: true, lottery: lotteryPublic(l) });
+});
+route('GET', '/api/member/lotteries', async (req, res) => {
+  const m = needMember(req, res); if (!m) return;
+  processLotteries();
+  const list = [];
+  for (const l of ensureLotteries()) {
+    const e = (l.entries || []).find((x) => x.memberId === m.id && x.status !== 'cancelled');
+    if (!e) continue;
+    const prod = db.products.find((x) => x.id === l.productId);
+    const prize = e.prizeProductId ? db.products.find((x) => x.id === e.prizeProductId) : null;
+    const order = lotteryEntryOrder(e);
+    let statusLabel = '応募中';
+    if (l.cancelledAt) statusLabel = '中止';
+    else if (e.status === 'winner') statusLabel = order ? '購入手続き済み' : (e.promoted ? '繰り上げ当選' : '当選');
+    else if (e.status === 'waitlist') statusLabel = '落選（補欠）';
+    else if (e.status === 'declined') statusLabel = '辞退済み';
+    else if (e.status === 'expired') statusLabel = '期限切れ';
+    list.push({
+      id: l.id, title: l.title, image: prod ? (prod.image || '') : '', price: yen(l.price),
+      status: lotteryStatus(l), entryStatus: e.status, statusLabel,
+      startsAt: l.startsAt, endsAt: l.endsAt, deadlineAt: e.deadlineAt || null, promoted: !!e.promoted,
+      // 当選者専用商品の購入手続き（落札分と同じ画面を使う）
+      prizeProductId: prize ? prize.id : null,
+      prizeName: prize ? prize.name : null, prizePrice: prize ? effectivePrice(prize) : null,
+      prizeTaxMode: prize ? prize.taxMode : '', prizeParcelSize: prize ? productParcelSize(prize) : '60',
+      prizePackingFeeMode: prize ? productPackingModeOf(prize.packingFeeMode) : '',
+      prizePackingFee: prize ? packingFeeOf(prize.packingFee, 0) : 0,
+      prizeAllowedDeliveryMethodIds: prize ? productAllowedMethodIds(prize) : null,
+      prizeExpiresAt: e.deadlineAt || null, prizeLabel: '当選価格',
+      orderNumber: order ? order.number : null,
+    });
+  }
+  list.sort((a, b) => String(b.endsAt).localeCompare(String(a.endsAt)));
+  send(res, 200, { ok: true, lotteries: list });
+});
+
 /* ---- オークション（お客様・会員） ---- */
 route('GET', '/api/auctions', async (req, res) => {
   finalizeAuctions();
@@ -4373,6 +4656,7 @@ function validateOrderItems(items) {
   return null;
 }
 route('POST', '/api/orders', async (req, res) => {
+  processLotteries();
   const b = await readBody(req);
   // ログイン中なら会員に紐付け、フォーム未入力の項目は会員情報で補う（ゲスト注文も可）
   const s = getSession(req, 'member');
@@ -4416,6 +4700,13 @@ route('POST', '/api/orders', async (req, res) => {
     if (p && p.prizeFor && db.orders.some((o) => o.status !== 'キャンセル'
       && (o.items || []).some((x) => x.productId === p.id))) {
       return send(res, 400, { ok: false, error: 'この落札分の購入手続きは受付済みです。マイページの注文からお支払いください' });
+    }
+  }
+  // 抽選販売中の商品は通常購入できない（当選者専用商品は prizeFor 付きで対象外）
+  for (const it of mergedItems) {
+    const p = db.products.find((x) => x.id === it.productId);
+    if (p && !p.prizeFor && activeLotteryForProduct(p.id)) {
+      return send(res, 400, { ok: false, error: `「${p.name}」は抽選販売のため通常購入はできません。抽選ページからご応募ください` });
     }
   }
   // 個数制限・ランク制限（サーバー側で必ず判定。落札分は対象外）
@@ -5116,7 +5407,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
     db.products = []; db.orders = []; db.members = []; db.pointLedger = []; db.linkActivity = []; db.linkStockMirror = [];
     db.inquiries = []; db.settings.inquirySeq = 0; // お問い合わせ・メッセージも全消去（データ保持モードでは店舗の記録として残る）
     db.additionalCharges = []; db.settings.additionalChargeSeq = 0; // 追加請求も全消去（データ保持モードでは店舗の記録として残る）
-    db.auctions = []; db.notices = [];
+    db.auctions = []; db.lotteries = []; db.notices = []; // 抽選・応募も全消去（複製先に引き継がない）
     db.settings.orderSeq = 0;
     db.settings.memberSeq = 0; // 会員を全消去したときだけ連番も初期化（データ保持時は番号・連番とも保持）
     db.settings.productBarcodeSeq = 0; // 商品を全消去したときだけ連番も初期化（データ保持時はバーコード・連番とも保持）
@@ -6739,6 +7030,85 @@ route('DELETE', '/api/admin/auctions/:id/image', async (req, res, p) => {
   send(res, 200, { ok: true, auction: auctionAdmin(a) });
 });
 
+/* ---- 抽選販売管理 ---- */
+function lotteryFromBody(b, base) {
+  const l = base;
+  if (b.productId !== undefined) l.productId = String(b.productId);
+  if (b.title !== undefined) l.title = String(b.title).trim();
+  if (b.description !== undefined) l.description = String(b.description);
+  if (b.winnerCount !== undefined) l.winnerCount = parseInt(b.winnerCount, 10);
+  if (b.startsAt !== undefined) l.startsAt = new Date(b.startsAt).toISOString();
+  if (b.endsAt !== undefined) l.endsAt = new Date(b.endsAt).toISOString();
+  if (b.purchaseDeadlineHours !== undefined) l.purchaseDeadlineHours = parseInt(b.purchaseDeadlineHours, 10);
+  if (b.minRank !== undefined) l.minRank = String(b.minRank || '');
+  return l;
+}
+route('GET', '/api/admin/lotteries', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  processLotteries();
+  const list = [...ensureLotteries()].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).map(lotteryAdmin);
+  send(res, 200, { ok: true, lotteries: list });
+});
+route('POST', '/api/admin/lotteries', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  processLotteries();
+  const b = await readBody(req);
+  const prod = db.products.find((x) => x.id === b.productId);
+  const l = lotteryFromBody(b, {
+    id: uid(), productId: '', title: '', description: '', price: 0, winnerCount: 1,
+    startsAt: new Date().toISOString(), endsAt: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString(),
+    purchaseDeadlineHours: 48, minRank: '', entries: [], drawnAt: null, cancelledAt: null,
+    createdAt: new Date().toISOString(),
+  });
+  if (prod) { if (!l.title) l.title = prod.name; l.price = effectivePrice(prod); }
+  const err = validateLottery(l, true);
+  if (err) return send(res, 400, { ok: false, error: err });
+  ensureLotteries().push(l); saveDB();
+  send(res, 200, { ok: true, lottery: lotteryAdmin(l) });
+});
+route('PUT', '/api/admin/lotteries/:id', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  processLotteries();
+  const l = ensureLotteries().find((x) => x.id === p.id);
+  if (!l) return send(res, 404, { ok: false, error: '抽選が見つかりません' });
+  if (l.drawnAt || l.cancelledAt) return send(res, 400, { ok: false, error: '抽選済み・中止の抽選は編集できません' });
+  const b = await readBody(req);
+  const before = { ...l };
+  lotteryFromBody(b, l);
+  if (l.productId !== before.productId) {
+    const prod = db.products.find((x) => x.id === l.productId);
+    if (prod) l.price = effectivePrice(prod);
+  }
+  const err = validateLottery(l, false);
+  if (err) { Object.assign(l, before); return send(res, 400, { ok: false, error: err }); }
+  saveDB();
+  send(res, 200, { ok: true, lottery: lotteryAdmin(l) });
+});
+route('POST', '/api/admin/lotteries/:id/cancel', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const l = ensureLotteries().find((x) => x.id === p.id);
+  if (!l) return send(res, 404, { ok: false, error: '抽選が見つかりません' });
+  if (l.drawnAt) return send(res, 400, { ok: false, error: '抽選済みの抽選は中止できません' });
+  if (!l.cancelledAt) {
+    l.cancelledAt = new Date().toISOString(); // 対象商品はそのまま通常販売に戻る（在庫は触らない）
+    for (const e of (l.entries || [])) {
+      if (e.status !== 'entered') continue;
+      lotteryNotify(db.members.find((x) => x.id === e.memberId), '抽選中止のお知らせ',
+        `「${l.title}」の抽選は中止になりました。ご応募ありがとうございました。`);
+    }
+    saveDB();
+  }
+  send(res, 200, { ok: true, lottery: lotteryAdmin(l) });
+});
+route('POST', '/api/admin/lotteries/:id/draw', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const l = ensureLotteries().find((x) => x.id === p.id);
+  if (!l) return send(res, 404, { ok: false, error: '抽選が見つかりません' });
+  if (l.cancelledAt) return send(res, 400, { ok: false, error: '中止した抽選は抽選できません' });
+  if (drawLottery(l)) saveDB(); // 抽選済みなら何もしない（冪等）
+  send(res, 200, { ok: true, lottery: lotteryAdmin(l) });
+});
+
 /* ---- お知らせ管理（買取サイトと共通仕様） ---- */
 function noticeFromBody(b, base) {
   const n = base;
@@ -7605,9 +7975,11 @@ const server = http.createServer(async (req, res) => {
 });
 /* 未払い注文の自動キャンセル：起動時に期限切れ・売り切れ分を処理し、
    以後は1分ごとの定期チェックで支払い期限切れを処理する */
+try { processLotteries(); } catch (e) { console.error('抽選の初期処理に失敗しました:', e); }
 try { expireUnpaidOrders(); cancelUnfulfillableUnpaidOrders(null); } catch (e) { console.error('未払い注文の自動キャンセル初期処理に失敗しました:', e); }
 const unpaidOrderTimer = setInterval(() => {
   try { expireUnpaidOrders(); } catch (e) { console.error('未払い注文の期限切れ処理に失敗しました:', e); }
+  try { processLotteries(); } catch (e) { console.error('抽選の定期処理に失敗しました:', e); }
 }, 60 * 1000);
 if (unpaidOrderTimer.unref) unpaidOrderTimer.unref();
 server.listen(PORT, () => console.log(`ec site listening on ${PORT}, data: ${DATA_DIR}, stripe: ${stripeEnabled() ? 'enabled' : 'order-only mode'}`));
