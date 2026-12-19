@@ -4,6 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>トレカ販売</title>
+<link rel="icon" type="image/png" href="/icon-192.png" id="faviconLink">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" id="appleTouchIconLink">
+<link rel="manifest" href="/manifest.json" id="manifestLink">
+<script>/* #shop-admin からホーム画面に追加したら管理用アイコン（ロゴ＋「管理」帯）になるよう、
+   読み込み直後にリンク先を切り替える（iOSは追加時点のapple-touch-iconを読む） */
+function applyHomeIconLinks(){var admin=location.hash==='#shop-admin';
+var f=document.getElementById('faviconLink');if(f)f.href=admin?'/icon-admin-192.png':'/icon-192.png';
+var a=document.getElementById('appleTouchIconLink');if(a)a.href=admin?'/apple-touch-icon-admin.png':'/apple-touch-icon.png';
+var m=document.getElementById('manifestLink');if(m)m.href=admin?'/manifest-admin.json':'/manifest.json';}
+applyHomeIconLinks();window.addEventListener('hashchange',applyHomeIconLinks);</script>
+<meta name="theme-color" content="#c8102e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <style>
 :root{--bg:#ffffff;--bg-sub:#f5f5f5;--card:#fff;--ink:#333;--ink-sub:#666;--mut:#8a8a8a;--acc:#c8102e;--acc2:#0a7d4f;--line:#e5e5e5}
 *{box-sizing:border-box}body{margin:0;font-family:system-ui,"Hiragino Sans",sans-serif;background:var(--bg);color:var(--ink)}
@@ -1314,11 +1328,13 @@ tr.memberExact td{background:var(--acc-soft)}
       <div id="aSecSettings">
         <h3>店舗情報・送料設定</h3>
         <div class="card">
-          <label>店名（会員証・領収書などに表示。ロゴ設定時はヘッダーはロゴのみ）</label><input id="sName" placeholder="例：KRX TCG">
-          <label>店舗アイコン・ロゴ（ヘッダーに大きく表示。設定するとヘッダーはロゴのみ。会員証には表示されません。枠は付きません）</label>
+          <label>店名（会員証・領収書などに表示）</label><input id="sName" placeholder="例：KRX TCG">
+          <label>店舗アイコン・ロゴ（ヘッダーに大きく表示。会員証には表示されません。枠は付きません）</label>
           <div class="row" style="align-items:center"><span id="sIconPreview"></span><input id="sIconFile" type="file" accept="image/jpeg,image/png" style="flex:1"></div>
           <div class="row"><button type="button" class="btn" id="sIconSet">アイコン・ロゴを設定</button><button type="button" class="btn hidden" id="sIconDel">アイコンを削除</button></div>
           <p class="mut">JPEG/PNG。横長のロゴも切り取らず、そのままの縦横比で保存されます（大きい画像は自動で縮小）。</p>
+          <label>ヘッダー表示</label><select id="sHeaderDisplay"><option value="logo">ロゴのみ</option><option value="logoName">ロゴ＋店名</option><option value="name">店名のみ</option></select>
+          <p class="mut">お客様画面の上部（ヘッダー）の表示です。ロゴが未設定の場合は、どれを選んでも店名のみ表示されます。会員証は常に店名のみです。</p>
           <label>価格表示（消費税）</label><select id="sTaxMode"><option value="incl">消費税込み（デフォルト）</option><option value="excl">消費税別（注文時に消費税10%を加算）</option></select>
           <p class="mut">全体設定です。商品ごとに「消費税：税込み／税別」を選んだ商品は、そちらが優先されます（未選択の商品はこの全体設定に従います）。税別の商品は登録価格が税抜として扱われ、お客様画面に「税別」と表示されます。注文時は、税別商品の合計と、全体設定が税別の場合の送料・梱包料金を合わせた課税対象額に、消費税10%（切り捨て）が1回だけ加わります。過去の注文は変わりません。</p>
           <label>ポイント（店頭・オンライン共通）</label>
@@ -2196,22 +2212,23 @@ function renderLegal(){
   document.querySelectorAll('.lgPackingWrap').forEach(el=>el.style.display=packing?'':'none');
   document.querySelectorAll('.lgTax').forEach(el=>el.textContent=s.taxMode==='excl'?'（消費税別。ただし「税別」表示のない商品は消費税込みです。注文時に税別商品の合計と送料・梱包料金を合わせた額へ消費税10%を加えます）':'（消費税込み。ただし「税別」と表示された商品は消費税別で、注文時にその商品の合計へ消費税10%を加えます。送料・梱包料金は消費税込みです）');
 }
-/* ヘッダー表示：ロゴ設定時は店名があってもロゴのみ大きく表示する
-   （店名は会員証・領収書等のテキスト表示用）。ロゴ未設定なら店名テキストのみ */
-function renderShopIcon(url,name){
+/* ヘッダー表示：店舗情報の「ヘッダー表示」設定で切り替える
+   （logo=ロゴのみ大きく／logoName=ロゴ＋店名／name=店名のみ。
+   ロゴ未設定なら設定によらず店名のみ。店名空欄時は「カードショップ」） */
+function renderShopIcon(url,name,display){
   const wrap=$('#shopNameWrap'); if(!wrap)return;
   const nm=String(name==null?'':name).trim();
+  const mode=['logo','logoName','name'].includes(display)?display:'logo';
   let img=$('#shopIconImg');
   const tsn=$('#topShopName');
-  if(url){
+  const showLogo=!!url&&mode!=='name';
+  const showName=!showLogo||mode==='logoName';
+  if(showLogo){
     if(!img){img=document.createElement('img');img.id='shopIconImg';img.onclick=()=>show('list');wrap.insertBefore(img,wrap.firstChild);}
-    img.className='shopIcon logoOnly';
+    img.className=mode==='logoName'?'shopIcon':'shopIcon logoOnly';
     img.alt=nm||'ショップロゴ'; img.src=url;
-    if(tsn){tsn.textContent=nm;tsn.style.display='none';}
-  }else{
-    if(img)img.remove();
-    if(tsn){tsn.textContent=nm||'カードショップ';tsn.style.display='';}
-  }
+  }else if(img)img.remove();
+  if(tsn){tsn.textContent=nm||'カードショップ';tsn.style.display=showName?'':'none';}
 }
 async function loadPublic(){
   pub=await api('/api/public');
@@ -2221,7 +2238,7 @@ async function loadPublic(){
   
   updateSisterSite(pub);
   {const rb=$('#rankingBtn'); if(rb)rb.classList.toggle('hidden',pub.rankingEnabled===false);}
-  renderShopIcon(pub.shop.icon||'',pub.shop.name||'');
+  renderShopIcon(pub.shop.icon||'',pub.shop.name||'',pub.shop.headerDisplay);
   renderLegal();
   const dmNames=pub.deliveryMethods.map(d=>d.name).join('／');
   $('#shopInfo').innerHTML=`所在地：${esc(pub.shop.address)||'未設定'}<br>営業時間：${esc(pub.shop.hours)||'未設定'}<br>発送元：${esc(pub.shop.originPrefecture||'兵庫県')}${pub.shop.shipFrom&&pub.shop.shipFrom!==pub.shop.originPrefecture?`（${esc(pub.shop.shipFrom)}）`:''}<br>配送方法：${dmNames||'未設定'}${pub.freeShippingThreshold?`<br>${yen(pub.freeShippingThreshold)}以上のご注文で送料無料${pub.deliveryMethods.some(d=>Number(d.packingFee||0)>0)?'（梱包料金は別途かかります）':''}`:''}${pub.shop.legal?`<br>${esc(pub.shop.legal)}`:''}`;
@@ -6654,7 +6671,7 @@ function renderAdminMemberDetail(r){
 /* 店舗情報・送料設定＋配送方法＋Stripe設定 */
 function renderAdminSettings(){
   const s=adminData.settings;
-  $('#sName').value=s.shopName; renderShopIconAdmin(); $('#sAddress').value=s.address; $('#sHours').value=s.hours;
+  $('#sName').value=s.shopName; renderShopIconAdmin(); $('#sHeaderDisplay').value=['logo','logoName','name'].includes(s.headerDisplay)?s.headerDisplay:'logo'; $('#sAddress').value=s.address; $('#sHours').value=s.hours;
   $('#sPhone').value=s.phone||''; $('#sInvoice').value=s.invoiceNumber||'';
   $('#sLegal').value=s.legal; $('#sThankYou').value=s.thankYouMessage||''; $('#sPackingNotice').value=s.packingNotice||''; $('#sShipFrom').value=s.shipFrom;
   $('#sReceiptStoreCopy').checked=s.receiptStoreCopyEnabled!==false; $('#sRegisterReceiptStoreCopy').checked=s.registerReceiptStoreCopyEnabled===true; $('#sRankingEnabled').checked=s.rankingEnabled!==false; $('#sDeliveryTimeSlotEnabled').checked=s.deliveryTimeSlotEnabled!==false;
@@ -6813,6 +6830,35 @@ function shopLogoDataUrl(file){
     img.src=url;
   });
 }
+/* ホーム画面アイコン用の正方形版：白背景512×512にロゴを収めてPNG化する。
+   admin=true は管理画面用：下部に暗色帯＋「管理」文字を付け、ロゴは帯の上に収める */
+function shopLogoSquareDataUrl(file,admin){
+  return new Promise(resolve=>{
+    const url=URL.createObjectURL(file);const img=new Image();
+    img.onload=()=>{
+      try{
+        const S=512,pad=24,band=admin?96:0,availW=S-pad*2,availH=S-band-pad*2;
+        const sc=Math.min(availW/img.naturalWidth,availH/img.naturalHeight);
+        const w=Math.round(img.naturalWidth*sc),h=Math.round(img.naturalHeight*sc);
+        const cv=document.createElement('canvas');cv.width=S;cv.height=S;
+        const ctx=cv.getContext('2d');
+        ctx.fillStyle='#ffffff';ctx.fillRect(0,0,S,S);
+        ctx.drawImage(img,Math.round((S-w)/2),Math.round((S-band-h)/2),w,h);
+        if(admin){
+          ctx.fillStyle='#222222';ctx.fillRect(0,S-band,S,band);
+          ctx.fillStyle='#c8102e';ctx.fillRect(0,S-band,S,8);
+          ctx.fillStyle='#ffffff';ctx.font='bold 64px system-ui,"Hiragino Sans",sans-serif';
+          ctx.textAlign='center';ctx.textBaseline='middle';
+          ctx.fillText('管理',S/2,S-band/2+6);
+        }
+        URL.revokeObjectURL(url);
+        resolve(cv.toDataURL('image/png'));
+      }catch(e){URL.revokeObjectURL(url);resolve(null);}
+    };
+    img.onerror=()=>{URL.revokeObjectURL(url);resolve(null);};
+    img.src=url;
+  });
+}
 /* SHOP-LOGO-END */
 function renderShopIconAdmin(){
   const url=(adminData&&adminData.settings&&adminData.settings.shopIcon)||'';
@@ -6824,7 +6870,9 @@ $('#sIconSet').onclick=async()=>{
   if(!f){msg('アイコン画像ファイルを選んでください');return;}
   const data=await shopLogoDataUrl(f);
   if(!data){msg('画像を読み込めませんでした。JPEG/PNG画像を選んでください');return;}
-  try{await api('/api/admin/shop-icon',{method:'POST',headers:aHead(),body:JSON.stringify({data})});
+  const squareData=await shopLogoSquareDataUrl(f);
+  const squareAdminData=await shopLogoSquareDataUrl(f,true);
+  try{await api('/api/admin/shop-icon',{method:'POST',headers:aHead(),body:JSON.stringify({data,squareData,squareAdminData})});
     $('#sIconFile').value='';msg('店舗アイコンを設定しました',1);reloadAdminKeepingPlace();loadPublic();}catch(e){msg(e.message);}
 };
 $('#sIconDel').onclick=async()=>{
@@ -6834,7 +6882,7 @@ $('#sIconDel').onclick=async()=>{
 };
 $('#sSave').onclick=async()=>{
   try{
-    await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value.trim(),address:$('#sAddress').value,hours:$('#sHours').value,phone:$('#sPhone').value.trim(),invoiceNumber:$('#sInvoice').value.trim(),legal:$('#sLegal').value,thankYouMessage:$('#sThankYou').value,packingNotice:$('#sPackingNotice').value,receiptStoreCopyEnabled:$('#sReceiptStoreCopy').checked,registerReceiptStoreCopyEnabled:$('#sRegisterReceiptStoreCopy').checked,rankingEnabled:$('#sRankingEnabled').checked,deliveryTimeSlotEnabled:$('#sDeliveryTimeSlotEnabled').checked,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0),smallDeliveryTotalQtyThreshold:Number($('#sSmallTotalTh').value||0),sizeUpEnabled:$('#sSizeUpEnabled').checked,unpaidOrderExpiryHours:Number($('#sUnpaidExpiryHours').value||48),stripeFeeRatePercent:Number($('#sStripeFeeRate').value||0),taxMode:$('#sTaxMode').value,pointsEnabled:$('#sPointsEnabled').checked,pointEarnAmount:Number($('#sPointEarnAmount').value||0),pointEarnPoints:Number($('#sPointEarnPoints').value||0),onlinePointsEarnEnabled:$('#sOnlinePointsEarn').checked,onlinePointsRedeemEnabled:$('#sOnlinePointsRedeem').checked,pointRedeemMin:Number($('#sPointRedeemMin').value||0),pointRedeemMaxPercent:Number($('#sPointRedeemMaxPercent').value||0)})});
+    await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value.trim(),headerDisplay:$('#sHeaderDisplay').value,address:$('#sAddress').value,hours:$('#sHours').value,phone:$('#sPhone').value.trim(),invoiceNumber:$('#sInvoice').value.trim(),legal:$('#sLegal').value,thankYouMessage:$('#sThankYou').value,packingNotice:$('#sPackingNotice').value,receiptStoreCopyEnabled:$('#sReceiptStoreCopy').checked,registerReceiptStoreCopyEnabled:$('#sRegisterReceiptStoreCopy').checked,rankingEnabled:$('#sRankingEnabled').checked,deliveryTimeSlotEnabled:$('#sDeliveryTimeSlotEnabled').checked,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0),smallDeliveryTotalQtyThreshold:Number($('#sSmallTotalTh').value||0),sizeUpEnabled:$('#sSizeUpEnabled').checked,unpaidOrderExpiryHours:Number($('#sUnpaidExpiryHours').value||48),stripeFeeRatePercent:Number($('#sStripeFeeRate').value||0),taxMode:$('#sTaxMode').value,pointsEnabled:$('#sPointsEnabled').checked,pointEarnAmount:Number($('#sPointEarnAmount').value||0),pointEarnPoints:Number($('#sPointEarnPoints').value||0),onlinePointsEarnEnabled:$('#sOnlinePointsEarn').checked,onlinePointsRedeemEnabled:$('#sOnlinePointsRedeem').checked,pointRedeemMin:Number($('#sPointRedeemMin').value||0),pointRedeemMaxPercent:Number($('#sPointRedeemMaxPercent').value||0)})});
     msg('設定を保存しました',1); reloadAdminKeepingPlace(); loadPublic();
   }catch(e){msg(e.message);}
 };
