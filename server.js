@@ -648,7 +648,7 @@ function registerReceiptStoreCopyEnabled() {
 function defaultDB() {
   return {
     settings: {
-      shopName: 'カードショップ', shopIcon: '', taxMode: 'incl', address: '', hours: '',
+      shopName: 'カードショップ', shopIcon: '', headerDisplay: 'logo', /* ヘッダー表示 logo/logoName/name、初期値ロゴのみ */ taxMode: 'incl', address: '', hours: '',
       phone: '',           // 電話番号（領収書の発行者情報に使う。任意）
       invoiceNumber: '',   // インボイス登録番号（適格請求書発行事業者・任意。設定時のみ領収書に表示）
       legal: '',           // 特定商取引法に基づく表示に使う情報（販売業者名・責任者・連絡先など）
@@ -884,6 +884,8 @@ function loadDB() {
     if (typeof db.settings.emailVerifyOnRegister !== 'boolean') db.settings.emailVerifyOnRegister = true;
     // ランキング表示は後から追加した項目。旧データ・不正値は初期値（有効）にする
     if (typeof db.settings.rankingEnabled !== 'boolean') db.settings.rankingEnabled = true;
+    // ヘッダー表示は後から追加した項目。旧データ・不正値は初期値（ロゴのみ）にする
+    if (!['logo', 'logoName', 'name'].includes(db.settings.headerDisplay)) db.settings.headerDisplay = 'logo';
     // 配送希望時間帯の受付も後から追加した項目。旧データ・不正値は初期値（有効）にする
     if (typeof db.settings.deliveryTimeSlotEnabled !== 'boolean') db.settings.deliveryTimeSlotEnabled = true;
     ensurePendingRegistrations(); // 仮登録（認証コード待ち）の正規化・期限切れ破棄
@@ -2926,6 +2928,7 @@ const RANKING_TYPES = {
   pointsEarned: { label: 'ポイント獲得数', unit: 'pt' },
 };
 function rankingEnabled() { return !db || !db.settings || db.settings.rankingEnabled !== false; }
+function headerDisplay() { const v = db && db.settings && db.settings.headerDisplay; return ['logo', 'logoName', 'name'].includes(v) ? v : 'logo'; }
 function rankingJstMonth(iso) {
   const t = Date.parse(iso || '');
   return Number.isFinite(t) ? new Date(t + 9 * 60 * 60 * 1000).toISOString().slice(0, 7) : null;
@@ -3679,6 +3682,7 @@ const EMAIL_EVENTS = [
 { key: 'additionalCharge', label: '追加請求の作成'},
 { key: 'orderAutoCancelled', label: '強制キャンセル'},
 { key: 'lotteryResult', label: '抽選結果'},
+{ key: 'memberRegistered', label: '会員登録完了'},
 ];
 const EMAIL_EVENT_KEYS = EMAIL_EVENTS.map((e) => e.key);
 function defaultEmailSettings() {
@@ -4156,6 +4160,21 @@ return String((order && order.customer && order.customer.email) || '');
 function orderItemsText(order) {
 return (order.items || []).map((it) => '・' + it.name + ' ×' + it.qty + '（' + emailYen(it.unitPrice) + '）').join('\n');
 }
+/* 会員登録完了（登録ありがとう）メール。completeRegistration 経由の本登録のみで送り、
+相手サイトからの自動作成（会員同期）では送らない（二重送信防止）。
+パスワード等の機密情報は含めない。サイトURLは queueEmail のフッターで付く */
+function emailMemberRegistered(member) {
+const shop = db.settings.shopName || 'カードショップ';
+queueEmail({
+event: 'memberRegistered', to: member.email,
+subject: '会員登録ありがとうございます（' + shop + '）',
+text: (member.name ? member.name + ' 様\n\n' : '') + '会員登録ありがとうございます。登録が完了しました。\n\n'
++ '会員番号：' + (member.memberNumber || '') + '\n'
++ '\nお買い物でポイントが貯まり、購入実績に応じてランクが上がります。ランクが上がるほどお得になります。'
++ '\nポイント残高・ランク・注文状況はサイトのマイページからご確認いただけます。'
++ '\n\n今後ともよろしくお願いいたします。',
+});
+}
 function emailOrderReceived(order) {
 const shop = db.settings.shopName || 'カードショップ';
 const text = 'ご注文ありがとうございます。\n\n注文番号：' + order.number + '\n'
@@ -4170,12 +4189,33 @@ queueAdminEmail('orderReceived', '新しい注文 ' + order.number,
 + (deliveryTimeSlotText(order)? '\n' + deliveryTimeSlotText(order): '')
 + '\n管理画面でご確認ください。');
 }
+/* 支払い完了メール（購入明細）。ポイント付与・ランクアップは別メールにせず
+この明細に同梱する（メールが増えすぎるため）。呼び出し側は全て
+grantOnlineOrderPoints の後に呼ぶので、付与分・残高は確定後の値。
+ランクアップは「この注文を除いたランク」と現在のランクの比較で判定する。
+ゲスト・付与なしの場合はポイント行を出さない */
 function emailOrderPaid(order) {
 const shop = db.settings.shopName || 'カードショップ';
+let pointText = '';
+const member = orderMember(order);
+if (member) {
+const granted = (!order.pointsGrantRevokedAt && Number(order.pointsGranted) > 0) ? Number(order.pointsGranted) : 0;
+if (granted > 0) {
+pointText += '\n今回付与されたポイント：' + granted.toLocaleString('ja-JP') + ' pt'
++ '\n現在のポイント残高：' + pointBalanceOf(member.id).toLocaleString('ja-JP') + ' pt';
+}
+const before = rankForMember(member.id, order.id);
+const after = rankForMember(member.id);
+if (after.level > before.level) {
+pointText += '\n\nおめでとうございます！会員ランクが「' + rankDisplayName(after.tier) + '」に上がりました。';
+}
+}
 queueEmail({
 event: 'orderPaid', to: orderCustomerEmail(order),
 subject: '\u3010' + shop + '\u3011お支払いを確認しました（' + order.number + '）',
-text: 'お支払いありがとうございます。入金を確認しました。\n\n注文番号：' + order.number + '\n合計：' + emailYen(order.total)
+text: 'お支払いありがとうございます。入金を確認しました。\n\n注文番号：' + order.number + '\n'
++ orderItemsText(order) + '\n合計：' + emailYen(order.total)
++ (pointText ? '\n' + pointText : '')
 + '\n\n発送の準備ができましたら、あらためてお知らせいたします。',
 });
 }
@@ -5161,7 +5201,7 @@ route('GET', '/api/public', async (req, res) => {
   const s = db.settings;
   send(res, 200, {
     ok: true,
-    shop: { name: s.shopName, icon: imageUrlOrEmpty(s.shopIcon), taxMode: taxModeOf(s.taxMode), address: s.address, hours: s.hours, legal: s.legal, shipFrom: s.shipFrom, originPrefecture: s.originPrefecture || '兵庫県', thankYouMessage: thankYouMessage(), packingNotice: packingNotice(), sisterSiteUrl: linkSettings().peerUrl || '', memberLinkEnabled: linkConfigured() && linkSettings().memberEnabled },
+    shop: { name: s.shopName, icon: imageUrlOrEmpty(s.shopIcon), headerDisplay: headerDisplay(), taxMode: taxModeOf(s.taxMode), address: s.address, hours: s.hours, legal: s.legal, shipFrom: s.shipFrom, originPrefecture: s.originPrefecture || '兵庫県', thankYouMessage: thankYouMessage(), packingNotice: packingNotice(), sisterSiteUrl: linkSettings().peerUrl || '', memberLinkEnabled: linkConfigured() && linkSettings().memberEnabled },
     thankYouMessage: thankYouMessage(), // お礼メッセージ（注文完了画面・注文詳細の表示用）
     packingNotice: packingNotice(), // 梱包についてのお知らせ（注文画面・注文詳細・利用規約・商品詳細の表示用）
     deliveryMethods: activeDeliveryMethods().map(deliveryMethodPublic),
@@ -5203,6 +5243,7 @@ function completeRegistration(profile, emailVerifiedAt) {
     withdrawn: false, withdrawnAt: null,
   };
   db.members.push(m); saveDB();
+  emailMemberRegistered(m); // 登録完了メール（認証コード確認後・認証なし登録の両方。相手サイト自動作成では通らない）
   linkEnqueueProfile(m);
   linkEnqueueMemberUpsert(m, 'register'); // 会員アカウント統一（認証コード確認後の登録もここを通る）
   return m;
@@ -6587,6 +6628,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.settings.autoCancelThreadsCompletedMigrated = true; // 強制キャンセル注文のメッセージ完了移行も済んだものとして扱う（再オープン分を完了へ戻さない）
   db.settings.thankYouMessage = DEFAULT_THANK_YOU_MESSAGE; // お礼メッセージも初期文に戻す
   db.settings.packingNotice = DEFAULT_PACKING_NOTICE; // 梱包についてのお知らせも初期文に戻す
+  db.settings.headerDisplay = 'logo'; // ヘッダー表示も初期値（ロゴのみ）に戻す（複製用リセットでは設定として残す）
   db.settings.rankingEnabled = true; // ランキング表示も初期値（有効）に戻す（会員の非表示設定は会員ごと消える／データ保持時はそのまま）
   db.settings.deliveryTimeSlotEnabled = true; // 配送希望時間帯の受付も初期値（有効）に戻す（過去注文の希望は注文データに残る）
   db.settings.receiptStoreCopyEnabled = true; // 領収書の店用控えも初期値（有効＝2枚）に戻す
@@ -7174,7 +7216,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
     orders: [...db.orders].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(orderAdminView),
     members: db.members.map(adminMemberView),
     settings: {
-      shopName: s.shopName, shopIcon: imageUrlOrEmpty(s.shopIcon), taxMode: taxModeOf(s.taxMode), address: s.address, hours: s.hours, phone: s.phone || '', invoiceNumber: s.invoiceNumber || '', legal: s.legal, shipFrom: s.shipFrom,
+      shopName: s.shopName, shopIcon: imageUrlOrEmpty(s.shopIcon), headerDisplay: headerDisplay(), taxMode: taxModeOf(s.taxMode), address: s.address, hours: s.hours, phone: s.phone || '', invoiceNumber: s.invoiceNumber || '', legal: s.legal, shipFrom: s.shipFrom,
       originPrefecture: s.originPrefecture || '兵庫県',
       freeShippingThreshold: yen(s.freeShippingThreshold),
       smallDeliveryTotalQtyThreshold: Number.isInteger(s.smallDeliveryTotalQtyThreshold) ? s.smallDeliveryTotalQtyThreshold : 0,
@@ -8492,6 +8534,8 @@ route('DELETE', '/api/admin/shop-icon', async (req, res) => {
 route('PUT', '/api/admin/settings', async (req, res) => {
   if (!needAdmin(req, res)) return;
   const b = await readBody(req);
+  if (b.headerDisplay !== undefined && !['logo', 'logoName', 'name'].includes(b.headerDisplay)) return send(res, 400, { ok: false, error: 'ヘッダー表示の設定が不正です' });
+  if (b.headerDisplay !== undefined) db.settings.headerDisplay = b.headerDisplay;
   for (const k of ['shopName', 'address', 'hours', 'phone', 'invoiceNumber', 'legal', 'shipFrom']) if (b[k] !== undefined) db.settings[k] = b[k];
   if (typeof db.settings.shopName === 'string') db.settings.shopName = db.settings.shopName.trim();
   if (b.originPrefecture !== undefined) {
