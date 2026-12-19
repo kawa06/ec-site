@@ -274,9 +274,10 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ink);box
 /* 店名ヘッダー行（リスト画面） */
 .shopHead{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0 2px}
 .shopHead .shopName{font-size:20px;font-weight:800;color:var(--ink);cursor:pointer;line-height:1.3}
-.shopHead .shopNameWrap{display:flex;align-items:center;gap:8px;min-width:0}
-.shopIcon{height:40px;width:auto;max-width:180px;border-radius:8px;object-fit:contain;flex:none;border:1px solid var(--line);background:#fff}
-.shopIconPreview{height:56px;width:auto;max-width:240px;border-radius:8px;object-fit:contain;border:1px solid var(--line);background:#fff;vertical-align:middle}
+.shopHead .shopNameWrap{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 auto;overflow:hidden}
+.shopIcon{height:48px;width:auto;max-width:220px;object-fit:contain;flex:0 1 auto;min-width:0;cursor:pointer}
+.shopIcon.logoOnly{height:64px;max-width:280px}
+.shopIconPreview{height:64px;width:auto;max-width:280px;object-fit:contain;vertical-align:middle}
 /* ランクアイコン（ランク名の横。未設定時は表示しない） */
 .rankIcon{width:20px;height:20px;border-radius:50%;object-fit:cover;vertical-align:-4px;margin-right:4px;border:1px solid var(--line);background:#fff}
 .rankIconLg{width:28px;height:28px;vertical-align:-7px}
@@ -378,7 +379,7 @@ img.detail{width:100%;max-width:380px;aspect-ratio:63/88;object-fit:contain;disp
    バーコードはスマホ画面から店頭リーダーで読めるよう横幅いっぱいに大きく出す */
 .memberCard{background:#fff;border:1px solid var(--line);border-radius:8px;padding:16px;margin:0 0 12px;text-align:center}
 .memberCardShop{display:flex;align-items:center;justify-content:center;gap:8px;font-size:17px;font-weight:800;color:var(--mc-ink,var(--ink))}
-.memberCardShop img{height:36px;width:auto;max-width:150px;border-radius:8px;object-fit:contain;border:1px solid var(--line);background:#fff}
+.memberCardShop img{height:44px;width:auto;max-width:200px;object-fit:contain}
 .memberCardLabel{font-size:12px;color:var(--mc-sub,var(--mut));letter-spacing:.2em;margin-top:2px}
 .memberCardName{font-size:17px;font-weight:700;color:var(--mc-ink,var(--ink));margin:10px 0 4px}
 .memberCardRank{display:inline-block;background:var(--mc-badge-bg,var(--acc-soft));color:var(--mc-badge-ink,var(--acc));border-radius:4px;padding:2px 10px;font-size:13px;font-weight:700;margin:0 0 6px}
@@ -1314,8 +1315,8 @@ tr.memberExact td{background:var(--acc-soft)}
       <div id="aSecSettings">
         <h3>店舗情報・送料設定</h3>
         <div class="card">
-          <label>店名</label><input id="sName">
-          <label>店舗アイコン・ロゴ（店名の横に表示。横長ロゴもそのまま使えます。未設定なら店名のみ表示）</label>
+          <label>店名（ロゴ画像だけを表示する場合は空欄でOK）</label><input id="sName" placeholder="空欄＋ロゴ画像＝画像のみ表示">
+          <label>店舗アイコン・ロゴ（そのまま店名として表示できます。店名を空欄にすると画像だけ大きく表示。枠は付きません）</label>
           <div class="row" style="align-items:center"><span id="sIconPreview"></span><input id="sIconFile" type="file" accept="image/jpeg,image/png" style="flex:1"></div>
           <div class="row"><button type="button" class="btn" id="sIconSet">アイコン・ロゴを設定</button><button type="button" class="btn hidden" id="sIconDel">アイコンを削除</button></div>
           <p class="mut">JPEG/PNG。横長のロゴも切り取らず、そのままの縦横比で保存されます（大きい画像は自動で縮小）。</p>
@@ -1967,9 +1968,9 @@ function rankCardTiers(){if(pub&&Array.isArray(pub.rankTiers)&&pub.rankTiers.len
 function memberCardHtml(member){
   if(!member||!member.memberNumber)return `<div class="card">${esc(member?member.name:'')} 様（${esc(member?member.email:'')})</div>`;
   const shop=(typeof pub!=='undefined'&&pub&&pub.shop)?pub.shop:{};
-  const icon=shop.icon?`<img src="${esc(shop.icon)}" alt="">`:'';
+  const icon=shop.icon?`<img src="${esc(shop.icon)}" alt="${esc(shop.name||'ショップロゴ')}">`:'';
   return `<div class="memberCard ${rankCardClass(memberRankLevel(member),rankCardTiers().length)}">
-    <div class="memberCardShop">${icon}<span>${esc(shop.name||'')}</span></div>
+    <div class="memberCardShop">${icon}${String(shop.name||'').trim()?`<span>${esc(shop.name)}</span>`:''}</div>
     <div class="memberCardLabel">会員証</div>
     <div class="memberCardName">${esc(member.name)} 様</div>
     ${member.rank&&member.rank.tier?`<div class="memberCardRank">ランク：${rankIconHtml(member.rank.tier)}${esc(rankDisplayName(member.rank.tier))}</div>`:''}
@@ -2198,23 +2199,30 @@ function renderLegal(){
 }
 /* 店舗アイコンをお客様画面の店名の左に表示する。未設定なら要素自体を作らず、
    店名のみの従来レイアウトのまま（余白も生じない） */
-function renderShopIcon(url){
+function renderShopIcon(url,name){
   const wrap=$('#shopNameWrap'); if(!wrap)return;
+  const nm=String(name==null?'':name).trim();
   let img=$('#shopIconImg');
+  const tsn=$('#topShopName');
   if(url){
-    if(!img){img=document.createElement('img');img.id='shopIconImg';img.className='shopIcon';img.alt='';wrap.insertBefore(img,wrap.firstChild);}
-    img.src=url;
-  }else if(img)img.remove();
+    if(!img){img=document.createElement('img');img.id='shopIconImg';img.onclick=()=>show('list');wrap.insertBefore(img,wrap.firstChild);}
+    img.className='shopIcon'+(nm?'':' logoOnly');
+    img.alt=nm||'ショップロゴ'; img.src=url;
+    if(tsn){tsn.textContent=nm;tsn.style.display=nm?'':'none';}
+  }else{
+    if(img)img.remove();
+    if(tsn){tsn.textContent=nm||'カードショップ';tsn.style.display='';}
+  }
 }
 async function loadPublic(){
   pub=await api('/api/public');
   updateRegVerifyNote();
-  $('#shopTitle').textContent=pub.shop.name+' トレカ販売';
-  $('#footShop').textContent=pub.shop.name;
-  const tsn=$('#topShopName'); if(tsn)tsn.textContent=pub.shop.name;
+  {const nm=String(pub.shop.name||'').trim();$('#shopTitle').textContent=nm?nm+' トレカ販売':'トレカ販売';}
+  $('#footShop').textContent=String(pub.shop.name||'').trim();
+  
   updateSisterSite(pub);
   {const rb=$('#rankingBtn'); if(rb)rb.classList.toggle('hidden',pub.rankingEnabled===false);}
-  renderShopIcon(pub.shop.icon||'');
+  renderShopIcon(pub.shop.icon||'',pub.shop.name||'');
   renderLegal();
   const dmNames=pub.deliveryMethods.map(d=>d.name).join('／');
   $('#shopInfo').innerHTML=`所在地：${esc(pub.shop.address)||'未設定'}<br>営業時間：${esc(pub.shop.hours)||'未設定'}<br>発送元：${esc(pub.shop.originPrefecture||'兵庫県')}${pub.shop.shipFrom&&pub.shop.shipFrom!==pub.shop.originPrefecture?`（${esc(pub.shop.shipFrom)}）`:''}<br>配送方法：${dmNames||'未設定'}${pub.freeShippingThreshold?`<br>${yen(pub.freeShippingThreshold)}以上のご注文で送料無料${pub.deliveryMethods.some(d=>Number(d.packingFee||0)>0)?'（梱包料金は別途かかります）':''}`:''}${pub.shop.legal?`<br>${esc(pub.shop.legal)}`:''}`;
@@ -6827,7 +6835,7 @@ $('#sIconDel').onclick=async()=>{
 };
 $('#sSave').onclick=async()=>{
   try{
-    await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddress').value,hours:$('#sHours').value,phone:$('#sPhone').value.trim(),invoiceNumber:$('#sInvoice').value.trim(),legal:$('#sLegal').value,thankYouMessage:$('#sThankYou').value,packingNotice:$('#sPackingNotice').value,receiptStoreCopyEnabled:$('#sReceiptStoreCopy').checked,registerReceiptStoreCopyEnabled:$('#sRegisterReceiptStoreCopy').checked,rankingEnabled:$('#sRankingEnabled').checked,deliveryTimeSlotEnabled:$('#sDeliveryTimeSlotEnabled').checked,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0),smallDeliveryTotalQtyThreshold:Number($('#sSmallTotalTh').value||0),sizeUpEnabled:$('#sSizeUpEnabled').checked,unpaidOrderExpiryHours:Number($('#sUnpaidExpiryHours').value||48),stripeFeeRatePercent:Number($('#sStripeFeeRate').value||0),taxMode:$('#sTaxMode').value,pointsEnabled:$('#sPointsEnabled').checked,pointEarnAmount:Number($('#sPointEarnAmount').value||0),pointEarnPoints:Number($('#sPointEarnPoints').value||0),onlinePointsEarnEnabled:$('#sOnlinePointsEarn').checked,onlinePointsRedeemEnabled:$('#sOnlinePointsRedeem').checked,pointRedeemMin:Number($('#sPointRedeemMin').value||0),pointRedeemMaxPercent:Number($('#sPointRedeemMaxPercent').value||0)})});
+    await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value.trim(),address:$('#sAddress').value,hours:$('#sHours').value,phone:$('#sPhone').value.trim(),invoiceNumber:$('#sInvoice').value.trim(),legal:$('#sLegal').value,thankYouMessage:$('#sThankYou').value,packingNotice:$('#sPackingNotice').value,receiptStoreCopyEnabled:$('#sReceiptStoreCopy').checked,registerReceiptStoreCopyEnabled:$('#sRegisterReceiptStoreCopy').checked,rankingEnabled:$('#sRankingEnabled').checked,deliveryTimeSlotEnabled:$('#sDeliveryTimeSlotEnabled').checked,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0),smallDeliveryTotalQtyThreshold:Number($('#sSmallTotalTh').value||0),sizeUpEnabled:$('#sSizeUpEnabled').checked,unpaidOrderExpiryHours:Number($('#sUnpaidExpiryHours').value||48),stripeFeeRatePercent:Number($('#sStripeFeeRate').value||0),taxMode:$('#sTaxMode').value,pointsEnabled:$('#sPointsEnabled').checked,pointEarnAmount:Number($('#sPointEarnAmount').value||0),pointEarnPoints:Number($('#sPointEarnPoints').value||0),onlinePointsEarnEnabled:$('#sOnlinePointsEarn').checked,onlinePointsRedeemEnabled:$('#sOnlinePointsRedeem').checked,pointRedeemMin:Number($('#sPointRedeemMin').value||0),pointRedeemMaxPercent:Number($('#sPointRedeemMaxPercent').value||0)})});
     msg('設定を保存しました',1); reloadAdminKeepingPlace(); loadPublic();
   }catch(e){msg(e.message);}
 };
