@@ -8493,6 +8493,7 @@ route('PUT', '/api/admin/settings', async (req, res) => {
   if (!needAdmin(req, res)) return;
   const b = await readBody(req);
   for (const k of ['shopName', 'address', 'hours', 'phone', 'invoiceNumber', 'legal', 'shipFrom']) if (b[k] !== undefined) db.settings[k] = b[k];
+  if (typeof db.settings.shopName === 'string') db.settings.shopName = db.settings.shopName.trim();
   if (b.originPrefecture !== undefined) {
     if (!PREFECTURES.includes(b.originPrefecture)) return send(res, 400, { ok: false, error: '発送元都道府県が不正です' });
     db.settings.originPrefecture = b.originPrefecture;
