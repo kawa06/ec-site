@@ -9,7 +9,9 @@
 <link rel="manifest" href="/manifest.json" id="manifestLink">
 <script>/* #shop-admin からホーム画面に追加したら管理用アイコン（ロゴ＋「管理」帯）になるよう、
    読み込み直後にリンク先を切り替える（iOSは追加時点のapple-touch-iconを読む） */
-function applyHomeIconLinks(){var admin=location.hash==='#shop-admin';
+function isShopAdminPath(){return location.pathname==='/shop-admin'||location.pathname==='/shop-admin/';}
+if(isShopAdminPath()&&location.hash!=='#shop-admin'){try{history.replaceState(null,'',location.pathname+location.search+'#shop-admin');}catch(e){location.hash='shop-admin';}}
+function applyHomeIconLinks(){var admin=location.hash==='#shop-admin'||isShopAdminPath();
 var f=document.getElementById('faviconLink');if(f)f.href=admin?'/icon-admin-192.png':'/icon-192.png';
 var a=document.getElementById('appleTouchIconLink');if(a)a.href=admin?'/apple-touch-icon-admin.png':'/apple-touch-icon.png';
 var m=document.getElementById('manifestLink');if(m)m.href=admin?'/manifest-admin.json':'/manifest.json';}
@@ -8040,7 +8042,7 @@ loadPublic().then(async ()=>{
       msg('ログインしました',1); show('mypage'); return;
     }catch(e){msg('自動ログインできませんでした。ログイン画面からログインしてください');}
   }
-  if(location.hash==='#shop-admin')show('admin');
+  if(location.hash==='#shop-admin'||isShopAdminPath())show('admin');
   else if(!hadPaid)show('list');
 });
 window.addEventListener('hashchange',()=>{ if(location.hash==='#shop-admin') show('admin'); });
