@@ -2945,7 +2945,26 @@ async function refreshAuctionDetail(){
     }else if(a.status==='開催前'){
       actionHtml=`<p class="mut">この出品は ${fmtDate(a.startsAt)} から開始します。</p>`;
     }else{
-      actionHtml=`<p><b>このオークションは終了しました。</b>${a.winner?`<br>落札者：${esc(a.winner)} 様 ／ 落札額：${yen(a.currentPrice)}`:''}</p>`;
+      /* 終了後：落札者本人には購入手続きボタンを出す（公開APIは落札者を特定しないため、
+         会員用APIで自分の落札かを確認する。マイページの導線と同じ openPrizeCheckout を使う） */
+      let mine=null;
+      if(a.winner&&memberToken){
+        try{const mr=await api('/api/member/auctions',{headers:mHead()});mine=(mr.auctions||[]).find(e=>e.id===id)||null;}catch(e){mine=null;}
+      }
+      const expired=mine&&mine.prizeExpiresAt&&Date.now()>=new Date(mine.prizeExpiresAt).getTime();
+      if(mine&&mine.winner&&!mine.orderNumber&&!expired){
+        actionHtml=`<div class="card" style="background:#faf8f3"><p style="margin:0"><b>落札おめでとうございます！</b><br>落札額：${yen(mine.prizePrice||a.currentPrice)}${itemTaxExcl({taxMode:mine.prizeTaxMode})?'（税別）':''}${mine.prizeExpiresAt?`<br>購入期限：${fmtDate(mine.prizeExpiresAt)} まで`:''}</p>
+          <p style="margin:10px 0 0"><button class="btn primary" id="winnerBuyBtn" style="font-size:17px;padding:12px 20px">落札商品を購入する</button></p></div>`;
+      }else if(mine&&mine.winner&&mine.orderNumber){
+        actionHtml=`<p><b>このオークションは終了しました。</b><br>落札・購入手続き完了（注文番号：${esc(mine.orderNumber)}）</p>`;
+      }else if(mine&&mine.winner&&expired){
+        actionHtml=`<p><b>このオークションは終了しました。</b><br>購入期限（${fmtDate(mine.prizeExpiresAt)}）を過ぎています。店舗へお問い合わせください。</p>`;
+      }else if(a.winner&&!memberToken){
+        actionHtml=`<div class="card" style="background:#faf8f3"><p style="margin:0"><b>このオークションは終了しました。</b><br>落札者：${esc(a.winner)} 様 ／ 落札額：${yen(a.currentPrice)}<br>落札された方は、落札した会員でログインすると購入手続きができます。</p><p style="margin:8px 0 0"><button class="btn primary" onclick="show('auth')">会員登録／ログインへ</button></p></div>`;
+      }else{
+        actionHtml=`<p><b>このオークションは終了しました。</b>${a.winner?`<br>落札者：${esc(a.winner)} 様 ／ 落札額：${yen(a.currentPrice)}<br><span class="mut">購入手続きは落札者本人だけができます。</span>`:''}</p>`;
+      }
+      var winnerEntry=mine;
     }
     box.innerHTML=`<div class="card">
       ${a.image?`<img class="detail" src="${a.image}" alt="">`:''}
@@ -2961,6 +2980,8 @@ async function refreshAuctionDetail(){
       <h3>入札履歴</h3>
       ${bidsHtml}
     </div>`;
+    const winnerBuyBtn=$('#winnerBuyBtn');
+    if(winnerBuyBtn&&typeof winnerEntry!=='undefined'&&winnerEntry)winnerBuyBtn.onclick=()=>openPrizeCheckout(winnerEntry);
     const bidBtn=$('#bidBtn');
     if(bidBtn)bidBtn.onclick=async()=>{
       const amount=Number($('#bidAmount').value);
