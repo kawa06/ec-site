@@ -7,15 +7,22 @@
 <link rel="icon" type="image/png" href="/icon-192.png" id="faviconLink">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" id="appleTouchIconLink">
 <link rel="manifest" href="/manifest.json" id="manifestLink">
-<script>/* #shop-admin からホーム画面に追加したら管理用アイコン（ロゴ＋「管理」帯）になるよう、
-   読み込み直後にリンク先を切り替える（iOSは追加時点のapple-touch-iconを読む） */
-function isShopAdminPath(){return location.pathname==='/shop-admin'||location.pathname==='/shop-admin/';}
+<script>/* 管理画面判定。/shop-admin 配信時はサーバーが __SHOP_ADMIN__ を true に書き換え、
+   manifest/apple-touch-icon も管理用に差し替えたHTMLを返す（§79。iOSはJS差し替え前の
+   通常manifest start_url=/ を読んでしまうため、静的HTMLの時点で管理用にしておく）。
+   #shop-admin 経由の場合は従来どおり下のscriptでリンクを切り替える */
+window.__SHOP_ADMIN__=false;
+function isShopAdminPath(){return window.__SHOP_ADMIN__===true||location.pathname==='/shop-admin'||location.pathname==='/shop-admin/';}
+if(isShopAdminPath())document.documentElement.classList.add('shop-admin-boot');
 if(isShopAdminPath()&&location.hash!=='#shop-admin'){try{history.replaceState(null,'',location.pathname+location.search+'#shop-admin');}catch(e){location.hash='shop-admin';}}
 function applyHomeIconLinks(){var admin=location.hash==='#shop-admin'||isShopAdminPath();
 var f=document.getElementById('faviconLink');if(f)f.href=admin?'/icon-admin-192.png':'/icon-192.png';
 var a=document.getElementById('appleTouchIconLink');if(a)a.href=admin?'/apple-touch-icon-admin.png':'/apple-touch-icon.png';
 var m=document.getElementById('manifestLink');if(m)m.href=admin?'/manifest-admin.json':'/manifest.json';}
 applyHomeIconLinks();window.addEventListener('hashchange',applyHomeIconLinks);</script>
+<style>/* 管理画面起動時は一覧を一瞬でも出さない（最初のshow()で解除） */
+html.shop-admin-boot #view-list{display:none!important}
+html.shop-admin-boot #view-admin{display:block!important}</style>
 <meta name="theme-color" content="#c8102e">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2123,6 +2130,7 @@ function myPointsHtml(points){
 }
 
 function show(view){
+  document.documentElement.classList.remove('shop-admin-boot');
   document.querySelectorAll('main>section').forEach(s=>s.classList.add('hidden'));
   $('#view-'+view).classList.remove('hidden'); msg('');
   closeDrawer();
@@ -8030,7 +8038,11 @@ async function handleStripeReturn(){
 const ssoHashMatch=location.hash.match(/^#sso=([0-9a-f]{64})$/);
 const ssoToken=ssoHashMatch?ssoHashMatch[1]:'';
 if(ssoToken)history.replaceState(null,'',location.pathname+location.search);
+/* 管理画面は公開データ取得を待たず即表示する（取得失敗・遅延でも一覧に落ちない。§79） */
+const bootAdmin=location.hash==='#shop-admin'||isShopAdminPath();
+if(bootAdmin)show('admin');
 loadPublic().then(async ()=>{
+  if(bootAdmin)return; /* 即表示済み。再表示で入力中の管理画面を初期化しない */
   const hadPaid=new URLSearchParams(location.search).has('paid');
   await handleStripeReturn();
   if(ssoToken){
@@ -8042,9 +8054,8 @@ loadPublic().then(async ()=>{
       msg('ログインしました',1); show('mypage'); return;
     }catch(e){msg('自動ログインできませんでした。ログイン画面からログインしてください');}
   }
-  if(location.hash==='#shop-admin'||isShopAdminPath())show('admin');
-  else if(!hadPaid)show('list');
-});
+  if(!hadPaid)show('list');
+}).catch(()=>{if(!bootAdmin)show('list');});
 window.addEventListener('hashchange',()=>{ if(location.hash==='#shop-admin') show('admin'); });
 </script>
 </body>
