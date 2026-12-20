@@ -10150,7 +10150,7 @@ function serveManifest(req, res, admin) {
   const baseName = (db.settings && db.settings.shopName && String(db.settings.shopName).trim()) || 'トレカ販売';
   const name = admin ? baseName + '管理' : baseName;
   const body = Buffer.from(JSON.stringify({
-    name, short_name: name, start_url: admin ? '/#shop-admin' : '/', scope: '/', display: 'standalone',
+    name, short_name: name, start_url: admin ? '/shop-admin' : '/', scope: '/', display: 'standalone',
     background_color: '#ffffff', theme_color: admin ? '#222222' : '#c8102e',
     icons: admin ? [
       { src: '/icon-admin-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
@@ -10178,6 +10178,8 @@ const server = http.createServer(async (req, res) => {
     if ((req.method === 'GET' || req.method === 'HEAD') && HOME_ICON_ADMIN_PATHS.has(pathname)) return serveHomeIcon(req, res, true);
     if ((req.method === 'GET' || req.method === 'HEAD') && (pathname === '/manifest.json' || pathname === '/manifest.webmanifest')) return serveManifest(req, res, false);
     if ((req.method === 'GET' || req.method === 'HEAD') && (pathname === '/manifest-admin.json' || pathname === '/manifest-admin.webmanifest')) return serveManifest(req, res, true);
+    /* 管理画面パス：iOSホーム画面アイコンは #shop-admin を落とすため /shop-admin でも開ける */
+    if ((req.method === 'GET' || req.method === 'HEAD') && (pathname === '/shop-admin' || pathname === '/shop-admin/')) return serveIndex(req, res);
     for (const r of routes) {
       if (r.method !== req.method) continue;
       const m = r.re.exec(pathname);
