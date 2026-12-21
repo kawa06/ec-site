@@ -493,6 +493,17 @@ tr.memberExact td{background:var(--acc-soft)}
 .stRecv{background:#fff3e0;color:#b26a00}.stPaid{background:#e6f4ea;color:#137333}
 .stShip{background:#e8f0fe;color:#1a56db}.stDone{background:#eee;color:#666}.stCancel{background:#fdecea;color:#c8102e}
 .bnMsgCount{top:2px;right:calc(50% - 26px)}
+/* お客様へのお知らせ（査定完了・未読・お支払い待ち）：画面上部バナーとマイページ先頭カード。
+   小さい未読バッジだけでは気づきにくいため、金額と次に押すボタンを大きく出す */
+.noticeBanner{background:#fff3f5;border:2px solid var(--acc);border-radius:12px;padding:12px 14px;margin:10px 0}
+.noticeBanner .noticeTitle{font-size:18px;font-weight:800;line-height:1.4}
+.noticeBanner .noticeSub{font-size:15px;margin-top:2px}
+.noticeBanner .btn{width:100%;margin-top:10px;font-size:17px;font-weight:700;padding:14px}
+.noticeCard{background:#fff3f5;border:2px solid var(--acc);border-radius:12px;padding:14px;margin:10px 0}
+.noticeCard .noticeTitle{font-size:20px;font-weight:800;line-height:1.4}
+.noticeCard .noticeAmount{font-size:24px;font-weight:800;margin:4px 0}
+.noticeCard .btn{width:100%;margin-top:10px;font-size:17px;font-weight:700;padding:14px}
+
 .msgComposer{border-top:1px dashed var(--line);margin-top:10px;padding-top:10px}
 /* 追跡番号のカメラ読み取り（店舗管理・注文カード） */
 /* 映像エリアは固定比率で確保する（高さが潰れると映像が細い帯になって
@@ -571,6 +582,7 @@ tr.memberExact td{background:var(--acc-soft)}
 </aside>
 <main>
   <div id="msg"></div>
+  <div id="customerNoticeBanner" class="hidden"></div>
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <!-- 商品リスト -->
@@ -803,6 +815,7 @@ tr.memberExact td{background:var(--acc-soft)}
   <section id="view-mypage" class="hidden">
     <div class="listHead"><h2>マイページ</h2><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
     <p style="margin:0 0 6px"><button class="btn backToList">← 商品リストに戻る</button></p>
+    <div id="myNoticeCard"></div>
     <div id="myInfo"></div>
     <div id="myPoints"></div>
     <h3>いいねした商品</h3>
@@ -2147,6 +2160,7 @@ function show(view){
   if(view==='notices')renderNoticesPage();
   if(view==='inquiry')prefillInquiryForm();
   syncBottomNav(view);
+  if(typeof renderCustomerNotices==='function')renderCustomerNotices();
 }
 document.querySelectorAll('#custNav button[data-view]').forEach(b=>b.onclick=()=>show(b.dataset.view));
 function sisterSiteUrl(pub){
@@ -2267,7 +2281,7 @@ async function loadPublic(){
   document.querySelectorAll('.packingNoteSlot').forEach(el=>el.innerHTML=packingNoticeHtml());
   /* ログイン中なら自分のランクを取得してから商品を描く（ランク制限の購入可否表示用） */
   if(memberToken&&!myMember){
-    try{const r=await api('/api/member/me',{headers:mHead()});myMember=r.member;setCustomerUnreadBadge(r.messageUnreadCount);}
+    try{const r=await api('/api/member/me',{headers:mHead()});myMember=r.member;updateNoticeOrders(r.orders);setCustomerUnreadBadge(r.messageUnreadCount);loadCustomerNotices();}
     catch(e){if(e.status===401){memberToken='';localStorage.removeItem('memberToken');}}
   }
   renderMinRankOptions();
@@ -2794,6 +2808,7 @@ async function loadMyLotteries(){
   const box=$('#myLotteries'); if(!box)return;
   try{
     const r=await api('/api/member/lotteries',{headers:mHead()});
+    updateNoticePrizes('lottery',noticeLotteryPrizes(r.lotteries));
     /* 注文済み・辞退・期限切れになった当選分はカートから外す */
     let prizeChanged=false;
     for(const e of r.lotteries){
@@ -4062,7 +4077,7 @@ function orderHtml(o,allowPay){
     :'お支払い方法は店舗からの案内をお待ちください';
   const unpaidNote=(!o.paid&&o.status!=='キャンセル'&&o.channel!=='store')
     ?`<br><span class="mut">お支払い完了までは在庫は確保されません。売り切れた場合は自動キャンセルとなります。${o.paymentDeadlineAt?`お支払い期限：${fmtDate(o.paymentDeadlineAt)}（期限を過ぎると自動キャンセルとなります）`:''}</span>` :'';
-  return `<div class="card" style="margin-bottom:10px">
+  return `<div class="card" id="myOrder-${escAttr(o.number)}" style="margin-bottom:10px">
     <b>注文番号 ${esc(o.number)}</b> <span class="mut">${fmtDate(o.createdAt)}</span><br>
     ステータス：<b>${esc(o.status)}</b>／ ${payLine}${unpaidNote}<br>
     ${o.channel==='store'?`店頭販売／ 支払い方法：${esc(o.paymentMethod||'現金')}${Number(o.pointsGranted)>0?`／ 付与ポイント：${Number(o.pointsGranted).toLocaleString('ja-JP')}`:''}`:`配送方法：${esc(o.deliveryMethodName||'―')}／ 配送先：${esc(o.customer.prefecture||'')} ${esc(o.customer.address||'')}${deliverySlotLineHtml(o)}`}
@@ -4155,7 +4170,7 @@ $('#loginBtn').onclick=async()=>{
   }catch(e){msg(e.message);}
 };
 $('#logoutBtn').onclick=()=>{
-  memberToken=''; myMember=null; localStorage.removeItem('memberToken'); setCustomerUnreadBadge(0);
+  memberToken=''; myMember=null; localStorage.removeItem('memberToken'); noticeOrderItems=[]; noticePrizeItems=[]; setCustomerUnreadBadge(0,[]);
   cartPrizes={}; saveCartPrizes(); updateCartCount(); // 当選分は会員本人専用のためログアウトでカートから外す
   if(pub)renderProducts();
   msg('ログアウトしました',1); show('list');
@@ -4208,6 +4223,7 @@ async function loadMypage(){
     attachZipFill('pPostal','pPrefecture','pAddress');
     resetWithdrawForm();
     setCustomerUnreadBadge(r.messageUnreadCount);
+    updateNoticeOrders(r.orders);
     $('#myOrders').innerHTML=r.orders.length?r.orders.map(o=>orderHtml(o,true)).join(''):'<p class="mut">注文履歴はまだありません。</p>';
     renderFavoritesInto($('#myFavorites'));
     loadMyMessages();
@@ -4226,6 +4242,7 @@ async function loadMyAuctions(){
   const box=$('#myAuctions'); if(!box)return;
   try{
     const r=await api('/api/member/auctions',{headers:mHead()});
+    updateNoticePrizes('auction',noticeAuctionPrizes(r.auctions));
     if(!r.auctions.length){box.innerHTML='<p class="mut">入札したオークションはまだありません。</p>';return;}
     box.innerHTML='';
     r.auctions.forEach(e=>{
@@ -4309,12 +4326,97 @@ function messageTemplateSubject(key,order){
 }
 /* MESSAGE_TEMPLATE_END */
 
-function setCustomerUnreadBadge(n){
-  n=Number(n||0);
-  const bn=$('#bnMsgCount');
-  if(bn){bn.textContent=n>99?'99+':n;bn.classList.toggle('hidden',!n);}
-  const html=n?`<span class="unreadBadge">${n>99?'99+':n}</span>`:'';
-  ['#drawerMsgBadge','#drawerInquiryBadge','#myMsgBadge'].forEach(q=>{const el=$(q);if(el)el.innerHTML=html;});
+/* ---- お客様へのお知らせ（§102）：未読・お支払い待ち・落札／当選を分かりやすく ----
+   未読メッセージ、未払い注文、追加請求未払い、落札・当選の購入待ちを
+   画面上部バナー・マイページ先頭の大きなカード・下部ナビのバッジ件数で知らせる。
+   注文についてのメッセージが未読でも二重に数えない（注文番号で突き合わせる） */
+var noticeUnreadCount=0, noticeUnreadOrderNumbers=[], noticeOrderItems=[], noticePrizeItems=[];
+function noticeItems(){return noticeOrderItems.concat(noticePrizeItems);}
+function noticeBadgeTotal(){
+  const nums=noticeItems().map(x=>x.orderNumber).filter(Boolean);
+  const overlap=noticeUnreadOrderNumbers.filter(n=>nums.includes(n)).length;
+  return noticeItems().length+Math.max(0,noticeUnreadCount-overlap);
+}
+function noticeOrdersFrom(orders){
+  const items=[];
+  for(const o of (orders||[])){
+    if(!o||o.status==='キャンセル'||o.status==='完了'||o.channel==='store')continue;
+    if(!o.paid)items.push({kind:'unpaid',orderNumber:o.number,title:'お支払いがまだの注文があります',amount:o.total,button:'注文を確認・支払う',target:'myOrder-'+o.number});
+    const add=Number(o.additionalChargesUnpaidTotal||0);
+    if(add>0)items.push({kind:'additional',orderNumber:o.number,title:'追加請求のお支払いが残っています',amount:add,button:'注文を確認・支払う',target:'myOrder-'+o.number});
+  }
+  return items;
+}
+function updateNoticeOrders(orders){noticeOrderItems=noticeOrdersFrom(orders);renderCustomerNotices();}
+function updateNoticePrizes(kind,list){
+  noticePrizeItems=noticePrizeItems.filter(x=>x.kind!==kind).concat(list||[]);
+  renderCustomerNotices();
+}
+function renderCustomerNotices(){
+  const total=noticeBadgeTotal();
+  const bn=$('#bnMsgCount'); if(bn){bn.textContent=total>99?'99+':total;bn.classList.toggle('hidden',!total);}
+  const drawerHtml=total?`<span class="unreadBadge">${total>99?'99+':total}</span>`:'';
+  const dm=$('#drawerMsgBadge'); if(dm)dm.innerHTML=drawerHtml;
+  const unreadHtml=noticeUnreadCount?`<span class="unreadBadge">${noticeUnreadCount>99?'99+':noticeUnreadCount}</span>`:'';
+  ['#drawerInquiryBadge','#myMsgBadge'].forEach(q=>{const el=$(q);if(el)el.innerHTML=unreadHtml;});
+  const items=noticeItems(), unread=noticeUnreadCount, first=items[0];
+  /* 未読がお支払い待ち注文についてのメッセージだけなら、注文カードと重なるのでメッセージ行は出さない */
+  const showUnread=unread>noticeUnreadOrderNumbers.filter(n=>items.map(x=>x.orderNumber).includes(n)).length;
+  const banner=$('#customerNoticeBanner');
+  if(banner){
+    const myVisible=!$('#view-mypage').classList.contains('hidden');
+    const adminVisible=!$('#view-admin').classList.contains('hidden');
+    if((!items.length&&!showUnread)||myVisible||adminVisible){banner.innerHTML='';banner.classList.add('hidden');}
+    else{
+      banner.classList.remove('hidden');
+      banner.innerHTML='<div class="noticeBanner" role="alert">'
+        +(first?`<div class="noticeTitle">🔔 ${esc(first.title)}</div><div class="noticeSub">${first.amount!=null?`<b>${yen(first.amount)}</b>`:''}${first.orderNumber?`（注文番号 ${esc(first.orderNumber)}）`:''}${items.length>1?`／ほか${items.length-1}件のお知らせがあります`:''}</div><button type="button" class="btn primary" onclick="openNoticeTarget('${escAttr(first.target)}')">${esc(first.button)}</button>`:'')
+        +(showUnread?`<div class="noticeTitle" style="margin-top:${first?'12px':'0'}">💬 店舗から新しいメッセージが${unread}件あります</div><button type="button" class="btn ${first?'':'primary'}" onclick="openNoticeMessages()">メッセージを見る</button>`:'')
+        +'</div>';
+    }
+  }
+  const card=$('#myNoticeCard');
+  if(card){
+    card.innerHTML=items.map(x=>`<div class="noticeCard" role="alert"><div class="noticeTitle">🔔 ${esc(x.title)}</div>${x.amount!=null?`<div class="noticeAmount">${yen(x.amount)}</div>`:''}${x.orderNumber?`<div>注文番号 ${esc(x.orderNumber)}</div>`:''}${x.note?`<div>${esc(x.note)}</div>`:''}<button type="button" class="btn primary" onclick="scrollToNoticeEl('${escAttr(x.target)}')">${esc(x.button)}</button></div>`).join('')
+      +(showUnread?`<div class="noticeCard" role="alert"><div class="noticeTitle">💬 店舗から新しいメッセージが${unread}件あります</div><button type="button" class="btn primary" onclick="openNoticeMessages()">メッセージを見る</button></div>`:'');
+  }
+}
+function scrollToNoticeEl(id){
+  let tries=0;
+  const go=()=>{const el=document.getElementById(id);if(el){el.scrollIntoView({behavior:'smooth',block:'start'});return;}if(++tries<20)setTimeout(go,200);};
+  go();
+}
+window.scrollToNoticeEl=scrollToNoticeEl;
+window.openNoticeTarget=target=>{show('mypage');scrollToNoticeEl(target);};
+window.openNoticeMessages=()=>{show('mypage');scrollToNoticeEl('myMessages');};
+async function loadCustomerNotices(){
+  if(!memberToken){noticeOrderItems=[];noticePrizeItems=[];setCustomerUnreadBadge(0,[]);return;}
+  try{
+    const r=await api('/api/member/me',{headers:mHead()});
+    updateNoticeOrders(r.orders);
+    setCustomerUnreadBadge(r.messageUnreadCount);
+  }catch(e){/* 通知取得に失敗しても通常表示を妨げない */}
+  try{
+    const [a,l]=await Promise.all([
+      api('/api/member/auctions',{headers:mHead()}).catch(()=>null),
+      api('/api/member/lotteries',{headers:mHead()}).catch(()=>null),
+    ]);
+    if(a)updateNoticePrizes('auction',noticeAuctionPrizes(a.auctions));
+    if(l)updateNoticePrizes('lottery',noticeLotteryPrizes(l.lotteries));
+  }catch(e){}
+}
+function noticeAuctionPrizes(list){
+  return (list||[]).filter(e=>e.winner&&!e.orderNumber&&!(e.prizeExpiresAt&&Date.now()>=new Date(e.prizeExpiresAt).getTime()))
+    .map(e=>({kind:'auction',title:'落札しました！購入手続きをお願いします',amount:(e.prizePrice!=null?e.prizePrice:e.currentPrice),note:e.title+(e.prizeExpiresAt?'｜購入期限：'+fmtDate(e.prizeExpiresAt):''),button:'購入手続きへ',target:'myAuctions'}));
+}
+function noticeLotteryPrizes(list){
+  return (list||[]).filter(e=>e.entryStatus==='winner'&&e.prizeProductId&&!e.orderNumber)
+    .map(e=>({kind:'lottery',title:'抽選に当選しました！購入手続きをお願いします',amount:e.prizePrice,note:e.title+(e.deadlineAt?'｜購入期限：'+fmtDate(e.deadlineAt):''),button:'購入手続きへ',target:'myLotteries'}));
+}
+function setCustomerUnreadBadge(n,messages){
+  noticeUnreadCount=Number(n||0);
+  if(Array.isArray(messages))noticeUnreadOrderNumbers=messages.filter(t=>t.customerUnread&&t.orderNumber).map(t=>t.orderNumber);
+  renderCustomerNotices();
 }
 function setAdminUnreadBadge(n){
   n=Number(n||0);
@@ -4343,7 +4445,7 @@ async function loadMyMessages(){
   const box=$('#myMessages'); if(!box||!memberToken)return;
   try{
     const r=await api('/api/member/messages',{headers:mHead()});
-    setCustomerUnreadBadge(r.unreadCount);
+    setCustomerUnreadBadge(r.unreadCount,r.messages);
     if(!r.messages.length){box.innerHTML='<p class="mut">メッセージはまだありません。</p>';return;}
     box.innerHTML=r.messages.map(t=>`<button type="button" class="btn msgListItem" data-my-msg="${escAttr(t.id)}" style="margin-bottom:8px">
       <b>${esc(inquiryTitle(t))}</b> ${inquiryStatusBadge(t)}${t.customerUnread?' <span class="unreadBadge">未読</span>':''}<br>
