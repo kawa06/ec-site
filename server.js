@@ -3078,8 +3078,13 @@ function placeBid(a, m, amount) {
 
 
 /* ---- 抽選販売 ----
-商品に紐付けた抽選。受付前・受付中は対象商品を通常購入できず、応募のみ。
-抽選後は当選者数だけ対象商品の在庫を減らし、残りは通常販売に戻る。
+対象商品に紐付けた抽選と、対象商品なしの単独抽選（タイトル・価格・在庫・画像・
+送料サイズを抽選自体に持つ）の両方に対応する。紐付けた場合は受付前・受付中は
+対象商品を通常購入できず応募のみで、抽選後は当選者数だけ対象商品の在庫を減らし
+残りは通常販売に戻る。単独抽選は通常販売の商品を作らず、当選者専用商品だけを発行する。
+送料サイズ（parcelSize）は抽選ごとに選べる（小型／60〜160）。未指定なら対象商品の
+サイズ（単独抽選は60サイズ）。当選分はそのサイズで送料計算され、同梱購入時は
+他の商品と合算して送料1回分になる。
 当選者には当選者専用の非公開商品（prizeFor 付き＝オークション落札分と同じ
 扱いで、本人だけ注文でき個数・ランク制限を受けない）を発行する。
 期限切れ・辞退では補欠（抽選順の次点）を繰り上げ、補欠がいなければ
@@ -3125,12 +3130,21 @@ createdAt: now, updatedAt: now,
 const shop = (db.settings && db.settings.shopName) || 'カードショップ';
 if (sendMail) queueEmail({ event: 'lotteryResult', to: member.email, subject: '' + subject, text: body});
 }
+function lotteryParcelSize(l, src) {
+const product = src || db.products.find((x) => x.id === l.productId);
+return parcelSizeOf(l.parcelSize) || (product ? productParcelSize(product) : '60');
+}
+function lotteryStockOf(l, prod) {
+if (l.productId) return Number((prod || db.products.find((x) => x.id === l.productId) || {}).stock || 0);
+return Number.isInteger(l.stock) ? l.stock : Number(l.winnerCount) || 0;
+}
 function createLotteryPrizeProduct(l, entry) {
 const src = db.products.find((x) => x.id === l.productId) || {};
+const parcelSize = lotteryParcelSize(l, src.id ? src : null);
 const prod = {
 id: uid(), name: l.title + '（当選分）', category: src.category || '', price: yen(l.price), salePrice: null, stock: 1,
 condition: src.condition || '', description: l.description || src.description || '', newBadge: false,
-noSmallDelivery: productParcelSize(src)!== 'small', parcelSize: productParcelSize(src), active: true,
+noSmallDelivery: parcelSize !== 'small', parcelSize, active: true,
 taxMode: productTaxModeOf(src.taxMode) || taxModeOf(db.settings.taxMode),
 maxQtyPerOrder: 0, maxQtyPerMember: 0, minRank: '', smallDeliveryQtyThreshold: 0,
 packingFeeMode: productPackingModeOf(src.packingFeeMode), packingFee: packingFeeOf(src.packingFee, 0),
@@ -3152,6 +3166,7 @@ const next = (l.entries || []).filter((e) => e.status === 'waitlist')
 if (!next) {
 const prod = db.products.find((x) => x.id === l.productId);
 if (prod) adjustVariantStock(prod, '', 1); // 枠が空いた分は通常販売へ戻す（先頭状態へ）
+else if (Number.isInteger(l.remainingStock)) l.remainingStock = Math.min(lotteryStockOf(l), l.remainingStock + 1);
 return null;
 }
 next.status = 'winner'; next.promoted = true; next.wonAt = new Date().toISOString();
@@ -3182,9 +3197,11 @@ const winners = entries.slice(0, Math.min(Number(l.winnerCount) || 0, entries.le
 entries.forEach((e, i) => { e.drawOrder = i + 1;});
 winners.forEach((e) => { e.status = 'winner'; e.wonAt = l.drawnAt; createLotteryPrizeProduct(l, e);});
 entries.slice(winners.length).forEach((e) => { e.status = 'waitlist';});
-// 当選者数だけ対象商品の在庫を減らす（残りは通常販売に戻る）
+// 当選者数だけ対象商品の在庫を減らす（残りは通常販売に戻る）。
+// 単独抽選は抽選自体の残り在庫だけを減らす（通常販売の商品は作らない）
 const prod = db.products.find((x) => x.id === l.productId);
 if (prod) adjustVariantStock(prod, '', -winners.length);
+else l.remainingStock = Math.max(0, lotteryStockOf(l) - winners.length);
 for (const e of entries) {
 const member = db.members.find((x) => x.id === e.memberId);
 if (e.status === 'winner') {
@@ -3223,9 +3240,12 @@ function lotteryCombineAllowed(l) { return !l || l.combineAllowed !== false; } /
 function lotteryPublic(l) {
 const prod = db.products.find((x) => x.id === l.productId);
 return {
-id: l.id, productId: l.productId, title: l.title, description: l.description || '',
+id: l.id, productId: l.productId || '', standalone: !l.productId, title: l.title, description: l.description || '',
 image: l.image || (prod? (prod.image || ''): ''), ownImage: l.image || '', price: yen(l.price),
 taxMode: prod? productTaxModeOf(prod.taxMode): '',
+stock: lotteryStockOf(l, prod),
+remainingStock: l.productId ? null : (Number.isInteger(l.remainingStock) ? l.remainingStock : lotteryStockOf(l)),
+parcelSize: lotteryParcelSize(l, prod), parcelSizeSetting: parcelSizeOf(l.parcelSize) || '',
 winnerCount: Number(l.winnerCount) || 0,
 entryCount: (l.entries || []).filter((e) => e.status!== 'cancelled').length,
 startsAt: l.startsAt, endsAt: l.endsAt, drawnAt: l.drawnAt || null,
@@ -3249,17 +3269,25 @@ ordered:!!lotteryEntryOrder(e),
 };
 }
 function validateLottery(l, isNew) {
-const prod = db.products.find((x) => x.id === l.productId);
-if (!prod || prod.prizeFor) return '対象商品を選択してください';
-if (prod.pointsOnly) return 'ポイント限定商品は抽選販売の対象にできません';
+const prod = l.productId ? db.products.find((x) => x.id === l.productId) : null;
+if (l.productId && (!prod || prod.prizeFor)) return '対象商品を選択してください';
+if (prod && prod.pointsOnly) return 'ポイント限定商品は抽選販売の対象にできません';
+if (!String(l.title || '').trim()) return 'タイトルを入力してください';
+if (!Number.isInteger(l.price) || l.price < 0) return '価格は0以上の整数で入力してください';
+if (l.parcelSize && !parcelSizeOf(l.parcelSize)) return '送料サイズが不正です';
 if (!Number.isInteger(l.winnerCount) || l.winnerCount < 1) return '当選人数は1以上の整数で入力してください';
-if (isNew && l.winnerCount > Number(prod.stock || 0)) return `当選人数は在庫（${Number(prod.stock || 0)}点）以下にしてください`;
+if (!l.productId && (!Number.isInteger(l.stock) || l.stock < 1)) return '在庫は1以上の整数で入力してください';
+const stock = lotteryStockOf(l, prod);
+if (isNew && l.winnerCount > stock) return `当選人数は在庫（${stock}点）以下にしてください`;
+if (!isNew && !l.productId && l.winnerCount > stock) return `当選人数は在庫（${stock}点）以下にしてください`;
 if (isNaN(new Date(l.startsAt).getTime()) || isNaN(new Date(l.endsAt).getTime())) return '応募開始・終了日時が不正です';
 if (new Date(l.endsAt).getTime() <= new Date(l.startsAt).getTime()) return '応募終了日時は開始日時より後に設定してください';
 if (!Number.isInteger(l.purchaseDeadlineHours) || l.purchaseDeadlineHours < 1 || l.purchaseDeadlineHours > 24 * 30) return '購入期限は1〜720時間で入力してください';
-if (l.minRank &&!rankTiersView().some((t) => t.id === l.minRank)) return '最低ランクが不正です';
-const dup = ensureLotteries().find((x) => x.id!== l.id && x.productId === l.productId &&!x.cancelledAt &&!x.drawnAt);
+if (l.minRank && !rankTiersView().some((t) => t.id === l.minRank)) return '最低ランクが不正です';
+if (l.productId) {
+const dup = ensureLotteries().find((x) => x.id !== l.id && x.productId === l.productId && !x.cancelledAt && !x.drawnAt);
 if (dup) return 'この商品には受付前・受付中の抽選が既にあります';
+}
 return null;
 }
 
@@ -9060,8 +9088,11 @@ function deleteLotteryImageFile(l) {
 }
 function lotteryFromBody(b, base) {
   const l = base;
-  if (b.productId !== undefined) l.productId = String(b.productId);
+  if (b.productId !== undefined) l.productId = String(b.productId || '');
   if (b.title !== undefined) l.title = String(b.title).trim();
+  if (b.price !== undefined && b.price !== null && b.price !== '') l.price = parseInt(b.price, 10);
+  if (b.stock !== undefined && b.stock !== null && b.stock !== '') l.stock = parseInt(b.stock, 10);
+  if (b.parcelSize !== undefined) l.parcelSize = String(b.parcelSize || '');
   if (b.description !== undefined) l.description = String(b.description);
   if (b.winnerCount !== undefined) l.winnerCount = parseInt(b.winnerCount, 10);
   if (b.startsAt !== undefined) l.startsAt = new Date(b.startsAt).toISOString();
@@ -9083,12 +9114,12 @@ route('POST', '/api/admin/lotteries', async (req, res) => {
   const b = await readBody(req);
   const prod = db.products.find((x) => x.id === b.productId);
   const l = lotteryFromBody(b, {
-    id: uid(), productId: '', title: '', description: '', image: imageUrlOrEmpty(b.image), price: 0, winnerCount: 1,
+    id: uid(), productId: '', title: '', description: '', image: imageUrlOrEmpty(b.image), price: 0, stock: 1, remainingStock: null, parcelSize: '', winnerCount: 1,
     startsAt: new Date().toISOString(), endsAt: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString(),
     purchaseDeadlineHours: 48, minRank: '', combineAllowed: true, entries: [], drawnAt: null, cancelledAt: null,
     createdAt: new Date().toISOString(),
   });
-  if (prod) { if (!l.title) l.title = prod.name; l.price = effectivePrice(prod); }
+  if (prod) { if (!l.title) l.title = prod.name; if (b.price === undefined || b.price === null || b.price === '') l.price = effectivePrice(prod); }
   const err = validateLottery(l, true);
   if (err) return send(res, 400, { ok: false, error: err });
   if (b.imageUrl) {
@@ -9109,7 +9140,7 @@ route('PUT', '/api/admin/lotteries/:id', async (req, res, p) => {
   lotteryFromBody(b, l);
   if (l.productId !== before.productId) {
     const prod = db.products.find((x) => x.id === l.productId);
-    if (prod) l.price = effectivePrice(prod);
+    if (prod) { if (!l.title) l.title = prod.name; if (b.price === undefined || b.price === null || b.price === '') l.price = effectivePrice(prod); }
   }
   const err = validateLottery(l, false);
   if (err) { Object.assign(l, before); return send(res, 400, { ok: false, error: err }); }
