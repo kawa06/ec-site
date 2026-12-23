@@ -249,6 +249,13 @@ img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px
 .barcodeLabel svg{display:block;width:100%;height:14mm}
 .barcodeLabel .blNumber{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11pt;font-weight:700;letter-spacing:.18em;margin-top:1mm}
 /* 店頭レシート（80mm幅想定。A4で印刷しても中央に同じ幅で出る） */
+.cashDenomOverlay{position:fixed;inset:0;z-index:10002;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center}
+.cashDenomBox{background:#fff;width:min(560px,100%);max-height:92dvh;overflow-y:auto;border-radius:16px 16px 0 0;padding:18px 16px calc(16px + env(safe-area-inset-bottom));box-sizing:border-box}
+.cashDenomRow{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid #eee}
+.cashDenomRow .cdLabel{width:92px;font-size:18px;font-weight:800;text-align:right}
+.cashDenomRow button{width:48px;height:48px;font-size:24px;font-weight:800;border:1px solid #ccc;border-radius:8px;background:#f7f7f7;cursor:pointer;flex:none}
+.cashDenomRow input{flex:1;min-width:0;height:48px;font-size:22px;font-weight:800;text-align:center;margin:0}
+.cashDenomRow .cdSub{width:96px;text-align:right;color:#555;font-variant-numeric:tabular-nums}
 .regReceipt{width:72mm;margin:0 auto;color:#000;font-size:12px;line-height:1.6;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .regReceipt .rrShop{text-align:center;font-size:16px;font-weight:800}
 .regReceipt .rrShop img{height:12mm;width:auto;max-width:50mm;border-radius:2mm;object-fit:contain;display:block;margin:0 auto 2mm}
@@ -1326,6 +1333,12 @@ tr.memberExact td{background:var(--acc-soft)}
       <div id="aSecHistory">
         <h3>履歴（完了した注文）</h3>
         <p class="mut" style="margin:4px 0">行をタップすると詳細が開きます。</p>
+        <div class="card" style="margin:8px 0">
+          <b>売上記録を期間でまとめて印刷</b>
+          <p class="mut" style="margin:4px 0">完了した注文を1件1枚（A4）で印刷します。日付は支払い完了日（無い注文は注文日）で数えます。押すと印刷専用ページが開いて印刷画面が出ます。キャンセルしてもページは消えず、「印刷する」で何度でも出し直せます。</p>
+          <div class="row" id="aHistoryPeriodPrint" style="flex-wrap:wrap;gap:8px"></div>
+          <div id="aHistoryPrintStatus" style="margin-top:8px"></div>
+        </div>
         <input id="aHistorySearch" placeholder="注文番号・お客様名・電話番号・メールで検索">
         <div id="aHistory" style="margin-top:8px"></div>
       </div>
@@ -1493,6 +1506,13 @@ tr.memberExact td{background:var(--acc-soft)}
           <h4 style="margin:16px 0 6px">印刷ジョブ</h4>
           <div class="row"><button type="button" class="btn" id="cloudPrntRefresh">印刷ジョブを更新</button></div>
           <div id="cloudPrntJobs"><p class="mut">読み込み中…</p></div>
+        </div>
+        <h3>レジ（現金）記録</h3>
+        <div class="card" id="cashRegisterCard">
+          <p class="mut">レジ（ドロア）自体は開くだけで記録しないため、現金の出し入れをここで金種ごとに記録します。店頭の現金販売・補充（入れる）・引き出し（出す）を残すと、レジ残高と金種ごとの残りが分かります。開店時の釣り銭は「補充」で入れてください。現金販売でレジを自動で開くかどうかは、上のCloudPRNTのレシートプリンター欄で切り替えられます。</p>
+          <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="cashDenomPromptToggle" onchange="cashDenomPromptToggle(this.checked)" style="width:22px;height:22px"> 現金販売完了後に金種入力画面を出す</label>
+          <p class="mut">初期値はOFFです。ONにすると、店頭の現金販売が完了してレジが開いた後に「何円を何枚受け取ったか」の入力画面が出ます（スキップ可）。カード・電子マネー・QR・0円のときは出ません。</p>
+          <div id="cashRegisterBody"><p class="mut">読み込み中…</p></div>
         </div>
         <h3>サイト連携（買取⇔販売）</h3>
         <div class="card" id="linkCard">
@@ -4775,6 +4795,7 @@ async function loadAdmin(keepSec,focusScan){
   loadStripeStatus(); loadEmailSettings();
   loadTerminalStatus();
   loadCloudPrnt();
+  loadCashRegister();
   loadLink();
   loadPurchaseReceipts();
   loadAdminAuctions();
@@ -4813,7 +4834,7 @@ function showAdminSec(id){
   document.querySelectorAll('#adminNav button[data-t]').forEach(b=>b.classList.toggle('on',b.dataset.t===id));
   /* 店頭レジを開いたら読み取り欄にフォーカスする（続けてスキャンできるように） */
   if(id==='aSecRegister')focusRegisterInput();
-  if(id==='aSecSettings'&&adminToken){loadCloudPrnt();loadLink();}
+  if(id==='aSecSettings'&&adminToken){loadCloudPrnt();loadLink();loadCashRegister();}
   if(id==='aSecReceipts'&&adminToken)loadPurchaseReceipts();
   if(id==='aSecAnalytics'&&adminToken)loadSalesAnalytics();
   if(id==='aSecInquiries'&&adminToken)loadAdminInquiries();
@@ -6158,15 +6179,20 @@ window.printRegisterReceiptById=id=>{
   if(o)printRegisterReceipt(o,null);
 };
 /* 会計完了後の共通処理：レシート印刷・明細クリア・再読み込み */
-async function finishRegisterSale(order,points){
+async function finishRegisterSale(order,points,extra){
   lastRegisterSale={order,points};
   registerLines=[];registerMember=null;
   await loadAdmin('aSecRegister');
   renderRegister();
-  scanNote('会計が完了しました（'+order.number+'）');
+  scanNote('会計が完了しました（'+order.number+'）'+(extra&&extra.drawerKickQueued?' レジを開きます。':''));
   printRegisterReceipt(order,points);
-  focusRegisterInput();
   loadPublic();
+  /* 金種入力画面（設定ON・現金販売のみ）。記録・スキップのどちらでも次へ進む */
+  if(extra&&extra.cashDenominationPrompt){
+    showCashDenomPrompt(order.id,extra.cashSaleAmount!=null?extra.cashSaleAmount:order.total,async()=>{focusRegisterInput();});
+    return;
+  }
+  focusRegisterInput();
 }
 /* Stripe Terminal会計：合計金額をカードリーダーへ送り、支払い完了を待つ。
    完了したときだけサーバー側で販売が確定する。失敗・キャンセルでは明細を残して再試行できる。
@@ -6272,7 +6298,7 @@ $('#regCheckout').onclick=async()=>{
       memberNumber:registerMember?registerMember.memberNumber:'',
       paymentMethod:$('#regPayMethod').value,
     })});
-    await finishRegisterSale(r.order,r.points);
+    await finishRegisterSale(r.order,r.points,r);
   }catch(e){
     scanNote(e.message);
     focusRegisterInput();
@@ -6341,6 +6367,7 @@ function adminOrderCardHtml(o,interactive){
     </div>
     <p class="mut hidden" id="otrack-note-${o.id}" style="margin:6px 0 0" aria-live="polite"></p>`:`<p class="mut">発送メモ：${esc(o.shipMemo||'―')}${trackingLineHtml(o)}</p>`}
     ${o.paid&&o.status!=='キャンセル'?`<div class="row" style="margin-top:6px"><button class="btn" onclick="printReceipt('${o.id}')">領収書を印刷（A4${(!adminData||!adminData.settings||adminData.settings.receiptStoreCopyEnabled!==false)?'・2枚（店用控え付き）':''}）</button>${cloudPrntEnabled('receipt')?`<button class="btn" onclick="queueOrderPrint('${o.id}','invoice')">領収書をプリンターへ送信${(!adminData||!adminData.settings||adminData.settings.receiptStoreCopyEnabled!==false)?'（2枚）':''}</button>`:''}</div>`:''}
+    ${o.status==='完了'?`<div class="row" style="margin-top:6px"><button class="btn" onclick="printSalesRecord('${o.id}')">売上記録を印刷（A4・1枚）</button><span class="mut">${o.salesRecordPrintedAt?'売上記録印刷済み（'+fmtDate(o.salesRecordPrintedAt)+'）':'売上記録未印刷'}</span></div>`:''}
     ${adminShippingReceiptsHtml(o,interactive)}
     ${adminAdditionalChargesHtml(o)}
     ${(o.memberId||(o.customer&&o.customer.phone))&&!o.memberWithdrawn?`<div class="row" style="margin-top:6px"><button class="btn" onclick="toggleOrderMessageComposer('${o.id}')">この注文のお客様へメッセージ</button></div><div id="ordmsg-${o.id}-wrap" class="hidden">${adminMessageComposerHtml('ordmsg-'+o.id,o.id,o.memberId||'',null)}</div>`:''}
@@ -6585,6 +6612,7 @@ function orderCompactHead(o){
   if(f.packWait)badges+='<span class="miniBadge warn">梱包待ち</span>';
   if(o.channel!=='store'&&o.paid&&o.status==='支払い済み'&&o.packedAt)badges+='<span class="miniBadge ok">梱包済み</span>';
   if(o.deliveryTimeSlot)badges+=`<span class="miniBadge info">希望 ${esc(o.deliveryTimeSlot)}</span>`;
+  if(o.status==='完了')badges+=o.salesRecordPrintedAt?'<span class="miniBadge gray">売上記録印刷済み</span>':'<span class="miniBadge warn">売上記録未印刷</span>';
   const qty=(o.items||[]).reduce((a,i)=>a+Number(i.qty||0),0);
   return `<span class="compactTitle">${esc(o.number)} ${esc(name)}様 ${yen(o.total)}</span>${badges}<div class="compactSub">${esc(fmtDate(o.createdAt))}／商品${qty}点${o.trackingNumber?'／追跡 '+esc(o.trackingNumber):''}</div>`;
 }
@@ -6667,8 +6695,380 @@ window.messageCustomerForOrder=orderId=>{
   const el=document.getElementById('ordmsg-'+orderId+'-wrap');
   if(el)el.classList.remove('hidden');
 };
+/* ---- 売上記録の印刷（§130・買取の取引記録§127と同じ独立ドキュメント方式） ----
+   履歴（完了した注文）を今日／1週間分／1ヶ月分／印刷してないの／全部で
+   まとめて、1注文1枚（A4）で印刷する。同一ページ内印刷はiPhoneで
+   白紙・下切れ・回転で消える・キャンセル後に反応しない問題が起きたため、
+   記録だけのHTML（Blob・専用A4 CSS）へ遷移する。印刷ページ側に
+   「印刷する／閉じる」を常時置き、キャンセルしても何度でも出し直せる */
+const SALES_RECORD_PERIODS=[
+  {key:'today',label:'今日'},
+  {key:'week',label:'1週間分'},
+  {key:'month',label:'1ヶ月分'},
+  {key:'unprinted',label:'印刷してないの'},
+  {key:'all',label:'全部'},
+];
+function salesRecordDateOf(o){return o.paidAt||o.createdAt||null;}
+function salesJstDayStart(d){
+  const t=new Date(d.getTime()+9*3600*1000);
+  return Date.UTC(t.getUTCFullYear(),t.getUTCMonth(),t.getUTCDate())-9*3600*1000;
+}
+function salesRecordPeriodOrders(base,key,now){
+  const list=(base||[]).filter(o=>o.status==='完了');
+  const byDate=(x,y)=>String(salesRecordDateOf(x)||'').localeCompare(String(salesRecordDateOf(y)||''));
+  if(key==='all')return list.slice().sort(byDate);
+  if(key==='unprinted')return list.filter(o=>!o.salesRecordPrintedAt).sort(byDate);
+  const todayStart=salesJstDayStart(now||new Date());
+  let from=todayStart;
+  if(key==='week')from=todayStart-6*86400000;
+  else if(key==='month'){
+    const t=new Date(todayStart+9*3600*1000);
+    from=Date.UTC(t.getUTCFullYear(),t.getUTCMonth()-1,t.getUTCDate())-9*3600*1000;
+  }
+  return list.filter(o=>{
+    const d=salesRecordDateOf(o); if(!d)return false;
+    const ms=new Date(d).getTime();
+    return ms>=from&&ms<todayStart+86400000;
+  }).sort(byDate);
+}
+function renderHistoryPeriodPrint(){
+  const el=document.getElementById('aHistoryPeriodPrint');
+  if(!el||!adminData)return;
+  el.innerHTML=SALES_RECORD_PERIODS.map(pr=>{
+    const n=salesRecordPeriodOrders(adminData.orders,pr.key).length;
+    return `<button type="button" class="btn${pr.key==='unprinted'?' primary':''}" style="font-size:17px;padding:14px 18px;font-weight:800" ${n?'':'disabled'} onclick="printHistoryPeriodSalesRecords('${pr.key}')">${pr.label}（${n}件）</button>`;
+  }).join('');
+}
+function salesRecordPrintStatus(t,ok){
+  const st=document.getElementById('aHistoryPrintStatus');
+  if(st)st.innerHTML=t?`<div class="${ok?'ok':'err'}">${esc(t)}</div>`:'';
+}
+window.printHistoryPeriodSalesRecords=key=>{
+  const pr=SALES_RECORD_PERIODS.find(x=>x.key===key);
+  const orders=salesRecordPeriodOrders(adminData?adminData.orders:[],key);
+  if(!orders.length){salesRecordPrintStatus((pr?pr.label:key)+'の売上記録はありません。');return;}
+  printSalesRecords(orders.map(o=>o.id),pr?pr.label:'');
+};
+window.printSalesRecord=id=>printSalesRecords([id],'');
+function salesRecordSheetHtml(o,opts){
+  const c=o.customer||{};
+  const isStore=o.channel==='store';
+  const kv=(label,value)=>`<tr><th>${esc(label)}</th><td>${value==null||value===''?'―':esc(value)}</td></tr>`;
+  const kv2=(l1,v1,l2,v2)=>`<tr><th>${esc(l1)}</th><td>${v1==null||v1===''?'―':esc(v1)}</td><th>${esc(l2)}</th><td>${v2==null||v2===''?'―':esc(v2)}</td></tr>`;
+  const payLabel=isStore?(o.paymentMethod||'現金'):(o.payMethod==='points'?'ポイント払い':(o.payMethod==='stripe'?'クレジットカード払い':'銀行振込等'));
+  const items=(o.items||[]).map((it,i)=>it.pointsOnly
+    ? `<tr><td>${i+1}</td><td>${esc(it.name)}（ポイント限定）</td><td class="amt">${pointsText(it.requiredPoints)}</td><td class="amt">${it.qty}</td><td class="amt">${pointsText(Number(it.requiredPoints||0)*Number(it.qty||0))}</td></tr>`
+    : `<tr><td>${i+1}</td><td>${esc(it.name)}${orderItemTaxExcl(o,it)?'（税別）':''}</td><td class="amt">${yen(it.unitPrice)}</td><td class="amt">${it.qty}</td><td class="amt">${yen(Number(it.unitPrice||0)*Number(it.qty||0))}</td></tr>`).join('');
+  const charges=(o.additionalCharges||[]).map(ch=>
+    `<tr><td>${esc(ch.number||'追加請求')}</td><td>${esc(ch.reason||'追加分')}</td><td class="amt">${yen(ch.amount)}</td><td>${ch.status==='paid'?'支払い済み'+(ch.paidAt?'（'+fmtDate(ch.paidAt)+'）':''):ch.status==='cancelled'?'取消':'未払い'}</td></tr>`).join('');
+  const addr=isStore?'店頭販売':('〒'+(c.postal||'')+' '+(c.prefecture||'')+' '+(c.address||'')).trim();
+  const body=
+    `<h2>注文情報</h2><table class="kv">`+
+    kv2('注文番号',o.number,'注文日時',fmtDate(o.createdAt))+
+    kv2('区分',isStore?'店頭販売':'オンライン注文','現在のステータス',o.status)+
+    kv2('会員番号',o.memberNumber||'','支払い',o.paid?'支払い済み'+(o.paidAt?'（'+fmtDate(o.paidAt)+'）':''):'未払い')+
+    `</table>`+
+    `<h2>お客様情報</h2><table class="kv">`+
+    kv2('氏名',c.name,'電話番号',c.phone)+
+    kv2('メールアドレス',c.email,'配送先住所',addr)+
+    (c.note?kv('備考',c.note):'')+
+    `</table>`+
+    `<h2>商品明細</h2><table><colgroup><col style="width:8%"><col style="width:44%"><col style="width:18%"><col style="width:10%"><col style="width:20%"></colgroup>`+
+    `<tr><th>No.</th><th>商品名</th><th class="amt">単価</th><th class="amt">数量</th><th class="amt">小計</th></tr>${items||'<tr><td colspan="5">明細なし</td></tr>'}</table>`+
+    `<div class="rcTotals">商品小計：${yen(o.subtotal)}<br>`+
+    (isStore?'':`送料：${yen(o.shippingFee)}<br>`+(Number(o.packingFee||0)>0?`梱包料金：${yen(o.packingFee)}<br>`:''))+
+    (Number(o.pointsUsed||0)>0?`ポイント利用：−${yen(o.pointsUsed)}<br>`:'')+
+    (Number(o.taxAmount||0)>0?`消費税（10%）：${yen(o.taxAmount)}<br>`:'')+
+    `<b>総合計：${yen(o.total)}</b>`+
+    (Number(o.additionalChargesPaidTotal||0)>0?`<br>追加請求（支払い済み）：${yen(o.additionalChargesPaidTotal)}<br><b>お支払い総額：${yen(o.grandTotal!=null?o.grandTotal:Number(o.total||0)+Number(o.additionalChargesPaidTotal||0))}</b>`:'')+
+    (Number(o.additionalChargesUnpaidTotal||0)>0?`<br>追加請求（未払い）：${yen(o.additionalChargesUnpaidTotal)}`:'')+
+    `</div>`+
+    `<h2>支払い・配送</h2><table class="kv">`+
+    kv2('支払い方法',payLabel,'支払い完了日時',o.paidAt?fmtDate(o.paidAt):'')+
+    (isStore
+      ? kv2('付与ポイント',Number(o.pointsGranted)>0?Number(o.pointsGranted).toLocaleString('ja-JP')+'ポイント':'','取消',o.voidedAt?fmtDate(o.voidedAt):'')
+      : kv2('配送方法',o.deliveryMethodName||'', '配送希望時間帯',o.deliveryTimeSlot||''))+
+    (isStore?'':kv2('追跡番号',o.trackingNumber||'','発送メモ',o.shipMemo||''))+
+    `</table>`+
+    (charges?`<h2>追加請求</h2><table><colgroup><col style="width:20%"><col style="width:40%"><col style="width:18%"><col style="width:22%"></colgroup><tr><th>番号</th><th>理由</th><th class="amt">金額</th><th>状態</th></tr>${charges}</table>`:'')+
+    `<p class="rcNote">本記録は売上記録の保管のために印刷したものです。個人情報を含むため、取扱いには十分ご注意ください。印刷日時：${esc(opts.nowText||'')}</p>`;
+  return `<div class="recordSheet"><div class="recordHead">`+
+    `<span class="rhShop">${esc(opts.shopName||'カードショップ')}</span><span class="rhTitle">売上記録</span>`+
+    `<span class="rhNum">${esc(o.number)}${opts.total>1?`（${opts.index+1} / ${opts.total}件）`:''}</span></div>`+
+    `<div class="recordBox">${body}</div></div>`;
+}
+const SALES_RECORD_DOC_CSS=`
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:#e8e8e8;color:#000;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif}
+.toolbar{position:sticky;top:0;z-index:10;background:#222;color:#fff;padding:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.toolbar .tTitle{font-size:18px;font-weight:800;margin-right:auto}
+.toolbar button{font-size:20px;font-weight:800;padding:16px 22px;border:0;border-radius:8px;cursor:pointer}
+#rpPrint{background:#c8102e;color:#fff;flex:1;min-width:180px}
+#rpClose{background:#fff;color:#222}
+#rpConfirm{display:none;width:100%;background:#fff;color:#222;border-radius:8px;padding:12px;font-size:17px;font-weight:700}
+#rpConfirm button{font-size:17px;padding:14px 18px;margin:8px 8px 0 0}
+#rpMark{background:#0a7d4f;color:#fff}
+#rpNoMark{background:#eee;color:#222}
+#rpMsg{width:100%;font-size:15px}
+.sheets{padding:12px 8px 40px}
+.recordSheet{background:#fff;width:210mm;max-width:100%;margin:0 auto 16px;padding:9mm 10mm;font-size:8.5pt;line-height:1.25;box-shadow:0 2px 10px rgba(0,0,0,.25)}
+.recordHead{display:flex;justify-content:space-between;align-items:baseline;gap:4mm;border-bottom:.6mm solid #000;padding-bottom:1.5mm}
+.rhShop{font-size:10.5pt;font-weight:700}.rhTitle{font-size:15pt;font-weight:800;letter-spacing:.08em}
+.rhNum{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5pt;font-weight:800;white-space:nowrap}
+.recordBox h2{font-size:10pt;margin:2mm 0 .8mm;border-bottom:.4mm solid #000;padding-bottom:.8mm;break-after:avoid}
+.recordBox table{width:100%;border-collapse:collapse;table-layout:fixed}
+.recordBox th,.recordBox td{border:.3mm solid #666;padding:.6mm 1.2mm;font-size:8.5pt;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+.recordBox th{background:#f3f3f3;font-weight:700}
+.recordBox table.kv th{width:32mm;white-space:nowrap}
+.recordBox td.amt,.recordBox th.amt{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.recordBox .rcTotals{margin-top:1.2mm;text-align:right;font-size:10pt;line-height:1.4}
+.recordBox .rcNote{font-size:8pt;margin-top:2mm;border:.3mm solid #999;padding:1.5mm}
+.recordBox tr{break-inside:avoid}
+@page{size:A4 portrait;margin:0}
+@media print{
+  html,body{background:#fff}
+  .toolbar{display:none!important}
+  .sheets{padding:0}
+  .recordSheet{width:auto;max-width:none;margin:0;padding:9mm 10mm;box-shadow:none;break-after:page;page-break-after:always}
+  .recordSheet:last-child{break-after:auto;page-break-after:auto}
+}`;
+function buildSalesRecordDocument(orders,label){
+  const nowText=new Date().toLocaleString('ja-JP');
+  const shopName=adminData&&adminData.settings?adminData.settings.shopName:'';
+  const sheets=orders.map((o,i)=>salesRecordSheetHtml(o,{shopName,nowText,index:i,total:orders.length})).join('');
+  if(!sheets.trim()||sheets.indexOf('売上記録')<0)throw new Error('印刷内容を作れませんでした');
+  const idsJson=JSON.stringify(orders.map(o=>o.id)).replace(/</g,'\\u003c');
+  const originJson=JSON.stringify(location.origin);
+  const script='<script>\n'+
+  'var IDS='+idsJson+',ORIGIN='+originJson+';\n'+
+  'function rpMsg(t){document.getElementById("rpMsg").textContent=t||"";}\n'+
+  'function rpPrint(){try{window.print();}catch(e){rpMsg("印刷画面を開けませんでした。もう一度「印刷する」を押してください。");}}\n'+
+  'document.getElementById("rpPrint").onclick=rpPrint;\n'+
+  'document.getElementById("rpClose").onclick=function(){\n'+
+  '  if(window.opener){window.close();setTimeout(function(){rpMsg("閉じられない場合は、このタブを閉じて管理画面へ戻ってください。");},400);}\n'+
+  '  else if(history.length>1){history.back();}\n'+
+  '  else{location.href=ORIGIN+"/#shop-admin";}};\n'+
+  'window.addEventListener("afterprint",function(){document.getElementById("rpConfirm").style.display="block";});\n'+
+  'document.getElementById("rpNoMark").onclick=function(){document.getElementById("rpConfirm").style.display="none";rpMsg("印刷済みには記録しませんでした。「印刷する」でもう一度印刷できます。");};\n'+
+  'document.getElementById("rpMark").onclick=function(){\n'+
+  '  var btn=this;btn.disabled=true;rpMsg("印刷済みとして記録しています…");\n'+
+  '  var token="";try{token=localStorage.getItem("adminToken")||"";}catch(e){}\n'+
+  '  fetch(ORIGIN+"/api/admin/orders/sales-record-printed",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify({ids:IDS})})\n'+
+  '  .then(function(r){if(!r.ok)throw new Error("HTTP "+r.status);return r.json();})\n'+
+  '  .then(function(){rpMsg("印刷済みとして記録しました。「閉じる」で管理画面へ戻ってください。");document.getElementById("rpConfirm").style.display="none";\n'+
+  '    if(window.opener)window.opener.postMessage({type:"krx-sales-record-printed-done",ids:IDS},ORIGIN);})\n'+
+  '  .catch(function(e){btn.disabled=false;rpMsg("印刷済みの記録に失敗しました（"+e.message+"）。もう一度押してください。");});};\n'+
+  'window.addEventListener("load",function(){setTimeout(rpPrint,250);});\n'+
+  '<\/script>';
+  return '<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8">'+
+    '<meta name="viewport" content="width=device-width,initial-scale=1">'+
+    '<title>'+esc(label)+'</title><style>'+SALES_RECORD_DOC_CSS+'</style></head><body>'+
+    '<div class="toolbar"><span class="tTitle">'+esc(label)+'</span>'+
+    '<button type="button" id="rpPrint">印刷する（'+orders.length+'件）</button>'+
+    '<button type="button" id="rpClose">閉じる（戻る）</button>'+
+    '<div id="rpConfirm">印刷できましたか？<br>'+
+    '<button type="button" id="rpMark">印刷済みとして記録する</button>'+
+    '<button type="button" id="rpNoMark">記録しない</button></div>'+
+    '<div id="rpMsg">印刷画面が出ます。キャンセルしてもこのページは消えません。「印刷する」で何度でも出し直せます。</div></div>'+
+    '<div class="sheets">'+sheets+'</div>'+script+'</body></html>';
+}
+const salesRecordBlobUrls=[];
+function printSalesRecords(ids,periodLabel){
+  const orders=(ids||[]).map(id=>(adminData&&adminData.orders||[]).find(o=>o.id===id)).filter(Boolean);
+  const label=(periodLabel?periodLabel+'の':'')+'売上記録 '+orders.length+'件';
+  if(!orders.length){salesRecordPrintStatus('印刷する注文がありません。期間・注文を選んでから押してください');msg('印刷する注文がありません');return;}
+  if(orders.length>100){salesRecordPrintStatus('一度に印刷できるのは100件までです（'+orders.length+'件）。期間を短くしてください');return;}
+  let win=null;
+  try{win=window.open('','_blank');}catch(e){win=null;}
+  try{
+    const html=buildSalesRecordDocument(orders,label);
+    const url=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
+    salesRecordBlobUrls.push(url); /* 開いている間は消さない（回転・再印刷で消えない） */
+    if(win&&!win.closed){try{win.location.href=url;}catch(e){location.href=url;}}
+    else location.href=url;
+  }catch(e){
+    salesRecordPrintStatus('印刷内容を作れませんでした：'+e.message);
+    if(win&&!win.closed){try{win.document.body.innerHTML='<p style="font-size:18px;padding:20px">印刷内容を作れませんでした。タブを閉じて、もう一度押してください。</p>';}catch(_){}}
+    return;
+  }
+  salesRecordPrintStatus(label+'の印刷ページを開きました。キャンセルしても印刷ページの「印刷する」で出し直せます。',1);
+}
+window.addEventListener('message',e=>{
+  if(e.origin!==location.origin)return;
+  const d=e.data||{};
+  if(d.type!=='krx-sales-record-printed-done'||!Array.isArray(d.ids))return;
+  const now=new Date().toISOString();
+  d.ids.forEach(id=>{
+    const o=(adminData&&adminData.orders||[]).find(x=>x.id===id);
+    if(o)o.salesRecordPrintedAt=now;
+  });
+  renderAdminHistory();
+  msg('売上記録を印刷済みとして記録しました（'+d.ids.length+'件）',1);
+  salesRecordPrintStatus('売上記録を印刷済みとして記録しました（'+d.ids.length+'件）',1);
+});
+
+/* ---- レジ（現金）金種記録（§131・店舗管理のみ・買取§129と同じ） ----
+   現金販売完了後の金種入力画面は設定でON/OFF（初期値OFF）。
+   補充・引き出しも金種で記録し、残高・金種別残高・履歴を出す */
+const CASH_DENOMS=[10000,5000,1000,500,100,50,10,5,1];
+let cashRegisterState=null;
+function cashDenomInputsHtml(prefix,initial){
+  return CASH_DENOMS.map(d=>`<div class="cashDenomRow">
+    <span class="cdLabel">${d.toLocaleString('ja-JP')}円</span>
+    <button type="button" onclick="cashDenomStep('${prefix}',${d},-1)" aria-label="${d}円を減らす">−</button>
+    <input id="${prefix}-${d}" type="number" inputmode="numeric" min="0" max="9999" value="${(initial&&initial[d])||0}" oninput="cashDenomTotalUpdate('${prefix}')">
+    <button type="button" onclick="cashDenomStep('${prefix}',${d},1)" aria-label="${d}円を増やす">＋</button>
+    <span class="cdSub" id="${prefix}Sub-${d}"></span></div>`).join('');
+}
+function cashDenomValues(prefix){
+  const out={};let total=0;
+  for(const d of CASH_DENOMS){
+    const el=document.getElementById(prefix+'-'+d);
+    const n=el?parseInt(el.value,10):0;
+    out[d]=Number.isFinite(n)?Math.min(9999,Math.max(0,n)):0;
+    total+=d*out[d];
+  }
+  return {denominations:out,total};
+}
+window.cashDenomStep=(prefix,d,delta)=>{
+  const el=document.getElementById(prefix+'-'+d);if(!el)return;
+  const n=(parseInt(el.value,10)||0)+delta;
+  el.value=Math.min(9999,Math.max(0,n));
+  cashDenomTotalUpdate(prefix);
+};
+window.cashDenomTotalUpdate=prefix=>{
+  const {denominations,total}=cashDenomValues(prefix);
+  for(const d of CASH_DENOMS){
+    const sub=document.getElementById(prefix+'Sub-'+d);
+    if(sub)sub.textContent=denominations[d]?yen(d*denominations[d]):'';
+  }
+  const t=document.getElementById(prefix+'Total');
+  if(t)t.textContent=yen(total);
+  if(prefix==='saleDenom'){
+    const target=Number(document.getElementById('saleDenomTarget')?.dataset.amount||0);
+    const diff=total-target;
+    const warn=document.getElementById('saleDenomWarn');
+    if(warn){
+      warn.textContent=diff===0?'販売合計と合っています。':`⚠ 販売合計と合いません（${diff>0?'+':''}${yen(diff)}）。枚数を直してください。`;
+      warn.style.color=diff===0?'#0a7d4f':'#c8102e';
+    }
+    const save=document.getElementById('saleDenomSave');
+    if(save)save.disabled=diff!==0;
+  }
+  return total;
+};
+function greedyDenominations(amount){
+  const out={};let rest=Math.max(0,Math.floor(Number(amount)||0));
+  for(const d of CASH_DENOMS){out[d]=Math.floor(rest/d);rest-=out[d]*d;}
+  return out;
+}
+/* 現金販売完了後の金種入力画面。記録・スキップのどちらでも次へ進む */
+function showCashDenomPrompt(orderId,amount,onDone){
+  const overlay=document.createElement('div');
+  overlay.className='cashDenomOverlay';overlay.setAttribute('role','dialog');overlay.setAttribute('aria-label','受け取った金種の入力');
+  overlay.innerHTML=`<div class="cashDenomBox">
+    <h3 style="margin:0 0 4px">受け取った金種を入力してください</h3>
+    <p class="mut" style="margin:0 0 8px">販売合計 <b id="saleDenomTarget" data-amount="${Number(amount)||0}">${yen(amount)}</b> を、何円を何枚受け取ったか入れてください。最初はちょうどの組み合わせが入っています。</p>
+    ${cashDenomInputsHtml('saleDenom',greedyDenominations(amount))}
+    <p style="font-size:20px;font-weight:800;text-align:right;margin:10px 0 2px">合計 <span id="saleDenomTotal"></span></p>
+    <p id="saleDenomWarn" style="font-weight:800;margin:2px 0 10px"></p>
+    <div id="saleDenomMsg"></div>
+    <button type="button" class="btn primary" id="saleDenomSave" style="width:100%;font-size:20px;padding:16px">記録して次へ</button>
+    <button type="button" class="btn" id="saleDenomSkip" style="width:100%;font-size:17px;padding:14px;margin-top:8px">スキップ（記録しない）</button>
+  </div>`;
+  document.body.appendChild(overlay);
+  cashDenomTotalUpdate('saleDenom');
+  const finish=async()=>{overlay.remove();await onDone();};
+  overlay.querySelector('#saleDenomSkip').onclick=finish;
+  overlay.querySelector('#saleDenomSave').onclick=async()=>{
+    const {denominations,total}=cashDenomValues('saleDenom');
+    if(total!==Number(amount)){
+      const m=document.getElementById('saleDenomMsg');
+      if(m)m.innerHTML='<div class="err">金種の合計が販売合計と合いません。枚数を直してください。</div>';
+      return;
+    }
+    try{
+      cashRegisterState=await api('/api/admin/cash-register/sale',{method:'POST',headers:aHead(),body:JSON.stringify({orderId,denominations})});
+      renderCashRegister();
+      await finish();
+    }catch(e){
+      const m=document.getElementById('saleDenomMsg');
+      if(m)m.innerHTML='<div class="err">'+esc(e.message)+'</div>';
+    }
+  };
+}
+async function loadCashRegister(){
+  if(!adminToken)return;
+  try{
+    cashRegisterState=await api('/api/admin/cash-register',{headers:aHead()});
+    renderCashRegister();
+  }catch(e){
+    const el=document.getElementById('cashRegisterBody');
+    if(el)el.innerHTML='<p class="err">レジ記録を取得できませんでした。</p>';
+  }
+}
+function cashEntryLabel(e){
+  return e.type==='sale'?`店頭現金販売${e.orderNumber?'（'+e.orderNumber+'）':''}`
+    :e.type==='sale-void'?`店頭販売取消${e.orderNumber?'（'+e.orderNumber+'）':''}`
+    :e.type==='deposit'?'補充（入れた）':'引き出し（出した）';
+}
+function cashDenomSummary(denominations){
+  return CASH_DENOMS.filter(d=>denominations&&denominations[d]>0)
+    .map(d=>`${d.toLocaleString('ja-JP')}円×${denominations[d]}`).join('・')||'―';
+}
+function renderCashRegister(){
+  const el=document.getElementById('cashRegisterBody');
+  if(!el||!cashRegisterState)return;
+  const toggle=document.getElementById('cashDenomPromptToggle');
+  if(toggle)toggle.checked=!!cashRegisterState.denominationPromptOnCashSale;
+  const bal=cashRegisterState.denominationBalance||{};
+  el.innerHTML=`
+    <p style="font-size:22px;font-weight:800;margin:8px 0">レジ残高 ${yen(cashRegisterState.balance||0)}</p>
+    <table><tr><th>金種</th>${CASH_DENOMS.map(d=>`<th>${d.toLocaleString('ja-JP')}円</th>`).join('')}</tr>
+    <tr><td>残り</td>${CASH_DENOMS.map(d=>`<td style="${(bal[d]||0)<0?'color:#c8102e;font-weight:800':''}">${bal[d]||0}枚</td>`).join('')}</tr></table>
+    <h4 style="margin:16px 0 6px">補充・引き出しを記録する</h4>
+    <label>種類</label>
+    <select id="cashEntryType" style="margin:0 0 8px">
+      <option value="deposit">補充（レジに入れる）</option>
+      <option value="withdrawal">引き出し（レジから出す）</option>
+    </select>
+    ${cashDenomInputsHtml('cashDenom',null)}
+    <p style="font-size:19px;font-weight:800;text-align:right;margin:10px 0 2px">合計 <span id="cashDenomTotal"></span></p>
+    <label>メモ（任意）</label><input id="cashEntryNote" placeholder="例：開店時の釣り銭／銀行へ入金" autocomplete="off">
+    <div id="cashEntryMsg"></div>
+    <button type="button" class="btn primary" style="width:100%;font-size:18px;padding:14px" onclick="saveCashEntry()">記録する</button>
+    <h4 style="margin:16px 0 6px">最近の記録</h4>
+    ${(cashRegisterState.entries||[]).length
+      ?'<table><tr><th>日時</th><th>種類</th><th>金額</th><th>金種</th></tr>'+
+        cashRegisterState.entries.map(e=>`<tr><td>${fmtDate(e.createdAt)}</td><td>${esc(cashEntryLabel(e))}${e.note?`<br><span class="mut">${esc(e.note)}</span>`:''}</td><td style="white-space:nowrap;font-weight:800;color:${e.direction==='out'?'#c8102e':'#0a7d4f'}">${e.direction==='out'?'−':'+'}${yen(e.amount)}</td><td>${esc(cashDenomSummary(e.denominations))}</td></tr>`).join('')+'</table>'
+      :'<p class="mut">まだ記録はありません。開店時の釣り銭を「補充」で入れると残高が合います。</p>'}`;
+  cashDenomTotalUpdate('cashDenom');
+}
+window.cashDenomPromptToggle=async on=>{
+  try{
+    cashRegisterState=await api('/api/admin/cash-register',{method:'PUT',headers:aHead(),body:JSON.stringify({denominationPromptOnCashSale:!!on})});
+    renderCashRegister();
+    msg(on?'現金販売の完了後に金種入力画面を出すようにしました':'金種入力画面を出さないようにしました',1);
+  }catch(e){msg(e.message);loadCashRegister();}
+};
+window.saveCashEntry=async()=>{
+  const {denominations,total}=cashDenomValues('cashDenom');
+  const m=document.getElementById('cashEntryMsg');
+  if(total<=0){if(m)m.innerHTML='<div class="err">金種を1枚以上入力してください。</div>';return;}
+  try{
+    cashRegisterState=await api('/api/admin/cash-register/entries',{method:'POST',headers:aHead(),body:JSON.stringify({
+      type:document.getElementById('cashEntryType').value,
+      denominations,
+      note:document.getElementById('cashEntryNote').value.trim(),
+    })});
+    renderCashRegister();
+    msg('レジの記録を保存しました',1);
+  }catch(e){if(m)m.innerHTML='<div class="err">'+esc(e.message)+'</div>';}
+};
+
 function renderAdminHistory(){
   if(!adminData)return;
+  renderHistoryPeriodPrint();
   const q=historySearch.trim().toLowerCase();
   const list=adminData.orders.filter(o=>o.status==='完了'&&orderSearchMatch(o,q));
   $('#aHistory').innerHTML=list.length
@@ -7523,8 +7923,11 @@ function renderCloudPrnt(){
       <div class="row" style="align-items:center"><input id="cpUrl-${role}" readonly value="${escAttr(url)}" style="flex:1;margin:0" onclick="this.select()"><button type="button" class="btn" data-cp-copy="${role}">URLをコピー</button></div>`
       :'<p class="mut">有効にすると、プリンターに設定するURLが表示されます。</p>'}
       <p class="mut">状態：${r.enabled?'有効':'無効'}／最終接続：${esc(lastPoll)}${r.mac?'／MAC：'+esc(r.mac):''}${r.model?'／機種情報：'+esc(r.model):''}${r.statusCode?'／ステータス：'+esc(r.statusCode):''}／印刷待ち：${Number(r.pending||0)}件</p>
+      ${role==='receipt'?`<label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input type="checkbox" id="cpDrawerKick" style="width:22px;height:22px" ${cloudPrntState.drawerKickOnCashSale!==false?'checked':''}> 現金で店頭販売したらレジ（ドロア）を自動で開く</label>
+      <p class="mut" style="margin:0 0 8px">ドロアはレシートプリンターのDK端子に繋いでください。カード・電子マネー・QR・0円のときは開きません。</p>`:''}
       <div class="row">
         <button type="button" class="btn" data-cp-test="${role}" ${r.enabled?'':'disabled'}>テスト印刷を送る</button>
+        ${role==='receipt'?`<button type="button" class="btn" id="cpOpenDrawer" ${r.enabled?'':'disabled'}>レジを開く（テスト）</button>`:''}
         <button type="button" class="btn" data-cp-regen="${role}">URLを再発行する</button>
       </div>
     </div>`;
@@ -7540,6 +7943,22 @@ function renderCloudPrnt(){
       }catch(e){msg(e.message);loadCloudPrnt();}
     };
   }
+  const dk=$('#cpDrawerKick');
+  if(dk)dk.onchange=async()=>{
+    try{
+      const r=await api('/api/admin/cloudprnt',{method:'PUT',headers:aHead(),body:JSON.stringify({drawerKickOnCashSale:dk.checked})});
+      cloudPrntState=r; renderCloudPrnt();
+      msg(dk.checked?'現金販売でレジを自動で開くようにしました':'レジの自動オープンを止めました',1);
+    }catch(e){msg(e.message);loadCloudPrnt();}
+  };
+  const od=$('#cpOpenDrawer');
+  if(od)od.onclick=async()=>{
+    try{
+      const r=await api('/api/admin/cloudprnt/open-drawer',{method:'POST',headers:aHead(),body:JSON.stringify({})});
+      cloudPrntState=r; renderCloudPrnt();
+      msg('レジを開く信号をプリンターへ送信しました',1);
+    }catch(e){msg(e.message);}
+  };
   box.querySelectorAll('[data-cp-copy]').forEach(btn=>{btn.onclick=async()=>{
     const inp=$('#cpUrl-'+btn.dataset.cpCopy);
     if(!inp)return;
