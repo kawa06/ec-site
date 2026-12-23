@@ -319,6 +319,11 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ink);box
 .refreshBtn svg{width:22px;height:22px}
 .refreshBtn:active{background:var(--bg-sub)}
 .listHead h2{margin:14px 0 6px;font-size:17px}
+.adminHead{position:sticky;top:0;z-index:45;background:#fff;margin:0 -16px;padding:6px 16px;border-bottom:1px solid var(--line)}
+.adminHead h2{margin:8px 0}
+.adminRefreshBtn{flex:none;font-size:17px;font-weight:800;padding:12px 16px;min-height:48px}
+.adminDrawerBtn{flex:none;font-size:15px;font-weight:800;padding:12px 12px;min-height:48px;white-space:nowrap}
+.adminDrawerBtn.off{opacity:.45}
 /* 上部固定の検索バー＋カテゴリチップ */
 .stickyBar{position:sticky;top:0;z-index:40;background:#fff;margin:0 -16px;padding:8px 16px 6px}
 .searchWrap{position:relative}
@@ -974,7 +979,7 @@ tr.memberExact td{background:var(--acc-soft)}
 
   <!-- 店舗管理（#shop-admin のときだけ表示。お客様画面に導線なし） -->
   <section id="view-admin" class="hidden">
-    <div class="listHead"><h2>店舗管理</h2><button id="adminMenuBtn" class="burger hidden" aria-label="管理メニューを開く"><span></span><span></span><span></span></button></div>
+    <div class="listHead adminHead"><h2>店舗管理</h2><span class="row" style="margin:0;align-items:center;flex:none"><button type="button" id="adminDrawerBtn" class="btn adminDrawerBtn hidden" onclick="openDrawerTop()" aria-label="レジを開く">レジを開く</button><button type="button" id="adminRefreshBtn" class="btn primary adminRefreshBtn hidden" onclick="refreshAdminTop()" aria-label="最新の状態に更新">↻ 更新</button><button id="adminMenuBtn" class="burger hidden" aria-label="管理メニューを開く"><span></span><span></span><span></span></button></span></div>
     <div id="adminAuth"></div>
     <div id="adminBody" class="hidden">
       <!-- 統一スキャン欄：商品バーコード（P…）を読むと店頭レジ（支払い画面）へ自動で移って明細に追加され、
@@ -4754,6 +4759,7 @@ let adminData=null;
 async function initAdmin(){
   $('#adminBody').classList.add('hidden');
   $('#adminMenuBtn').classList.add('hidden');
+  ['#adminRefreshBtn','#adminDrawerBtn'].forEach(q=>{const b=$(q);if(b)b.classList.add('hidden');});
   if(adminToken){
     try{ await loadAdmin(null,true); return; }catch(e){ if(e&&e.status===401){ adminToken=''; localStorage.removeItem('adminToken'); } else { msg('通信エラーが発生しました。ページを再読み込みしてください'); return; } }
   }
@@ -4784,6 +4790,7 @@ async function loadAdmin(keepSec,focusScan){
   $('#adminAuth').innerHTML='';
   $('#adminBody').classList.remove('hidden');
   $('#adminMenuBtn').classList.remove('hidden');
+  ['#adminRefreshBtn','#adminDrawerBtn'].forEach(q=>{const b=$(q);if(b)b.classList.remove('hidden');});
   renderAllowedMethodChecks('a',null,true);
   renderAdminProducts();
   renderAdminOrders();
@@ -4842,7 +4849,7 @@ function showAdminSec(id){
 }
 document.querySelectorAll('#adminNav button[data-t]').forEach(b=>b.onclick=()=>{showAdminSec(b.dataset.t);closeAdminDrawer();window.scrollTo(0,0);});
 $('#adminBack').onclick=()=>{closeAdminDrawer();show('list');};
-function doAdminLogout(){adminToken='';localStorage.removeItem('adminToken');location.hash='';closeAdminDrawer();$('#adminMenuBtn').classList.add('hidden');show('list');}
+function doAdminLogout(){adminToken='';localStorage.removeItem('adminToken');location.hash='';closeAdminDrawer();$('#adminMenuBtn').classList.add('hidden');['#adminRefreshBtn','#adminDrawerBtn'].forEach(q=>{const b=$(q);if(b)b.classList.add('hidden');});show('list');}
 $('#adminLogout2').onclick=doAdminLogout;
 
 /* 商品管理 */
@@ -6773,7 +6780,8 @@ function salesRecordSheetHtml(o,opts){
     kv2('メールアドレス',c.email,'配送先住所',addr)+
     (c.note?kv('備考',c.note):'')+
     `</table>`+
-    `<h2>商品明細</h2><table><colgroup><col style="width:8%"><col style="width:44%"><col style="width:18%"><col style="width:10%"><col style="width:20%"></colgroup>`+
+    /* §132 明細列は%指定のcolgroupで合計100%（mm固定はスマホ画面で表が右へはみ出し商品名列が潰れる） */
+    `<h2>商品明細</h2><table class="detail"><colgroup><col style="width:6%"><col style="width:46%"><col style="width:16%"><col style="width:10%"><col style="width:22%"></colgroup>`+
     `<tr><th>No.</th><th>商品名</th><th class="amt">単価</th><th class="amt">数量</th><th class="amt">小計</th></tr>${items||'<tr><td colspan="5">明細なし</td></tr>'}</table>`+
     `<div class="rcTotals">商品小計：${yen(o.subtotal)}<br>`+
     (isStore?'':`送料：${yen(o.shippingFee)}<br>`+(Number(o.packingFee||0)>0?`梱包料金：${yen(o.packingFee)}<br>`:''))+
@@ -6810,16 +6818,20 @@ html,body{margin:0;padding:0;background:#e8e8e8;color:#000;font-family:-apple-sy
 #rpMark{background:#0a7d4f;color:#fff}
 #rpNoMark{background:#eee;color:#222}
 #rpMsg{width:100%;font-size:15px}
-.sheets{padding:12px 8px 40px}
-.recordSheet{background:#fff;width:210mm;max-width:100%;margin:0 auto 16px;padding:9mm 10mm;font-size:8.5pt;line-height:1.25;box-shadow:0 2px 10px rgba(0,0,0,.25)}
-.recordHead{display:flex;justify-content:space-between;align-items:baseline;gap:4mm;border-bottom:.6mm solid #000;padding-bottom:1.5mm}
+.sheets{padding:12px 8px 40px;overflow-x:hidden}
+.recordSheet{background:#fff;width:100%;max-width:210mm;margin:0 auto 16px;padding:9mm 10mm;font-size:8.5pt;line-height:1.25;box-shadow:0 2px 10px rgba(0,0,0,.25)}
+@media screen and (max-width:600px){.recordSheet{padding:4mm 3mm}.sheets{padding:8px 4px 40px}}
+.recordHead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2mm 4mm;border-bottom:.6mm solid #000;padding-bottom:1.5mm}
 .rhShop{font-size:10.5pt;font-weight:700}.rhTitle{font-size:15pt;font-weight:800;letter-spacing:.08em}
 .rhNum{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5pt;font-weight:800;white-space:nowrap}
 .recordBox h2{font-size:10pt;margin:2mm 0 .8mm;border-bottom:.4mm solid #000;padding-bottom:.8mm;break-after:avoid}
-.recordBox table{width:100%;border-collapse:collapse;table-layout:fixed}
+.recordBox table{width:100%;max-width:100%;border-collapse:collapse;table-layout:fixed}
 .recordBox th,.recordBox td{border:.3mm solid #666;padding:.6mm 1.2mm;font-size:8.5pt;text-align:left;vertical-align:top;overflow-wrap:anywhere}
 .recordBox th{background:#f3f3f3;font-weight:700}
-.recordBox table.kv th{width:32mm;white-space:nowrap}
+/* §132 ラベル列も%指定（32mm固定×2列がスマホ画面で表を右へ押し出していた） */
+.recordBox table.kv th{width:20%}
+.recordBox table.detail td{overflow-wrap:break-word}
+.recordBox img{max-width:100%}
 .recordBox td.amt,.recordBox th.amt{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .recordBox .rcTotals{margin-top:1.2mm;text-align:right;font-size:10pt;line-height:1.4}
 .recordBox .rcNote{font-size:8pt;margin-top:2mm;border:.3mm solid #999;padding:1.5mm}
@@ -7895,12 +7907,23 @@ let cloudPrntState=null;
 const cloudPrntEnabled=role=>!!(cloudPrntState&&cloudPrntState.roles&&cloudPrntState.roles[role]&&cloudPrntState.roles[role].enabled);
 const CLOUDPRNT_ROLE_LABEL={receipt:'レシートプリンター（mC-Print3）',label:'ラベルプリンター（mC-Label3）'};
 const CLOUDPRNT_STATUS_LABEL={queued:'印刷待ち',sent:'送信済み（確認待ち）',completed:'印刷完了',failed:'失敗',cancelled:'取消済み'};
+window.refreshAdminTop=async()=>{const b=$('#adminRefreshBtn');if(b){b.disabled=true;b.textContent='更新中…';}try{await reloadAdminKeepingPlace();msg('最新に更新しました',1);}catch(e){msg('更新できませんでした：'+e.message);}finally{if(b){b.disabled=false;b.textContent='↻ 更新';}}};
+function syncAdminDrawerBtn(){const b=$('#adminDrawerBtn');if(!b)return;const on=cloudPrntEnabled('receipt');b.classList.toggle('off',!on);b.title=on?'レジを開く':'プリンター連携が無効です';b.setAttribute('aria-disabled',on?'false':'true');}
+window.openDrawerTop=async()=>{
+  if(!cloudPrntState){try{cloudPrntState=await api('/api/admin/cloudprnt',{headers:aHead()});}catch(e){msg('レジを開けませんでした：'+e.message);return;}}
+  syncAdminDrawerBtn();
+  if(!cloudPrntEnabled('receipt')){msg('プリンター連携（レシート）が無効なのでレジを開けません。管理画面のプリンター連携で有効化してください');return;}
+  const b=$('#adminDrawerBtn');if(b)b.disabled=true;
+  try{const r=await api('/api/admin/cloudprnt/open-drawer',{method:'POST',headers:aHead(),body:JSON.stringify({})});if(r&&r.roles)cloudPrntState=r;msg('レジを開きます。',1);}
+  catch(e){msg('レジを開けませんでした：'+e.message);}
+  finally{if(b)b.disabled=false;syncAdminDrawerBtn();}
+};
 async function loadCloudPrnt(){
   try{
     const r=await api('/api/admin/cloudprnt',{headers:aHead()});
-    cloudPrntState=r;
+    cloudPrntState=r; syncAdminDrawerBtn();
   }catch(e){
-    cloudPrntState=null;
+    cloudPrntState=null; syncAdminDrawerBtn();
     const box=$('#cloudPrntRoles'); if(box)box.innerHTML='<p class="mut">CloudPRNT設定の読み込みに失敗しました。</p>';
     const jobs=$('#cloudPrntJobs'); if(jobs)jobs.innerHTML='';
     return;
