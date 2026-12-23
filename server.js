@@ -691,9 +691,11 @@ function defaultDB() {
          token はURLに含まれる秘密で、公開API・お客様画面には決して出さない。
          初期値は両方とも無効・トークン未発行（有効化したときに発行する） */
       cloudPrnt: {
+        drawerKickOnCashSale: true, // 現金店頭販売でレジ（ドロア）を開く（初期値ON・§131）
         receipt: { enabled: false, token: '', lastPollAt: null, mac: '', model: '', statusCode: '' },
         label: { enabled: false, token: '', lastPollAt: null, mac: '', model: '', statusCode: '' },
       },
+      cashRegister: { denominationPromptOnCashSale: false }, // 現金店頭販売後に金種入力画面を出すか（初期値OFF・§131）
       printJobSeq: 0, // 印刷ジョブの連番カウンタ
       link: { peerUrl: '', secret: '', inventoryEnabled: false, memberEnabled: false, markupPercent: 130, buybackPointsEnabled: false, buybackPointEarnAmount: 100, buybackPointEarnPoints: 1, lastSyncAt: null, lastError: '', peerName: '' }, // 買取サイト連携（初期値は無効・未設定）
        label72295: { offsetX: 0, offsetY: 0, start: 1}, inquirySeq: 0, additionalChargeSeq: 0,
@@ -703,7 +705,7 @@ function defaultDB() {
       deliveryTimeSlotEnabled: true, // 配送希望時間帯の受付（初期値ON。宅配便等の地域別配送のみ。希望日は受け付けない） // 追加請求番号（AC-000001…）の連番 // お問い合わせ受付番号（TO-000001…）の連番 // エーワン72295ラベル調整（ずらしmm・開始位置）
     },
     rankTiers: defaultRankTiers(), // 会員ランク設定（管理画面で変更可。譲渡用リセットで初期値に戻る）
-    products: [], orders: [], members: [], sessions: [], auctions: [], lotteries: [], notices: [], pointLedger: [], printJobs: [],
+    products: [], orders: [], members: [], sessions: [], auctions: [], lotteries: [], notices: [], pointLedger: [], printJobs: [], cashEntries: [], // レジ現金の記録（店頭現金販売・補充・引き出しの金種。店舗管理のみ・§131）
     purchaseReceipts: [], inquiries: [], additionalCharges: [], // 追加請求（注文への追加分請求。公開APIには出さない） // お問い合わせ・店舗からのメッセージ（サイト内完結・メール送信なし。公開APIには出さない） // レシート保管（仕入／備品。店舗管理のみ。公開API・お客様画面には出さない）
     labelHistory: [], // ラベル印刷記録の変更履歴（「一つ戻る」用・直近20件。店舗管理のみ）
  emailLog: [], // メール通知の送信ログ（直近20件。店舗管理のみ）
@@ -2594,6 +2596,7 @@ function orderPublic(o) {
   delete c.stripeRefundId;
   delete c.refundError; // 返金失敗の詳細は店舗管理向け（お客様には要返金の有無だけ出す）
   delete c.packedAt; // 梱包済みは管理画面だけの作業メモ（マイページ・注文照会・公開APIには出さない）
+  delete c.salesRecordPrintedAt; // 売上記録の印刷済み記録も管理画面だけ（§130）
   delete c.pointEntryId; delete c.pointsUsedEntryId; // ポイント台帳の内部IDはお客様に出さない
   delete c.shippingReceipts; delete c.shippingReceiptsTotal; // 送料レシートも管理画面だけ
   c.paymentDeadlineAt = paymentDeadlineAt(o); // 未払い注文の支払い期限（対象外は null）
@@ -3309,7 +3312,7 @@ function defaultCloudPrntRole() {
   return { enabled: false, token: '', lastPollAt: null, mac: '', model: '', statusCode: '' };
 }
 function defaultCloudPrntSettings() {
-  return { receipt: defaultCloudPrntRole(), label: defaultCloudPrntRole() };
+  return { drawerKickOnCashSale: true, receipt: defaultCloudPrntRole(), label: defaultCloudPrntRole() };
 }
 /* 旧DB・部分的な設定を正規化する（遅延実行：読み込み時と各入口で呼ぶ）。
    何か補完・修正したら true を返す */
@@ -3319,6 +3322,7 @@ function ensureCloudPrnt() {
   if (!db.settings.cloudPrnt || typeof db.settings.cloudPrnt !== 'object') {
     db.settings.cloudPrnt = defaultCloudPrntSettings(); changed = true;
   }
+  if (typeof db.settings.cloudPrnt.drawerKickOnCashSale !== 'boolean') { db.settings.cloudPrnt.drawerKickOnCashSale = true; changed = true; }
   for (const role of ['receipt', 'label']) { // loadDB実行時点では下のconstが未初期化のためリテラルで書く
     const cur = db.settings.cloudPrnt[role];
     if (!cur || typeof cur !== 'object') { db.settings.cloudPrnt[role] = defaultCloudPrntRole(); changed = true; continue; }
@@ -3382,6 +3386,85 @@ function printJobView(j) {
   const { contentB64, ...rest } = j;
   return rest;
 }
+
+/* レジ（キャッシュドロア）を開くジョブ（§131・買取§126と同じ）：
+   レシートプリンターのDK端子に繋いだドロアへ StarPRNT の外部機器駆動コマンド
+   ESC BEL 11 55 BEL（1B 07 0B 37 07、駆動回路1）を送る。紙は出さない */
+function buildDrawerKick() {
+  return {
+    buffer: Buffer.from([0x1b, 0x40, 0x1b, 0x1d, 0x29, 0x55, 0x02, 0x00, 0x30, 0x01, 0x1b, 0x07, 0x0b, 0x37, 0x07]),
+    textPreview: '[レジを開く]',
+  };
+}
+function enqueueDrawerKick(title) {
+  ensureCloudPrnt();
+  if (!db.settings.cloudPrnt.receipt.enabled) return null;
+  const built = buildDrawerKick();
+  return enqueuePrintJob('receipt', 'drawer', title || 'レジを開く（ドロア）', built.buffer, built.textPreview);
+}
+/* 現金店頭販売の完了でレジを開く（§131）。現金・合計>0 のときだけ。
+   カード・電子マネー・QR・ポイントのみ（0円）では開けない。失敗しても会計を止めない */
+function maybeKickDrawerForCashSale(order) {
+  try {
+    ensureCloudPrnt();
+    if (!db.settings.cloudPrnt.drawerKickOnCashSale) return null;
+    if (!order || order.channel !== 'store' || order.paymentMethod !== '現金') return null;
+    if (!(yen(order.total) > 0)) return null;
+    return enqueueDrawerKick('レジを開く（現金販売 ' + order.number + '）');
+  } catch { return null; }
+}
+
+/* ---- レジ現金の金種記録（§131・店舗管理のみ・買取§129と同じ考え方） ----
+   ドロア自体は開くだけで記録しないため、サイト側で金種を記録する。
+   店頭現金販売（注文に紐付け・入る）・補充（入れる）・引き出し（出す）を
+   金種ごとの枚数で残し、残高と金種別残高を出す。
+   現金販売完了後の金種入力画面は設定でON/OFFでき、初期値はOFF */
+const CASH_DENOMINATIONS = [10000, 5000, 1000, 500, 100, 50, 10, 5, 1];
+function ensureCashRegister() {
+  let changed = false;
+  if (!db.settings || typeof db.settings !== 'object') { db.settings = {}; changed = true; }
+  if (!db.settings.cashRegister || typeof db.settings.cashRegister !== 'object') {
+    db.settings.cashRegister = { denominationPromptOnCashSale: false }; changed = true;
+  }
+  if (typeof db.settings.cashRegister.denominationPromptOnCashSale !== 'boolean') {
+    db.settings.cashRegister.denominationPromptOnCashSale = false; changed = true;
+  }
+  if (!Array.isArray(db.cashEntries)) { db.cashEntries = []; changed = true; }
+  return changed;
+}
+function normalizeDenominations(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return { error: '金種の枚数が不正です' };
+  const denominations = {};
+  let total = 0;
+  for (const d of CASH_DENOMINATIONS) {
+    const raw = v[d] != null ? v[d] : v[String(d)];
+    const n = raw == null || raw === '' ? 0 : Number(raw);
+    if (!Number.isInteger(n) || n < 0 || n > 9999) return { error: `${d}円の枚数が不正です（0〜9999の整数で入力してください）` };
+    denominations[d] = n;
+    total += d * n;
+  }
+  if (total <= 0) return { error: '金種を1枚以上入力してください' };
+  return { denominations, total };
+}
+function cashRegisterState() {
+  ensureCashRegister();
+  const denominationBalance = {};
+  for (const d of CASH_DENOMINATIONS) denominationBalance[d] = 0;
+  let balance = 0;
+  for (const e of db.cashEntries) {
+    const sign = e.direction === 'out' ? -1 : 1;
+    balance += sign * (Number(e.amount) || 0);
+    for (const d of CASH_DENOMINATIONS) denominationBalance[d] += sign * (Number(e.denominations && e.denominations[d]) || 0);
+  }
+  const entries = [...db.cashEntries]
+    .sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || '')))
+    .slice(0, 100);
+  return {
+    denominationPromptOnCashSale: !!db.settings.cashRegister.denominationPromptOnCashSale,
+    denominations: CASH_DENOMINATIONS,
+    balance, denominationBalance, entries,
+  };
+}
 function cloudPrntAdminView() {
   ensureCloudPrnt();
   expirePrintJobs();
@@ -3398,7 +3481,7 @@ function cloudPrntAdminView() {
     };
   }
   const jobs = [...db.printJobs].slice(-50).reverse().map(printJobView);
-  return { roles, jobs };
+  return { roles, jobs, drawerKickOnCashSale: db.settings.cloudPrnt.drawerKickOnCashSale !== false };
 }
 /* プリンターURLのレート制限（IPごと・1分窓）：失敗60回超／合計600回超で429。
    トークン総当たりと異常なポーリングから守る（メモリ上のみ） */
@@ -6724,6 +6807,8 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   // CloudPRNT のトークンは所有者に紐付く秘密のため、データ保持モードでも必ず無効化・消去する。
   // 印刷ジョブ（レシート・ラベルの内容を含む）も次の所有者に残さない
   db.settings.cloudPrnt = defaultCloudPrntSettings();
+  db.settings.cashRegister = { denominationPromptOnCashSale: false }; // 金種入力も初期値（OFF）に戻す
+  db.cashEntries = []; // レジ現金の記録は店舗固有のため消去
   db.printJobs = []; // 印刷ジョブ本体（レシート・ラベルの内容を含む）も必ず消去する（連番だけ戻すと内容が残る）
   resetLinkSettings(); // サイト連携の秘密・キューも必ず消去する
   db.settings.printJobSeq = 0;
@@ -6818,6 +6903,7 @@ route('POST', '/api/admin/clone-reset', async (req, res) => {
   s.stripeSecretKey = '';
   s.stripeTerminalEnabled = false; s.stripeTerminalReaderId = ''; s.stripeTerminalLocationId = '';
   s.cloudPrnt = defaultCloudPrntSettings();
+  ensureCashRegister(); db.cashEntries = []; // レジ現金の記録は消去（金種入力のON/OFF設定だけ残す）
   s.email = keptEmail; db.emailLog = []; emailQueue.length = 0;
   // emailVerifyOnRegister は設定として残す（譲渡用リセットと違い初期値へ戻さない）
   s.link = keptLink;
@@ -6919,6 +7005,7 @@ const SELECTIVE_DELETE_CATEGORIES = [
   { key: 'markdownHistory', label: '値下げ履歴', unit: '件', note: '取り消し用の履歴のみ。現在の価格は変わりません' },
   { key: 'notices', label: 'お知らせ', unit: '件', note: '' },
   { key: 'emailLog', label: 'メール送信ログ', unit: '件', note: 'メール設定は消えません' },
+  { key: 'cashEntries', label: 'レジ現金の記録', unit: '件', note: '店頭現金販売・補充・引き出しの金種記録を消します（残高は0に戻ります。設定は残ります）' },
   { key: 'members', label: '会員（お客様）', unit: '人', note: '注文・メッセージの個人情報は匿名化して記録だけ残します。セッション・仮登録・入札・応募も消えます' },
 ];
 const SELECTIVE_DELETE_KEYS = new Set(SELECTIVE_DELETE_CATEGORIES.map((c) => c.key));
@@ -6951,6 +7038,7 @@ function selectiveDeleteCounts() {
     markdownHistory: db.markdownHistory.length,
     notices: db.notices.length,
     emailLog: db.emailLog.length,
+    cashEntries: (ensureCashRegister(), db.cashEntries.length),
     members: db.members.length,
   };
 }
@@ -7192,6 +7280,7 @@ function executeSelectiveDelete(keys) {
   if (keys.has('markdownHistory')) { if (!Array.isArray(db.markdownHistory)) db.markdownHistory = []; deleted.markdownHistory = db.markdownHistory.length; db.markdownHistory = []; }
   if (keys.has('notices')) { deleted.notices = db.notices.length; db.notices = []; }
   if (keys.has('emailLog')) { if (!Array.isArray(db.emailLog)) db.emailLog = []; deleted.emailLog = db.emailLog.length; db.emailLog = []; }
+  if (keys.has('cashEntries')) { ensureCashRegister(); deleted.cashEntries = db.cashEntries.length; db.cashEntries = []; }
   /* --- 会員（お客様） --- */
   if (keys.has('members')) {
     const memberIds = new Set(db.members.map((m) => m.id));
@@ -7552,6 +7641,10 @@ function finalizeRegisterSale(prep, paymentMethod, stripePaymentIntentId) {
       enqueuePrintJob('receipt', 'pos-receipt', 'レシート（店用控え） ' + order.number, copyBuilt.buffer, copyBuilt.textPreview);
     }
   } catch (e) { console.error('CloudPRNTレシートのキュー投入に失敗しました:', e); }
+  const drawerJob = maybeKickDrawerForCashSale(order); // 現金販売でレジを開く（失敗しても会計は止めない）
+  ensureCashRegister();
+  const cashDenominationPrompt = !!db.settings.cashRegister.denominationPromptOnCashSale
+    && paymentMethod === '現金' && yen(order.total) > 0;
   linkOrderPaid(order); linkPushOrderStock(order);
   // 店頭販売で売り切れて満たせなくなった未払い注文は強制キャンセルする
   cancelUnfulfillableUnpaidOrders(order.id);
@@ -7560,6 +7653,7 @@ function finalizeRegisterSale(prep, paymentMethod, stripePaymentIntentId) {
     order,
     member: member ? adminMemberView(member) : null,
     points: member ? { granted, balance: pointBalanceOf(member.id), settings } : null,
+    drawerKickQueued: !!drawerJob, cashDenominationPrompt, cashSaleAmount: yen(order.total),
   };
 }
 route('POST', '/api/admin/register/sale', async (req, res) => {
@@ -7571,7 +7665,7 @@ route('POST', '/api/admin/register/sale', async (req, res) => {
   if (prep.error) return send(res, prep.errorStatus || 400, { ok: false, error: prep.error });
   const done = finalizeRegisterSale(prep, paymentMethod, null);
   if (done.error) return send(res, 400, { ok: false, error: done.error });
-  send(res, 200, { ok: true, order: orderAdminView(done.order), member: done.member, points: done.points });
+  send(res, 200, { ok: true, order: orderAdminView(done.order), member: done.member, points: done.points, drawerKickQueued: !!done.drawerKickQueued, cashDenominationPrompt: !!done.cashDenominationPrompt, cashSaleAmount: done.cashSaleAmount });
 });
 /* ---- Stripe Terminal（店頭カード決済・Reader S700等のサーバー主導型） ----
    店頭レジの合計金額で PaymentIntent（card_present）を作成し、登録済みリーダーへ
@@ -7779,6 +7873,16 @@ route('POST', '/api/admin/register/sale/:id/void', async (req, res, p) => {
   const pointsOnlyBack = orderPointsOnlyPoints(o);
   if (member && !member.withdrawn && pointsOnlyBack > 0) {
     addPointEntry(member, 'adjust', pointsOnlyBack, null, 'ポイント返還（店頭販売取消） ' + o.number, null);
+  }
+  // 金種記録済みの現金販売を取り消したら、同じ金種で引き出しとして戻す（残高を合わせる）
+  ensureCashRegister();
+  const saleEntry = db.cashEntries.find((e) => e.type === 'sale' && e.orderId === o.id);
+  if (saleEntry && !db.cashEntries.some((e) => e.type === 'sale-void' && e.orderId === o.id)) {
+    db.cashEntries.push({
+      id: uid(), createdAt: new Date().toISOString(), type: 'sale-void', direction: 'out',
+      amount: saleEntry.amount, denominations: { ...saleEntry.denominations },
+      orderId: o.id, orderNumber: o.number || '', note: '店頭販売取消 ' + (o.number || ''),
+    });
   }
   linkOrderReversed(o); linkPushOrderStock(o);
   saveDB();
@@ -9500,6 +9604,9 @@ route('GET', '/api/admin/cloudprnt', async (req, res) => {
 route('PUT', '/api/admin/cloudprnt', async (req, res) => {
   if (!needAdmin(req, res)) return;
   const b = await readBody(req);
+  ensureCloudPrnt();
+  if (typeof b.drawerKickOnCashSale === 'boolean') db.settings.cloudPrnt.drawerKickOnCashSale = b.drawerKickOnCashSale;
+  if (b.role === undefined && typeof b.drawerKickOnCashSale === 'boolean') { saveDB(); return send(res, 200, { ok: true, ...cloudPrntAdminView() }); }
   const r = cloudPrntRole(b.role);
   if (!r) return send(res, 400, { ok: false, error: 'プリンターの種類が不正です' });
   if (b.enabled !== undefined) {
@@ -9527,6 +9634,100 @@ route('POST', '/api/admin/cloudprnt/:role/test-print', async (req, res, p) => {
   const built = buildCloudPrntTest(p.role);
   const job = enqueuePrintJob(p.role, 'test', 'テスト印刷（' + (p.role === 'label' ? 'ラベル' : 'レシート') + '）', built.buffer, built.textPreview);
   send(res, 200, { ok: true, job: printJobView(job), ...cloudPrntAdminView() });
+});
+
+/* レジを開く（テスト／手動）：レシートプリンターに繋いだドロアへ駆動コマンドを送る */
+route('POST', '/api/admin/cloudprnt/open-drawer', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  ensureCloudPrnt();
+  if (!db.settings.cloudPrnt.receipt.enabled) return send(res, 400, { ok: false, error: 'レシートプリンターが有効になっていません。先に有効化してください' });
+  const job = enqueueDrawerKick('レジを開く（手動）');
+  send(res, 200, { ok: true, job: printJobView(job), queued: 1, ...cloudPrntAdminView() });
+});
+
+/* ---- レジ現金の金種記録API（§131・店舗管理のみ） ---- */
+route('GET', '/api/admin/cash-register', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  if (ensureCashRegister()) saveDB();
+  send(res, 200, { ok: true, ...cashRegisterState() });
+});
+route('PUT', '/api/admin/cash-register', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  ensureCashRegister();
+  const b = await readBody(req);
+  if (typeof b.denominationPromptOnCashSale !== 'boolean') return send(res, 400, { ok: false, error: '金種入力画面のON/OFFが不正です' });
+  db.settings.cashRegister.denominationPromptOnCashSale = b.denominationPromptOnCashSale;
+  saveDB();
+  send(res, 200, { ok: true, ...cashRegisterState() });
+});
+/* 補充（入れる）・引き出し（出す）の手入力。開店時の釣り銭は補充で入れる */
+route('POST', '/api/admin/cash-register/entries', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  ensureCashRegister();
+  const b = await readBody(req);
+  if (!['deposit', 'withdrawal'].includes(b.type)) return send(res, 400, { ok: false, error: '補充／引き出しの指定が不正です' });
+  const norm = normalizeDenominations(b.denominations);
+  if (norm.error) return send(res, 400, { ok: false, error: norm.error });
+  const entry = {
+    id: uid(), createdAt: new Date().toISOString(), type: b.type,
+    direction: b.type === 'deposit' ? 'in' : 'out',
+    amount: norm.total, denominations: norm.denominations,
+    orderId: null, orderNumber: '',
+    note: String(b.note || '').trim().slice(0, 200),
+  };
+  db.cashEntries.push(entry);
+  saveDB();
+  send(res, 200, { ok: true, entry, ...cashRegisterState() });
+});
+/* 店頭現金販売で入った金種（注文に紐付け・1注文1件）。合計が販売合計と
+   合わない場合は記録せず、差額を返して入力し直してもらう */
+route('POST', '/api/admin/cash-register/sale', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  ensureCashRegister();
+  const b = await readBody(req);
+  const order = db.orders.find((o) => o.id === b.orderId);
+  if (!order) return send(res, 404, { ok: false, error: '注文が見つかりません' });
+  if (order.channel !== 'store' || order.paymentMethod !== '現金' || order.status === 'キャンセル') {
+    return send(res, 400, { ok: false, error: '現金で店頭販売した注文だけ金種を記録できます' });
+  }
+  const saleAmount = yen(order.total);
+  if (!(saleAmount > 0)) return send(res, 400, { ok: false, error: '合計が0円のため金種の記録は不要です' });
+  if (db.cashEntries.some((e) => e.type === 'sale' && e.orderId === order.id)) {
+    return send(res, 409, { ok: false, error: 'この販売の金種は記録済みです' });
+  }
+  const norm = normalizeDenominations(b.denominations);
+  if (norm.error) return send(res, 400, { ok: false, error: norm.error });
+  if (norm.total !== saleAmount) {
+    return send(res, 400, { ok: false, error: `金種の合計 ${norm.total.toLocaleString('ja-JP')}円 が販売合計 ${saleAmount.toLocaleString('ja-JP')}円 と合いません（差額 ${(norm.total - saleAmount).toLocaleString('ja-JP')}円）`, saleAmount, total: norm.total });
+  }
+  const entry = {
+    id: uid(), createdAt: new Date().toISOString(), type: 'sale', direction: 'in',
+    amount: norm.total, denominations: norm.denominations,
+    orderId: order.id, orderNumber: order.number || '',
+    note: String(b.note || '').trim().slice(0, 200),
+  };
+  db.cashEntries.push(entry);
+  saveDB();
+  send(res, 200, { ok: true, entry, ...cashRegisterState() });
+});
+
+/* 売上記録（履歴の完了注文）を印刷済みとして記録する（§130・店舗管理のみ・最大100件）。
+   印刷ページで「印刷済みとして記録する」を押したときだけ呼ばれる */
+route('POST', '/api/admin/orders/sales-record-printed', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  if (!Array.isArray(b.ids) || !b.ids.length) return send(res, 400, { ok: false, error: '印刷した注文を指定してください' });
+  if (b.ids.length > 100) return send(res, 400, { ok: false, error: '一度に記録できるのは100件までです' });
+  const now = new Date().toISOString();
+  let count = 0;
+  for (const id of b.ids) {
+    const o = db.orders.find((x) => x.id === id);
+    if (!o) return send(res, 404, { ok: false, error: '注文が見つかりません' });
+    o.salesRecordPrintedAt = now;
+    count += 1;
+  }
+  saveDB();
+  send(res, 200, { ok: true, count, salesRecordPrintedAt: now });
 });
 route('POST', '/api/admin/cloudprnt/jobs/:id/cancel', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
