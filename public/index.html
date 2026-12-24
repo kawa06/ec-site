@@ -4195,6 +4195,36 @@ window.startAdditionalChargeCheckout=async(number,phone,chargeId)=>{
   }catch(e){msg(e.message);}
 };
 
+
+/* ---- §138 福袋・オリパの中身明細（通常の商品明細とは別欄） ----
+   福袋は中身全部入りの一覧＋中身合計。還元率は店側だけ（サーバーが
+   お客様向けには付けない）。オリパの割当中身も店側だけ */
+function packDetailSectionsHtml(o){
+  return (o.items||[]).map(it=>{
+    const d=it.packDetail; if(!d)return '';
+    const box='background:#fff8e1;border:1px solid #e6c87a;padding:8px;border-radius:8px;margin-top:8px';
+    if(d.productType==='fukubukuro'){
+      const rows=(d.contents||[]).map(t=>`<tr><td>${t.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${escAttr(t.image)}" alt="">`:''} ${esc(t.name)}</td><td>${Number(t.count||0)}個</td><td>${yen(t.value)}相当</td><td>${yen(Number(t.value||0)*Number(t.count||0))}</td></tr>`).join('');
+      return `<div style="${box}"><b>🎁 福袋の中身明細</b>（${esc(it.name)} ×${Number(d.qty||0)}袋・中身は全部入っています）
+        <table><tr><th>中身</th><th>1袋あたり</th><th>金額相当</th><th>小計（1袋分）</th></tr>${rows||'<tr><td colspan="4">中身の登録がありません</td></tr>'}</table>
+        <p style="text-align:right;margin:6px 0 0">1袋価格：${yen(d.unitPrice)}<br>中身合計（1袋）：<b>${yen(d.contentsValuePerBag)}相当</b>${Number(d.qty||0)>1?`<br>中身合計（${Number(d.qty)}袋分）：<b>${yen(d.contentsValueTotal)}相当</b>`:''}${d.returnRate!=null?`<br>還元率：<b>${Number(d.returnRate).toLocaleString('ja-JP')}%</b>（中身合計÷1袋価格・店側だけ）`:''}</p></div>`;
+    }
+    if(d.productType==='oripa'){
+      if(Array.isArray(d.assignments)&&d.assignments.length){
+        const rows=d.assignments.map((a,i)=>`<tr><td>${i+1}口目</td><td><b>${esc(a.name)}</b>${a.isHit?'（当たり）':''}${a.lastOnePrize?`<br>＋ラストワン「${esc(a.lastOnePrize.name)}」`:''}</td><td>${yen(Number(a.value||0)+Number(a.lastOnePrize&&a.lastOnePrize.value||0))}相当</td></tr>`).join('');
+        return `<div style="${box}"><b>🎁 オリパ割当中身明細</b>（${esc(it.name)} ×${Number(d.qty||0)}口・発送用／店側だけ）
+          <table><tr><th>口</th><th>割当中身</th><th>金額相当</th></tr>${rows}</table>
+          <p style="text-align:right;margin:6px 0 0">割当中身合計：<b>${yen(d.assignedValueTotal)}相当</b><br>お支払い額：${yen(d.paidTotal)}${d.returnRate!=null?`<br>この注文の還元率：<b>${Number(d.returnRate).toLocaleString('ja-JP')}%</b>`:''}${d.packReturnRate!=null?`<br>オリパ全体の還元率：<b>${Number(d.packReturnRate).toLocaleString('ja-JP')}%</b>（全${Number(d.packTotal||0)}口）`:''}</p></div>`;
+      }
+      const rows=(d.contents||[]).map(t=>`<tr><td>${t.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${escAttr(t.image)}" alt="">`:''} ${esc(t.name)}${t.isHit?'（当たり）':''}</td><td>${Number(t.count||0)}本</td><td>${yen(t.value)}相当</td></tr>`).join('');
+      return `<div style="${box}"><b>🎁 オリパの中身</b>（${esc(it.name)} ×${Number(d.qty||0)}口）
+        <table><tr><th>当たり・中身</th><th>本数</th><th>金額相当</th></tr>${rows||'<tr><td colspan="3">中身の登録がありません</td></tr>'}</table>
+        ${Number(d.packMinGuarantee||0)>0?`<p class="mut" style="margin:6px 0 0">最低保証：${yen(d.packMinGuarantee)}相当</p>`:''}
+        ${d.lastOnePrize?`<p class="mut" style="margin:6px 0 0">ラストワン賞：${esc(d.lastOnePrize.name)}（${yen(d.lastOnePrize.value)}相当）</p>`:''}</div>`;
+    }
+    return '';
+  }).join('');
+}
 /* ---- 注文詳細の表示（お客様向け） ---- */
 function orderHtml(o,allowPay){
   const items=(o.items||[]).map(it=>it.pointsOnly
@@ -4213,6 +4243,7 @@ function orderHtml(o,allowPay){
     ${trackingLineHtml(o)}
     ${o.shipMemo?`<br>発送メモ：${esc(o.shipMemo)}`:''}
     <table><tr><th>商品</th><th>価格</th><th>数量</th><th>小計</th></tr>${items}</table>
+    ${packDetailSectionsHtml(o)}
     <p style="text-align:right">商品小計：${yen(o.subtotal)}${orderSubtotalTaxSuffix(o)}<br>送料：${yen(o.shippingFee)}${orderShippingTaxSuffix(o)}<br>${orderPackingLine(o)}${orderPointsLines(o)}${orderTaxLine(o)}<b>総合計：${yen(o.total)}</b></p>
     ${allowPay&&!o.paid&&pub.stripeEnabled&&o.payMethod==='stripe'&&o.status!=='キャンセル'?`<button class="btn primary" onclick="startCheckout('${o.number}','${esc(o.customer.phone)}')">カードで支払う（${yen(o.total)}）</button>`:''}
     ${additionalChargesHtml(o,allowPay)}
@@ -6812,7 +6843,6 @@ function adminOrderCardHtml(o,interactive){
   const items=(o.items||[]).map(it=>it.pointsOnly
     ? `<tr><td>${it.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${it.image}" alt="">`:''} ${esc(it.name)} <span class="badge sale">${pointsText(it.requiredPoints)}限定</span></td><td>${pointsText(it.requiredPoints)}</td><td>${it.qty}</td><td>${pointsText(Number(it.requiredPoints||0)*Number(it.qty||0))}</td></tr>`
     : `<tr><td>${it.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${it.image}" alt="">`:''} ${esc(it.name)}</td><td>${yen(it.unitPrice)}${orderItemTaxExcl(o,it)?'（税別）':''}</td><td>${it.qty}</td><td>${yen(it.unitPrice*it.qty)}${orderItemTaxExcl(o,it)?'（税別）':''}</td></tr>`).join('');
-  const packAssign=(o.items||[]).flatMap(it=>(it.packAssignments||[]).map(a=>`<div>🎁 ${esc(it.name)} → <b>${esc(a.name)}</b>${a.isHit?'（当たり）':''} ${yen(a.value)}相当${a.lastOnePrize?` ＋ラストワン「${esc(a.lastOnePrize.name)}」`:''}</div>`)).join('');
   const isStore=o.channel==='store';
   const addUnpaid=Number(o.additionalChargesUnpaidTotal||0);
   const addUnpaidBadge=(!isStore&&addUnpaid>0&&o.status!=='キャンセル')
@@ -6832,12 +6862,13 @@ function adminOrderCardHtml(o,interactive){
 
   return `<div class="card" style="margin-bottom:10px">
     <b>${esc(o.number)}</b> <span class="mut">${fmtDate(o.createdAt)}</span> ／ <b>${esc(o.status)}</b> ／ ${payLine}${addUnpaidBadge}${isStore?' ／ <b>店頭販売</b>':''}${unpaidAdminNote}${cancelAdminNote}${refundAdminNote}<br>
-    ${packedLine}${packAssign?`<div style="background:#fff8e1;padding:6px;border-radius:6px">発送用・割当中身（店側だけ）${packAssign}</div>`:''}
+    ${packedLine}
     お客様：${esc(o.customer.name)}${o.customer.phone?`（${esc(o.customer.phone)}${o.customer.email?`／${esc(o.customer.email)}`:''}）`:''}<br>
     ${isStore?`支払い方法：${esc(o.paymentMethod||'現金')}${o.memberNumber?`／会員番号：${esc(o.memberNumber)}`:''}${Number(o.pointsGranted)>0?`／付与ポイント：${Number(o.pointsGranted).toLocaleString('ja-JP')}`:''}${o.status==='キャンセル'&&o.voidedAt?`／取消：${fmtDate(o.voidedAt)}`:''}${o.stripePaymentIntentId?`<br>Stripe決済ID：${esc(o.stripePaymentIntentId)}${o.stripeRefundId?'／返金済み（'+esc(o.stripeRefundId)+'）':''}`:''}`:`配送先：〒${esc(o.customer.postal||'')} ${esc(o.customer.prefecture||'')} ${esc(o.customer.address||'')}<br>
     配送方法：${esc(o.deliveryMethodName||'―')}${o.parcelSize?`／荷物サイズ：${o.parcelSize==='small'?'小型':esc(o.parcelSize)+'サイズ'}`:''}${Number(o.parcelSizeUnits||0)>0&&o.effectiveParcelSize&&o.parcelSize&&o.effectiveParcelSize!==o.parcelSize?`／実効サイズ：${esc(o.effectiveParcelSize)}サイズ（合算 ${Number(o.parcelSizeUnits)} 単位のためサイズアップ）`:''}${o.deliveryTimeSlot?`<br><b>配送希望時間帯：${esc(o.deliveryTimeSlot)}</b><span class="mut">（ご希望に添えない場合があります）</span>`:''}`}
     ${!isStore&&o.customer.note?`<br>備考：${esc(o.customer.note)}`:''}
     <table><tr><th>商品</th><th>価格</th><th>数量</th><th>小計</th></tr>${items}</table>
+    ${packDetailSectionsHtml(o)}
     <p style="text-align:right">商品小計：${yen(o.subtotal)}${orderSubtotalTaxSuffix(o)}<br>${isStore?'':`送料：${yen(o.shippingFee)}${orderShippingTaxSuffix(o)}<br>${orderPackingLine(o)}`}${isStore?'':orderPointsLines(o)}${orderTaxLine(o)}<b>総合計：${yen(o.total)}</b></p>
     ${isStore?`<div class="row" style="margin-top:6px"><button class="btn" onclick="printRegisterReceiptById('${o.id}')">レシートを再印刷</button>${cloudPrntEnabled('receipt')?`<button class="btn" onclick="queueOrderPrint('${o.id}','receipt')">プリンターへ送信</button>`:''}${o.status!=='キャンセル'?`<button class="btn danger" onclick="voidRegisterSale('${o.id}')">店頭販売を取消</button>`:''}</div>`:interactive?`<div class="row">
       <select id="ost-${o.id}" style="width:auto">${adminData.statuses.map(s=>`<option ${s===o.status?'selected':''}>${s}</option>`).join('')}</select>
@@ -7240,6 +7271,32 @@ window.printHistoryPeriodSalesRecords=key=>{
   printSalesRecords(orders.map(o=>o.id),pr?pr.label:'');
 };
 window.printSalesRecord=id=>printSalesRecords([id],'');
+
+/* §138 売上記録印刷：福袋・オリパの中身明細（商品明細とは別欄・還元率付き／店側記録） */
+function salesRecordPackHtml(o){
+  return (o.items||[]).map(it=>{
+    const d=it.packDetail; if(!d)return '';
+    if(d.productType==='fukubukuro'){
+      const rows=(d.contents||[]).map((t,i)=>`<tr><td>${i+1}</td><td>${esc(t.name)}</td><td class="amt">${Number(t.count||0)}個</td><td class="amt">${yen(t.value)}</td><td class="amt">${yen(Number(t.value||0)*Number(t.count||0))}</td></tr>`).join('');
+      return `<h2>福袋の中身明細（${esc(it.name)} ×${Number(d.qty||0)}袋）</h2>`+
+        `<table class="detail"><colgroup><col style="width:6%"><col style="width:44%"><col style="width:14%"><col style="width:16%"><col style="width:20%"></colgroup>`+
+        `<tr><th>No.</th><th>中身</th><th class="amt">1袋あたり</th><th class="amt">金額相当</th><th class="amt">小計（1袋分）</th></tr>${rows||'<tr><td colspan="5">中身の登録がありません</td></tr>'}</table>`+
+        `<div class="rcTotals">1袋価格：${yen(d.unitPrice)}<br>中身合計（1袋）：<b>${yen(d.contentsValuePerBag)}相当</b>`+
+        (Number(d.qty||0)>1?`<br>中身合計（${Number(d.qty)}袋分）：<b>${yen(d.contentsValueTotal)}相当</b>`:'')+
+        (d.returnRate!=null?`<br>還元率：<b>${Number(d.returnRate).toLocaleString('ja-JP')}%</b>（中身合計÷1袋価格）`:'')+`</div>`;
+    }
+    if(d.productType==='oripa'&&Array.isArray(d.assignments)&&d.assignments.length){
+      const rows=d.assignments.map((a,i)=>`<tr><td>${i+1}口目</td><td>${esc(a.name)}${a.isHit?'（当たり）':''}${a.lastOnePrize?`<br>＋ラストワン「${esc(a.lastOnePrize.name)}」`:''}</td><td class="amt">${yen(Number(a.value||0)+Number(a.lastOnePrize&&a.lastOnePrize.value||0))}</td></tr>`).join('');
+      return `<h2>オリパ割当中身明細（${esc(it.name)} ×${Number(d.qty||0)}口）</h2>`+
+        `<table class="detail"><colgroup><col style="width:14%"><col style="width:58%"><col style="width:28%"></colgroup>`+
+        `<tr><th>口</th><th>割当中身</th><th class="amt">金額相当</th></tr>${rows}</table>`+
+        `<div class="rcTotals">割当中身合計：<b>${yen(d.assignedValueTotal)}相当</b><br>お支払い額：${yen(d.paidTotal)}`+
+        (d.returnRate!=null?`<br>この注文の還元率：<b>${Number(d.returnRate).toLocaleString('ja-JP')}%</b>`:'')+
+        (d.packReturnRate!=null?`<br>オリパ全体の還元率：<b>${Number(d.packReturnRate).toLocaleString('ja-JP')}%</b>（全${Number(d.packTotal||0)}口）`:'')+`</div>`;
+    }
+    return '';
+  }).join('');
+}
 function salesRecordSheetHtml(o,opts){
   const c=o.customer||{};
   const isStore=o.channel==='store';
@@ -7274,6 +7331,7 @@ function salesRecordSheetHtml(o,opts){
     (Number(o.additionalChargesPaidTotal||0)>0?`<br>追加請求（支払い済み）：${yen(o.additionalChargesPaidTotal)}<br><b>お支払い総額：${yen(o.grandTotal!=null?o.grandTotal:Number(o.total||0)+Number(o.additionalChargesPaidTotal||0))}</b>`:'')+
     (Number(o.additionalChargesUnpaidTotal||0)>0?`<br>追加請求（未払い）：${yen(o.additionalChargesUnpaidTotal)}`:'')+
     `</div>`+
+    salesRecordPackHtml(o)+
     `<h2>支払い・配送</h2><table class="kv">`+
     kv2('支払い方法',payLabel,'支払い完了日時',o.paidAt?fmtDate(o.paidAt):'')+
     (isStore
