@@ -1741,7 +1741,7 @@ function ensurePackRemaining(p){
   return c;
 }
 function assignPackContents(p,qty){
-  if(!p||!p.productType)return [];
+  if(!p||p.productType!=='oripa')return []; // 福袋は中身固定・ランダム割当なし
   const contents=ensurePackRemaining(p); const out=[];
   for(let n=0;n<qty;n++){
     const remainingBefore=productStockTotal(p)-n; // deductStock内で在庫減算前に呼ぶ前提の残り口数
@@ -1760,22 +1760,25 @@ function assignPackContents(p,qty){
   return out;
 }
 function returnPackContents(p,assignments){
-  if(!p||!p.productType||!Array.isArray(assignments))return;
+  if(!p||p.productType!=='oripa'||!Array.isArray(assignments))return;
   const contents=ensurePackRemaining(p);
   for(const a of assignments){const i=contents.findIndex(t=>t.name===a.name&&(t.productId||'')===(a.productId||''));if(i>=0)p.packContentsRemaining[i]=Math.min(contents[i].count,p.packContentsRemaining[i]+1);}
 }
 function packInfoOf(p){
   const type=PRODUCT_TYPES.includes(p&&p.productType)?p.productType:'';
-  if(!type)return {productType:'',packTotal:0,packRemaining:productStockTotal(p||{}),packSold:0,packContents:[],packMinGuarantee:0,packHitRemaining:0,lastOnePrize:null};
+  if(!type)return {productType:'',packTotal:0,packRemaining:productStockTotal(p||{}),packSold:0,packContents:[],packMinGuarantee:0,packContentsValue:0,packHitRemaining:0,lastOnePrize:null};
   const remaining=productStockTotal(p);
   const total=Math.max(remaining,parseInt(p.packTotal,10)||0);
   const c=parsePackContents(Array.isArray(p.packContents)?p.packContents:[]);
   const l=parseLastOnePrize(p.lastOnePrize||null);
-  const contents=(c.contents||[]).map((t,i)=>({...t,remainingCount:packTierRemaining(p,t,i)}));
+  const isFuku=type==='fukubukuro';
+  // 福袋：中身は1袋に全部入る固定内容（count=1袋あたり個数）。当たり・最低保証・ラストワンは無い
+  const contents=(c.contents||[]).map((t,i)=>isFuku?{...t,isHit:false,remainingCount:t.count}:{...t,remainingCount:packTierRemaining(p,t,i)});
   return {productType:type,packTotal:total,packRemaining:remaining,packSold:Math.max(0,total-remaining),
-    packContents:contents,packMinGuarantee:yen(p.packMinGuarantee),
-    packHitRemaining:contents.filter(t=>t.isHit).reduce((a,t)=>a+t.remainingCount,0),
-    lastOnePrize:l.prize||null};
+    packContents:contents,packMinGuarantee:isFuku?0:yen(p.packMinGuarantee),
+    packContentsValue:contents.reduce((a,t)=>a+t.value*t.count,0),
+    packHitRemaining:isFuku?0:contents.filter(t=>t.isHit).reduce((a,t)=>a+t.remainingCount,0),
+    lastOnePrize:isFuku?null:(l.prize||null)};
 }
 function publicProduct(p, likeMap) {
   const { barcode, linkKey, linkSource, linkDraft, priceSet, costPrice, suggestedPrice, linkBarcode, linkWarning, labelPrintedAt, labelPrintedPrice, lastPriceChange, variants, ...rest } = p;
@@ -1821,8 +1824,9 @@ function publicProduct(p, likeMap) {
 }
 /* 店舗管理向けの商品表現（商品バーコード付き。管理APIでのみ使う） */
 function adminProduct(p, likeMap) {
-  const pi=packInfoOf(p); const denom=effectivePrice(p)*pi.packTotal;
-  const numer=pi.packContents.reduce((a,t)=>a+t.value*t.count,0)+(pi.lastOnePrize?pi.lastOnePrize.value:0)+Math.max(0,pi.packTotal-pi.packContents.reduce((a,t)=>a+t.count,0))*pi.packMinGuarantee;
+  const pi=packInfoOf(p); const isFuku=pi.productType==='fukubukuro';
+  const denom=isFuku?effectivePrice(p):effectivePrice(p)*pi.packTotal;
+  const numer=isFuku?pi.packContentsValue:pi.packContents.reduce((a,t)=>a+t.value*t.count,0)+(pi.lastOnePrize?pi.lastOnePrize.value:0)+Math.max(0,pi.packTotal-pi.packContents.reduce((a,t)=>a+t.count,0))*pi.packMinGuarantee;
   return { ...publicProduct(p, likeMap), packReturnRate: pi.productType&&denom>0?Math.round(numer/denom*1000)/10:null, barcode: p.barcode || '',
     // 管理画面では状態ごとのバーコード・ラベル印刷記録も出す（ラベルは状態別に別項目）
     variants: variantsOf(p).map((v) => ({ id: v.id, name: v.name || '', price: yen(v.price),
@@ -1905,7 +1909,7 @@ function deductStock(order) {
   if (order.stockDeducted) return;
   for (const it of order.items) {
     const p = db.products.find((x) => x.id === it.productId);
-    if (p && p.productType && !it.packAssignments) it.packAssignments = assignPackContents(p, it.qty);
+    if (p && p.productType==='oripa' && !it.packAssignments) it.packAssignments = assignPackContents(p, it.qty);
     if (p) adjustVariantStock(p, it.variantId || '', -it.qty);
   }
   order.stockDeducted = true;
@@ -8029,6 +8033,7 @@ function productFromBody(b, base) {
   if (b.packContents !== undefined && p.productType && productStockTotal(p)>=(Number(p.packTotal)||0)) delete p.packContentsRemaining;
   if (b.lastOnePrize !== undefined) { const lp=parseLastOnePrize(b.lastOnePrize); if(!lp.error)p.lastOnePrize=lp.prize; }
   if (!p.productType) { p.packTotal=0; p.packContents=[]; p.packContentsRemaining=[]; p.packMinGuarantee=0; p.lastOnePrize=null; }
+  else if (p.productType==='fukubukuro') { p.packContents=(p.packContents||[]).map(t=>({...t,isHit:false})); p.packContentsRemaining=[]; p.packMinGuarantee=0; p.lastOnePrize=null; }
   else if (!Number.isInteger(p.packTotal)||p.packTotal<productStockTotal(p)) p.packTotal=productStockTotal(p);
   if (b.active !== undefined) p.active = !!b.active;
   return p;
@@ -8069,12 +8074,12 @@ function validateProductLimits(b, base) {
   if (b.productType !== undefined && !PRODUCT_TYPES.includes(b.productType)) return '商品区分が不正です';
   if (b.productType) {
     const total=Number(b.packTotal);
-    if(!Number.isInteger(total)||total<1||total>999999)return '全口数は1以上の整数で入力してください';
+    if(!Number.isInteger(total)||total<1||total>999999)return b.productType==='fukubukuro'?'福袋の個数は1以上の整数で入力してください':'全口数は1以上の整数で入力してください';
     const pc=parsePackContents(b.packContents||[]); if(pc.error)return pc.error;
-    if(pc.contents.reduce((a,c)=>a+c.count,0)>total)return '中身の本数の合計が全口数を超えています';
+    if(b.productType==='oripa'&&pc.contents.reduce((a,c)=>a+c.count,0)>total)return '中身の本数の合計が全口数を超えています';
     const lp=parseLastOnePrize(b.lastOnePrize||null); if(lp.error)return lp.error;
     if(b.packMinGuarantee!==undefined&&(!Number.isInteger(Number(b.packMinGuarantee))||Number(b.packMinGuarantee)<0))return '最低保証は0以上の整数で入力してください';
-    if(Array.isArray(b.variants)&&b.variants.reduce((a,v)=>a+(Number(v&&v.stock)||0),0)>total)return '残り口数が全口数を超えています';
+    if(Array.isArray(b.variants)&&b.variants.reduce((a,v)=>a+(Number(v&&v.stock)||0),0)>total)return b.productType==='fukubukuro'?'残り個数が福袋の個数を超えています':'残り口数が全口数を超えています';
   }
   return null;
 }
