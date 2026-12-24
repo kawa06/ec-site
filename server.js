@@ -1715,7 +1715,7 @@ function parsePackContents(list){
     const count=Number(r.count==null?1:r.count), value=Number(r.value||0);
     if(!Number.isInteger(count)||count<1||count>999999)return {error:'中身の本数は1以上の整数で入力してください'};
     if(!Number.isInteger(value)||value<0||value>99999999)return {error:'中身の金額は0以上の整数で入力してください'};
-    contents.push({name,count,value,isHit:!!r.isHit,image:imageUrlOrEmpty(r.image),productId:String(r.productId||'').slice(0,80)});
+    contents.push({name,count,value,isHit:!!r.isHit,image:imageUrlOrEmpty(r.image),productId:String(r.productId||'').slice(0,80),source:['sale','buyback'].includes(r.source)?r.source:''});
   }
   return {contents};
 }
