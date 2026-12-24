@@ -1635,7 +1635,9 @@ tr.memberExact td{background:var(--acc-soft)}
         </div>
       </div>
       <div id="aSecSecurity">
-        <h3>管理パスワードの変更</h3>
+<h3>スタッフ管理ログイン</h3>
+        <div class="card" id="staffAdminBox"><p class="mut">読み込み中…</p></div>
+                <h3>管理パスワードの変更</h3>
         <div class="card">
           <label>現在のパスワード</label><input id="pwCur" type="password">
           <label>新しいパスワード（4文字以上）</label><input id="pwNew" type="password">
@@ -4884,6 +4886,31 @@ function bindTabRow(boxId,attr,onPick){
 
 /* ---- 店舗管理 ---- */
 let adminData=null;
+
+/* スタッフ管理ログイン（§140）：オーナーだけ追加・無効化・パスワード再設定・操作ログ */
+async function renderStaffAdmin(){
+  const box=document.getElementById('staffAdminBox'); if(!box||!adminData)return;
+  const actor=adminData.actor||{role:'owner',name:'オーナー'};
+  if(actor.role!=='owner'){
+    box.innerHTML=`<p>ログイン中：<b>${esc(actor.name)}</b>（スタッフ）</p><p class="mut">設定変更・キー・データ削除はオーナーのみできます。日常業務（査定・注文・レジ・印刷・メッセージ等）は今までどおりできます。</p>`;
+    return;
+  }
+  try{
+    const r=await api('/api/admin/staff',{headers:aHead()});
+    box.innerHTML=`<p class="mut">スタッフは名前とパスワードで管理ログインできます。設定変更・キー（Stripe/Resend/連携/プリンター等）・データ削除はできません。</p>
+    ${(r.staff||[]).map(s=>`<div class="row" style="align-items:center;flex-wrap:wrap"><b>${esc(s.name)}</b><span class="badge">${s.enabled?'有効':'無効'}</span><span class="mut">${s.lastLoginAt?'最終ログイン '+fmtDate(s.lastLoginAt):'未ログイン'}</span>
+      <button type="button" class="btn" onclick="toggleStaff('${s.id}',${s.enabled?'false':'true'})">${s.enabled?'無効にする':'有効にする'}</button>
+      <button type="button" class="btn" onclick="resetStaffPw('${s.id}','${esc(s.name)}')">パスワード再設定</button></div>`).join('')||'<p class="mut">スタッフはまだいません。</p>'}
+    <label>スタッフ名</label><input id="staffNewName" placeholder="例：田中">
+    <label>パスワード（4文字以上）</label><input id="staffNewPw" type="password">
+    <button type="button" class="btn primary" onclick="addStaff()">スタッフを追加</button>
+    <h4>操作ログ（誰が・いつ・何を）</h4>
+    ${(r.log||[]).slice(0,30).map(l=>`<p class="mut" style="margin:2px 0">${fmtDate(l.at)} ｜ ${esc(l.actorName||'')}（${l.actorRole==='owner'?'オーナー':'スタッフ'}）｜ ${esc(l.method)} ${esc(l.path)} ｜ ${l.status}${l.note?' ｜ '+esc(l.note):''}</p>`).join('')||'<p class="mut">ログはまだありません。</p>'}`;
+  }catch(e){box.innerHTML=`<p class="err">${esc(e.message)}</p>`;}
+}
+window.addStaff=async()=>{try{await api('/api/admin/staff',{method:'POST',headers:aHead(),body:JSON.stringify({name:$('#staffNewName').value,password:$('#staffNewPw').value})});msg('スタッフを追加しました',1);renderStaffAdmin();}catch(e){msg(e.message);}};
+window.toggleStaff=async(id,enabled)=>{try{await api('/api/admin/staff/'+id,{method:'POST',headers:aHead(),body:JSON.stringify({enabled})});msg(enabled?'有効にしました':'無効にしました（ログイン中も即切断）',1);renderStaffAdmin();}catch(e){msg(e.message);}};
+window.resetStaffPw=async(id,name)=>{const pw=prompt(name+' の新しいパスワード（4文字以上）');if(!pw)return;try{await api('/api/admin/staff/'+id,{method:'POST',headers:aHead(),body:JSON.stringify({password:pw})});msg('パスワードを再設定しました',1);renderStaffAdmin();}catch(e){msg(e.message);}};
 async function initAdmin(){
   $('#adminBody').classList.add('hidden');
   $('#adminMenuBtn').classList.add('hidden');
@@ -4896,12 +4923,13 @@ async function initAdmin(){
     $('#adminAuth').innerHTML=`<div class="card">
       <h3>${st.passwordSet?'管理ログイン':'管理パスワードの初回設定'}</h3>
       ${st.passwordSet?'':'<p class="mut">店舗管理用のパスワードを設定してください。パスワードは誰にも送らないでください。</p>'}
+      ${st.passwordSet?`<label>ログインする人</label><select id="adminWho"><option value="">オーナー</option>${(st.staff||[]).map(x=>`<option value="${esc(x.id)}">${esc(x.name)}（スタッフ）</option>`).join('')}</select>`:''}
       <label>パスワード（4文字以上）</label><input id="adminPw" type="password">
       <button class="btn primary" id="adminAuthBtn">${st.passwordSet?'ログイン':'設定してログイン'}</button>
     </div>`;
     $('#adminAuthBtn').onclick=async()=>{
       try{
-        const r=await api(st.passwordSet?'/api/admin/login':'/api/admin/setup',{method:'POST',body:JSON.stringify({password:$('#adminPw').value})});
+        const who=document.getElementById('adminWho');const r=await api(st.passwordSet?'/api/admin/login':'/api/admin/setup',{method:'POST',body:JSON.stringify({password:$('#adminPw').value,staffId:who&&who.value?who.value:undefined})});
         adminToken=r.token; localStorage.setItem('adminToken',adminToken);
         $('#adminAuth').innerHTML='';
         await loadAdmin(null,true);
@@ -4913,7 +4941,7 @@ async function initAdmin(){
    focusScan は管理画面に入った直後だけ true（スキャン欄にフォーカスしてすぐ読み取れるようにする。
    保存・削除などの再読み込みではフォーカスを奪わない） */
 async function loadAdmin(keepSec,focusScan){
-  adminData=await api('/api/admin/overview',{headers:aHead()});
+  adminData=await api('/api/admin/overview',{headers:aHead()}); renderStaffAdmin();
   if(typeof fillAone72295Adj==='function')fillAone72295Adj();
   $('#adminAuth').innerHTML='';
   $('#adminBody').classList.remove('hidden');
