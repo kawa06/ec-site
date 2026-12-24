@@ -346,6 +346,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ink);box
 .thumbNone{aspect-ratio:63/88;display:flex;align-items:center;justify-content:center;color:#c4c4c4;font-size:42px;font-weight:800;background:var(--bg-sub)}
 .badgeRow{position:absolute;top:8px;left:8px;display:flex;flex-direction:column;align-items:flex-start;gap:4px;max-width:calc(100% - 16px);pointer-events:none}
 .badgeRow .badge{margin:0}
+.packBar{height:8px;background:#eee;border-radius:99px;overflow:hidden;margin:4px 0}.packBar>i{display:block;height:100%;background:#c8102e}.packTier{display:flex;gap:8px;align-items:center;border:1px solid #eee;border-radius:8px;padding:6px;margin:4px 0}.packTier img{width:40px;height:56px;object-fit:cover;border-radius:4px}.packPick{max-height:220px;overflow:auto;border:1px solid #ddd;border-radius:8px;padding:6px}.packPick label{display:flex;gap:8px;align-items:center;font-weight:400}.packPick img{width:32px;height:44px;object-fit:cover}
 .card.soldout .thumbWrap img.thumb,.card.soldout .thumbNone{opacity:.55}
 .cardGrid .badge{padding:2px 7px}
 @media(max-width:680px){
@@ -1017,6 +1018,22 @@ tr.memberExact td{background:var(--acc-soft)}
         <div class="card">
           <label>商品名</label><input id="aName">
           <label>カテゴリ</label><input id="aCat" placeholder="例：ポケモン">
+          <label>商品区分</label><select id="aProductType"><option value="">通常商品</option><option value="oripa">オリパ</option><option value="fukubukuro">福袋</option></select>
+          <div id="aPackBox" class="hidden">
+            <p class="mut">オリパ／福袋専用：1口価格は下の状態別価格の1行目、残り口数はその在庫数と連動します。</p>
+            <div class="row" style="flex-wrap:wrap"><button type="button" class="btn" onclick="packPreset('a',10,500)">10口・500円</button><button type="button" class="btn" onclick="packPreset('a',50,1000)">50口・1,000円</button><button type="button" class="btn" onclick="packPreset('a',100,1000)">100口・1,000円</button><button type="button" class="btn" onclick="packPreset('a',20,3000)">20口・3,000円</button></div>
+            <div class="row"><div style="flex:1"><label>全口数</label><input id="aPackTotal" type="number" min="1" step="1" value="10"></div><div style="flex:1"><label>最低保証（円・任意）</label><input id="aPackMin" type="number" min="0" step="1" value="0"></div></div>
+            <label>中身（当たり等）</label><div id="aPackContents"></div>
+            <p><button type="button" class="btn" onclick="addPackTier('a')">＋ 中身を追加</button></p>
+            <label>既存商品・カードから中身を選ぶ（検索してチェック）</label>
+            <input id="aPackPickSearch" placeholder="商品名・カテゴリで検索" oninput="renderPackPicker('a')">
+            <div id="aPackPicker" class="packPick"></div>
+            <label>ラストワン賞（任意・最後の1口に付きます）</label>
+            <div class="row"><input id="aLastOneName" placeholder="名前" style="flex:2"><input id="aLastOneValue" type="number" min="0" placeholder="金額" style="flex:1"></div>
+            <input type="hidden" id="aLastOneImage"><input type="hidden" id="aLastOneProductId">
+            <label>ラストワンを既存商品から選ぶ</label><select id="aLastOnePick" onchange="pickLastOne('a')"><option value="">選ばない</option></select>
+            <p class="mut" id="aPackRate"></p>
+          </div>
           <div class="row"><div style="flex:1"><label>レアリティ（任意）</label><input id="aRarity" placeholder="例：SAR"></div><div style="flex:1"><label>商品コード（任意）</label><input id="aProductCode" placeholder="例：SV2a 201/165"></div><div style="flex:1"><label>シリーズ（任意）</label><input id="aSeries" placeholder="例：ポケモンカード151"></div></div>
           <label>状態別価格・在庫<span class="taxNote aTaxNote"></span></label>
           <p class="mut" style="margin:2px 0">状態ごとに価格・在庫を分けられます。状態は極美品／A／B／C／D／ジャンクから選べます（「その他」で自由入力も可）。状態が1つだけの場合は未設定でも構いません。バーコードとラベルは状態ごとに別々に発行されます。</p>
@@ -1126,6 +1143,22 @@ tr.memberExact td{background:var(--acc-soft)}
           <div class="card">
             <label>商品名</label><input id="eName">
             <label>カテゴリ</label><input id="eCat">
+            <label>商品区分</label><select id="eProductType"><option value="">通常商品</option><option value="oripa">オリパ</option><option value="fukubukuro">福袋</option></select>
+          <div id="ePackBox" class="hidden">
+            <p class="mut">オリパ／福袋専用：1口価格は下の状態別価格の1行目、残り口数はその在庫数と連動します。</p>
+            <div class="row" style="flex-wrap:wrap"><button type="button" class="btn" onclick="packPreset('e',10,500)">10口・500円</button><button type="button" class="btn" onclick="packPreset('e',50,1000)">50口・1,000円</button><button type="button" class="btn" onclick="packPreset('e',100,1000)">100口・1,000円</button><button type="button" class="btn" onclick="packPreset('e',20,3000)">20口・3,000円</button></div>
+            <div class="row"><div style="flex:1"><label>全口数</label><input id="ePackTotal" type="number" min="1" step="1" value="10"></div><div style="flex:1"><label>最低保証（円・任意）</label><input id="ePackMin" type="number" min="0" step="1" value="0"></div></div>
+            <label>中身（当たり等）</label><div id="ePackContents"></div>
+            <p><button type="button" class="btn" onclick="addPackTier('e')">＋ 中身を追加</button></p>
+            <label>既存商品・カードから中身を選ぶ（検索してチェック）</label>
+            <input id="ePackPickSearch" placeholder="商品名・カテゴリで検索" oninput="renderPackPicker('e')">
+            <div id="ePackPicker" class="packPick"></div>
+            <label>ラストワン賞（任意・最後の1口に付きます）</label>
+            <div class="row"><input id="eLastOneName" placeholder="名前" style="flex:2"><input id="eLastOneValue" type="number" min="0" placeholder="金額" style="flex:1"></div>
+            <input type="hidden" id="eLastOneImage"><input type="hidden" id="eLastOneProductId">
+            <label>ラストワンを既存商品から選ぶ</label><select id="eLastOnePick" onchange="pickLastOne('e')"><option value="">選ばない</option></select>
+            <p class="mut" id="ePackRate"></p>
+          </div>
             <div class="row"><div style="flex:1"><label>レアリティ（任意）</label><input id="eRarity" placeholder="例：SAR"></div><div style="flex:1"><label>商品コード（任意）</label><input id="eProductCode" placeholder="例：SV2a 201/165"></div><div style="flex:1"><label>シリーズ（任意）</label><input id="eSeries" placeholder="例：ポケモンカード151"></div></div>
             <label>状態別価格・在庫<span class="taxNote eTaxNote"></span></label>
             <p class="mut" style="margin:2px 0">状態ごとに価格・在庫・バーコード・ラベルが分かれます。状態は極美品／A／B／C／D／ジャンクから選べます（「その他」で自由入力も可）。状態を削除するとその状態の在庫・バーコードは使えなくなります（注文履歴はそのまま残ります）。</p>
@@ -2320,8 +2353,22 @@ async function loadPublic(){
 
 /* ---- 商品リスト ---- */
 function escAttr(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');}
+function packLabel(p){return p.productType==='oripa'?'オリパ':p.productType==='fukubukuro'?'福袋':'';}
+function packProgressHtml(p){
+  if(!p.productType||!p.packTotal)return '';
+  const pct=Math.min(100,Math.round(Number(p.packSold||0)/p.packTotal*100));
+  return `<div><b>残り ${p.packRemaining} / 全 ${p.packTotal} 口</b>${p.packHitRemaining?` <span style="color:#c8102e;font-weight:700">当たり残り ${p.packHitRemaining} 本</span>`:''}${p.packMinGuarantee?` <span class="mut">最低保証 ${yen(p.packMinGuarantee)}</span>`:''}</div><div class="packBar"><i style="width:${pct}%"></i></div><div class="mut">${pct}% 販売済み</div>`;
+}
+function packContentsHtml(p){
+  if(!p.productType)return '';
+  let h=packProgressHtml(p);
+  if(p.packContents&&p.packContents.length)h+='<h3>中身</h3>'+p.packContents.map(t=>`<div class="packTier">${t.image?`<img src="${t.image}" alt="">`:''}<div style="flex:1"><b>${esc(t.name)}</b>${t.isHit?' <span class="badge sale">当たり</span>':''}<br><span class="mut">${yen(t.value)}相当／全${t.count}本・残り${t.remainingCount!=null?t.remainingCount:t.count}本</span></div></div>`).join('');
+  if(p.lastOnePrize)h+=`<div class="packTier">${p.lastOnePrize.image?`<img src="${p.lastOnePrize.image}" alt="">`:''}<div><b>ラストワン賞：${esc(p.lastOnePrize.name)}</b><br><span class="mut">${yen(p.lastOnePrize.value)}相当（最後の1口に付きます）</span></div></div>`;
+  return h;
+}
 function badgesHtml(p){
   let h='';
+  if(p.productType)h+='<span class="badge sale">'+packLabel(p)+'</span>';
   if(p.newBadge)h+='<span class="badge newb">新着</span>';
   if(p.salePrice!=null&&!isPointsOnly(p))h+='<span class="badge sale">セール</span>';
   if(p.soldOut)h+='<span class="badge stop">売り切れ</span>';
@@ -2499,7 +2546,7 @@ function renderFavoritesInto(area){
       <div class="thumbWrap" onclick="showDetail('${p.id}')">${p.image?`<img class="thumb" loading="lazy" decoding="async" src="${p.image}" alt="">`:`<div class="thumbNone">${esc((p.name||'').slice(0,1))}</div>`}<div class="badgeRow">${badgesHtml(p)}</div>${likeBtnHtml(p)}</div>
       <div class="cname">${esc(p.name)} <span class="mut">${esc(p.category||'')}</span></div>
       <div class="price">${listPriceHtml(p)}</div>
-      <div class="sub">${stockHtml(p)}</div>
+      <div class="sub">${packProgressHtml(p)}${stockHtml(p)}</div>
       <div class="row"><button class="btn" onclick="showDetail('${p.id}')">詳細を見る</button></div>
     </div>`).join('')+'</div>';
 }
@@ -2572,7 +2619,7 @@ function renderProducts(){
     d.innerHTML=`<div class="thumbWrap">${p.image?`<img class="thumb" loading="lazy" decoding="async" src="${p.image}" alt="">`:`<div class="thumbNone">${esc((p.name||'').slice(0,1))}</div>`}<div class="badgeRow">${badgesHtml(p)}</div>${likeBtnHtml(p)}</div>
       <div class="cname">${esc(p.name)} <span class="mut">${esc(p.category||'')}</span></div>
       <div class="price">${listPriceHtml(p)}</div>
-      <div class="sub">${stockHtml(p)}${vs.length>1?` <span class="mut">状態 ${vs.length}種／在庫合計 ${p.stock}点</span>`:(p.condition?` <span class="mut">状態：${esc(p.condition)}</span>`:'')}</div>
+      <div class="sub">${packProgressHtml(p)}${stockHtml(p)}${vs.length>1?` <span class="mut">状態 ${vs.length}種／在庫合計 ${p.stock}点</span>`:(p.condition?` <span class="mut">状態：${esc(p.condition)}</span>`:'')}</div>
       <div class="row"><button class="btn" data-act="detail">詳細を見る</button><button class="btn primary" data-act="add" ${p.soldOut||block?'disabled':''} ${block?`title="${escAttr(block)}"`:''}>${block?'購入できません':(vs.length>1?'状態を選ぶ':'カートに入れる')}</button></div>`;
     d.querySelector('[data-act="detail"]').onclick=()=>showDetail(p.id);
     d.querySelector('.thumbWrap').onclick=()=>showDetail(p.id); // バッジ（新着等）の上をタップしても詳細へ（いいねボタンは除く）
@@ -2701,6 +2748,7 @@ function showDetail(id,variantId){
     ${vs.map(v=>`<tr data-variant="${escAttr(v.id)}" class="${v.id===sel.id?'sel':''}${Number(v.stock||0)<=0?' out':''}"><td>${esc(v.name||'通常')}${v.id===sel.id?'（選択中）':''}</td><td>${isPointsOnly(p)?pointsText(requiredPointsOf(p)):yen(v.effectivePrice)+(itemTaxExcl(p)?'（税別）':'')}</td><td>${Number(v.stock||0)>0?Number(v.stock)+' 点':'売り切れ'}</td></tr>`).join('')}
     </table>
     <p class="mut" style="margin:4px 0">状態は人の目で確認しているため、感じ方に個人差があり、実際の状態と異なる場合があります。</p>
+    ${packContentsHtml(p)}
     ${p.description?`<p style="white-space:pre-wrap">${esc(p.description)}</p>`:''}
     ${packingNoticeHtml()}
   </div>
@@ -5131,6 +5179,68 @@ $('#eAddVariant').onclick=()=>{
   box.insertAdjacentHTML('beforeend',variantRowHtml({name:'',price:'',salePrice:null,stock:1}));
   bindVariantRowDeletes('e');
 };
+
+/* ---- オリパ・福袋 管理フォーム ---- */
+function packTierRowHtml(t){t=t||{name:'',count:1,value:0,isHit:false,image:'',productId:''};
+ return `<div class="packTier packTierRow" data-image="${escAttr(t.image||'')}" data-product-id="${escAttr(t.productId||'')}">
+ ${t.image?`<img src="${t.image}" alt="">`:''}
+ <input class="pt-name" placeholder="中身の名前" value="${escAttr(t.name||'')}" style="flex:2">
+ <input class="pt-count" type="number" min="1" value="${Number(t.count||1)}" style="width:70px" title="本数">
+ <input class="pt-value" type="number" min="0" value="${Number(t.value||0)}" style="width:100px" title="金額">
+ <label style="margin:0;font-weight:400"><input type="checkbox" class="pt-hit" style="width:auto" ${t.isHit?'checked':''}>当たり</label>
+ <button type="button" class="btn" onclick="this.closest('.packTierRow').remove()">削除</button></div>`;}
+function addPackTier(prefix,t){const box=document.getElementById(prefix+'PackContents');if(box)box.insertAdjacentHTML('beforeend',packTierRowHtml(t));}
+function readPackContents(prefix){const box=document.getElementById(prefix+'PackContents');if(!box)return[];
+ return [...box.querySelectorAll('.packTierRow')].map(r=>({name:r.querySelector('.pt-name').value.trim(),count:Number(r.querySelector('.pt-count').value||1),value:Number(r.querySelector('.pt-value').value||0),isHit:r.querySelector('.pt-hit').checked,image:r.dataset.image||'',productId:r.dataset.productId||''})).filter(t=>t.name);}
+function packFields(prefix){const type=document.getElementById(prefix+'ProductType').value;
+ const loName=document.getElementById(prefix+'LastOneName').value.trim();
+ return {productType:type,packTotal:type?Number(document.getElementById(prefix+'PackTotal').value||0):0,
+ packMinGuarantee:type?Number(document.getElementById(prefix+'PackMin').value||0):0,
+ packContents:type?readPackContents(prefix):[],
+ lastOnePrize:type&&loName?{name:loName,value:Number(document.getElementById(prefix+'LastOneValue').value||0),image:document.getElementById(prefix+'LastOneImage').value||'',productId:document.getElementById(prefix+'LastOneProductId').value||''}:null};}
+function syncPackBox(prefix){const t=document.getElementById(prefix+'ProductType').value;
+ document.getElementById(prefix+'PackBox').classList.toggle('hidden',!t);
+ if(t){renderPackPicker(prefix);renderLastOnePick(prefix);updatePackRate(prefix);}}
+function packPreset(prefix,total,price){document.getElementById(prefix+'PackTotal').value=total;
+ const rows=document.querySelectorAll('#'+prefix+'Variants .variantRow');
+ if(rows.length){rows[0].querySelector('.v-price').value=price;rows[0].querySelector('.v-stock').value=total;}
+ const box=document.getElementById(prefix+'PackContents');
+ if(box&&!box.children.length){addPackTier(prefix,{name:'大当たり',count:1,value:price*5,isHit:true});addPackTier(prefix,{name:'当たり',count:Math.max(1,Math.round(total/10)),value:price*2,isHit:true});}
+ updatePackRate(prefix);}
+function packPickCandidates(prefix){const q=(document.getElementById(prefix+'PackPickSearch').value||'').toLowerCase();
+ return (adminData?adminData.products:[]).filter(x=>!x.prizeFor&&(!q||[x.name,x.category,x.rarity,x.series].join(' ').toLowerCase().includes(q))).slice(0,50);}
+function renderPackPicker(prefix){const box=document.getElementById(prefix+'PackPicker');if(!box)return;
+ const chosen=new Set(readPackContents(prefix).map(t=>t.productId).filter(Boolean));
+ const list=packPickCandidates(prefix);
+ box.innerHTML=list.length?list.map(x=>`<label><input type="checkbox" style="width:auto" ${chosen.has(x.id)?'checked':''} onchange="togglePackPick('${prefix}','${x.id}',this.checked)">${x.image?`<img src="${x.image}" alt="">`:''}<span>${esc(x.name)} <span class="mut">${yen(x.effectivePrice)}／在庫${x.stock}</span></span></label>`).join(''):'<span class="mut">候補がありません（先に商品を登録してください）</span>';}
+function togglePackPick(prefix,id,on){const x=adminData.products.find(p=>p.id===id);if(!x)return;
+ if(on){if(!readPackContents(prefix).some(t=>t.productId===id))addPackTier(prefix,{name:x.name,count:1,value:Number(x.effectivePrice||0),isHit:true,image:x.image||'',productId:id});}
+ else{const box=document.getElementById(prefix+'PackContents');[...box.querySelectorAll('.packTierRow')].forEach(r=>{if(r.dataset.productId===id)r.remove();});}
+ updatePackRate(prefix);}
+function renderLastOnePick(prefix){const sel=document.getElementById(prefix+'LastOnePick');if(!sel)return;
+ const cur=document.getElementById(prefix+'LastOneProductId').value;
+ sel.innerHTML='<option value="">選ばない</option>'+(adminData?adminData.products:[]).filter(x=>!x.prizeFor).map(x=>`<option value="${x.id}"${x.id===cur?' selected':''}>${esc(x.name)}（${yen(x.effectivePrice)}）</option>`).join('');}
+function pickLastOne(prefix){const id=document.getElementById(prefix+'LastOnePick').value;const x=adminData?adminData.products.find(p=>p.id===id):null;
+ if(!x)return;document.getElementById(prefix+'LastOneName').value=x.name;document.getElementById(prefix+'LastOneValue').value=Number(x.effectivePrice||0);
+ document.getElementById(prefix+'LastOneImage').value=x.image||'';document.getElementById(prefix+'LastOneProductId').value=id;updatePackRate(prefix);}
+function updatePackRate(prefix){const el=document.getElementById(prefix+'PackRate');if(!el)return;
+ const f=packFields(prefix);const rows=document.querySelectorAll('#'+prefix+'Variants .variantRow');
+ const price=rows.length?Number(rows[0].querySelector('.v-price').value||0):0;
+ const denom=price*f.packTotal;const tierCount=f.packContents.reduce((a,t)=>a+t.count,0);
+ const numer=f.packContents.reduce((a,t)=>a+t.value*t.count,0)+(f.lastOnePrize?f.lastOnePrize.value:0)+Math.max(0,f.packTotal-tierCount)*f.packMinGuarantee;
+ el.textContent=denom>0?`還元率 約${(Math.round(numer/denom*1000)/10)}%（中身合計 ${yen(numer)}／売上 ${yen(denom)}）`:'還元率は価格と全口数を入れると出ます';}
+function fillPackForm(prefix,p){document.getElementById(prefix+'ProductType').value=p.productType||'';
+ document.getElementById(prefix+'PackTotal').value=Number(p.packTotal||10);
+ document.getElementById(prefix+'PackMin').value=Number(p.packMinGuarantee||0);
+ const box=document.getElementById(prefix+'PackContents');box.innerHTML='';
+ (p.packContents||[]).forEach(t=>addPackTier(prefix,t));
+ document.getElementById(prefix+'LastOneName').value=p.lastOnePrize?p.lastOnePrize.name:'';
+ document.getElementById(prefix+'LastOneValue').value=p.lastOnePrize?Number(p.lastOnePrize.value||0):0;
+ document.getElementById(prefix+'LastOneImage').value=p.lastOnePrize?(p.lastOnePrize.image||''):'';
+ document.getElementById(prefix+'LastOneProductId').value=p.lastOnePrize?(p.lastOnePrize.productId||''):'';
+ syncPackBox(prefix);}
+for(const prefix of ['a','e']){const sel=document.getElementById(prefix+'ProductType');if(sel)sel.onchange=()=>syncPackBox(prefix);}
+
 renderVariantRows('a',null);
 function renderAdminProducts(){
   const box=$('#aProducts');
@@ -5148,7 +5258,7 @@ function renderAdminProducts(){
   box.innerHTML=shown.map(p=>{
     const pvs=variantsOfClient(p);
     const labelItems=labelItemsOf(p);
-    const head=`${p.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${p.image}" alt=""> `:''}<span class="compactTitle">${esc(p.name)}</span>${p.active?'':'<span class="miniBadge gray">停止</span>'}${Number(p.stock||0)<=0&&!p.prizeFor?'<span class="miniBadge danger">売り切れ</span>':''}<div class="compactSub">${isPointsOnly(p)?pointsText(requiredPointsOf(p))+'限定':yen(p.effectivePrice)+(pvs.length>1&&Number(p.maxPrice)>Number(p.minPrice)?'〜':'')}／在庫 ${p.stock}点${pvs.length>1?`（状態${pvs.length}種）`:''}${p.category?'／'+esc(p.category):''}／いいね ${Number(p.likeCount||0)}</div>
+    const head=`${p.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${p.image}" alt=""> `:''}<span class="compactTitle">${esc(p.name)}</span>${p.active?'':'<span class="miniBadge gray">停止</span>'}${Number(p.stock||0)<=0&&!p.prizeFor?'<span class="miniBadge danger">売り切れ</span>':''}<div class="compactSub">${isPointsOnly(p)?pointsText(requiredPointsOf(p))+'限定':yen(p.effectivePrice)+(pvs.length>1&&Number(p.maxPrice)>Number(p.minPrice)?'〜':'')}／在庫 ${p.stock}点${pvs.length>1?`（状態${pvs.length}種）`:''}${p.productType?'／'+packLabel(p)+' 残り'+p.packRemaining+'/'+p.packTotal+'口'+(p.packReturnRate!=null?' 還元率'+p.packReturnRate+'%':''):''}${p.category?'／'+esc(p.category):''}／いいね ${Number(p.likeCount||0)}</div>
       <div class="row" style="margin-top:4px">${p.prizeFor?'':`<label style="margin:0;font-weight:400"><input type="checkbox" class="mdSel" data-id="${p.id}" style="width:auto" ${markdownSelectedIds.has(p.id)?'checked':''}> 値下げ</label>
         <label style="margin:0;font-weight:400"><input type="checkbox" class="labelSel" data-id="${p.id}" style="width:auto" ${labelItems.length&&labelItems.every(it=>labelSelectedIds.has(it.key))?'checked':''}> ラベル${pvs.length>1?`（全${pvs.length}状態）`:''}</label>`}
         <label style="margin:0;font-weight:400"><input type="checkbox" class="bulkDelSel" data-id="${p.id}" style="width:auto" ${bulkDeleteSelectedIds.has(p.id)?'checked':''}> 削除</label></div>`;
@@ -5406,7 +5516,7 @@ window.editProduct=id=>{
   $('#aProductEdit').classList.remove('hidden');
   $('#eName').value=p.name; $('#eCat').value=p.category||'';
   $('#eRarity').value=p.rarity||''; $('#eProductCode').value=p.productCode||''; $('#eSeries').value=p.series||'';
-  renderVariantRows('e',variantsOfClient(p));
+  renderVariantRows('e',variantsOfClient(p)); fillPackForm('e',p);
   $('#eDesc').value=p.description||'';
   $('#eTaxMode').value=(p.taxMode==='incl'||p.taxMode==='excl')?p.taxMode:''; updateProductTaxNotes();
   $('#eMaxQty').value=Number(p.maxQtyPerOrder||0); $('#eMaxQtyMember').value=Number(p.maxQtyPerMember||0);
@@ -5438,7 +5548,7 @@ window.editProduct=id=>{
     const eAllowed=readAllowedMethodSelection('e');
     if(Array.isArray(eAllowed)&&!eAllowed.length){msg('発送できる配送方法を1つ以上選んでください（全て可の場合は「全ての配送方法で発送可」にチェックしてください）');return;}
     try{
-      const body={allowedDeliveryMethodIds:eAllowed,name:$('#eName').value.trim(),category:$('#eCat').value.trim(),rarity:$('#eRarity').value.trim(),productCode:$('#eProductCode').value.trim(),series:$('#eSeries').value.trim(),variants:readVariantRows('e'),description:$('#eDesc').value,newBadge:$('#eNewBadge').checked,noSmallDelivery:$('#eNoSmall').checked,parcelSize:$('#eParcelSize').value,smallDeliveryQtyThreshold:Number($('#eSmallQtyTh').value||0),packingFeeMode:$('#ePackingMode').value,packingFee:Number($('#ePackingFee').value||0),taxMode:$('#eTaxMode').value,maxQtyPerOrder:Number($('#eMaxQty').value||0),maxQtyPerMember:Number($('#eMaxQtyMember').value||0),minRank:$('#eMinRank').value,pointsOnly:$('#ePointsOnly').checked,requiredPoints:Number($('#eRequiredPoints').value||0),active:$('#eActive').value==='1'};
+      const body={...packFields('e'),allowedDeliveryMethodIds:eAllowed,name:$('#eName').value.trim(),category:$('#eCat').value.trim(),rarity:$('#eRarity').value.trim(),productCode:$('#eProductCode').value.trim(),series:$('#eSeries').value.trim(),variants:readVariantRows('e'),description:$('#eDesc').value,newBadge:$('#eNewBadge').checked,noSmallDelivery:$('#eNoSmall').checked,parcelSize:$('#eParcelSize').value,smallDeliveryQtyThreshold:Number($('#eSmallQtyTh').value||0),packingFeeMode:$('#ePackingMode').value,packingFee:Number($('#ePackingFee').value||0),taxMode:$('#eTaxMode').value,maxQtyPerOrder:Number($('#eMaxQty').value||0),maxQtyPerMember:Number($('#eMaxQtyMember').value||0),minRank:$('#eMinRank').value,pointsOnly:$('#ePointsOnly').checked,requiredPoints:Number($('#eRequiredPoints').value||0),active:$('#eActive').value==='1'};
       const url=$('#eImageUrl').value.trim(); if(url)body.imageUrl=url;
       await api('/api/admin/products/'+id,{method:'PUT',headers:aHead(),body:JSON.stringify(body)});
       $('#aProductEdit').classList.add('hidden');
@@ -5472,7 +5582,7 @@ $('#aAddProduct').onclick=async()=>{
   if(!name){msg('商品名を入力してください');return;}
   const aAllowed=readAllowedMethodSelection('a');
   if(Array.isArray(aAllowed)&&!aAllowed.length){msg('発送できる配送方法を1つ以上選んでください（全て可の場合は「全ての配送方法で発送可」にチェックしてください）');return;}
-  const body={allowedDeliveryMethodIds:aAllowed,name,category:$('#aCat').value.trim(),rarity:$('#aRarity').value.trim(),productCode:$('#aProductCode').value.trim(),series:$('#aSeries').value.trim(),variants:readVariantRows('a'),description:$('#aDesc').value,newBadge:$('#aNewBadge').checked,noSmallDelivery:$('#aNoSmall').checked,parcelSize:$('#aParcelSize').value,smallDeliveryQtyThreshold:Number($('#aSmallQtyTh').value||0),packingFeeMode:$('#aPackingMode').value,packingFee:Number($('#aPackingFee').value||0),taxMode:$('#aTaxMode').value,maxQtyPerOrder:Number($('#aMaxQty').value||0),maxQtyPerMember:Number($('#aMaxQtyMember').value||0),minRank:$('#aMinRank').value,pointsOnly:$('#aPointsOnly').checked,requiredPoints:Number($('#aRequiredPoints').value||0)};
+  const body={...packFields('a'),allowedDeliveryMethodIds:aAllowed,name,category:$('#aCat').value.trim(),rarity:$('#aRarity').value.trim(),productCode:$('#aProductCode').value.trim(),series:$('#aSeries').value.trim(),variants:readVariantRows('a'),description:$('#aDesc').value,newBadge:$('#aNewBadge').checked,noSmallDelivery:$('#aNoSmall').checked,parcelSize:$('#aParcelSize').value,smallDeliveryQtyThreshold:Number($('#aSmallQtyTh').value||0),packingFeeMode:$('#aPackingMode').value,packingFee:Number($('#aPackingFee').value||0),taxMode:$('#aTaxMode').value,maxQtyPerOrder:Number($('#aMaxQty').value||0),maxQtyPerMember:Number($('#aMaxQtyMember').value||0),minRank:$('#aMinRank').value,pointsOnly:$('#aPointsOnly').checked,requiredPoints:Number($('#aRequiredPoints').value||0)};
   const url=$('#aImageUrl').value.trim(); if(url)body.imageUrl=url;
   try{
     const r=await api('/api/admin/products',{method:'POST',headers:aHead(),body:JSON.stringify(body)});
@@ -5481,7 +5591,7 @@ $('#aAddProduct').onclick=async()=>{
       const data=await openCropEditor(file);
       if(data)await uploadProductImageData(r.product.id,data);
     }
-    $('#aName').value='';$('#aCat').value='';$('#aRarity').value='';$('#aProductCode').value='';$('#aSeries').value='';renderVariantRows('a',null);$('#aDesc').value='';$('#aNewBadge').checked=false;$('#aNoSmall').checked=false;$('#aParcelSize').value='small';$('#aSmallQtyTh').value=0;$('#aPackingMode').value='';$('#aPackingFee').value=0;$('#aTaxMode').value='';$('#aMaxQty').value=0;$('#aMaxQtyMember').value=0;$('#aMinRank').value='';$('#aPointsOnly').checked=false;$('#aRequiredPoints').value=0;renderAllowedMethodChecks('a',null);updateProductTaxNotes();$('#aImage').value='';$('#aImageUrl').value='';
+    $('#aName').value='';$('#aCat').value='';$('#aRarity').value='';$('#aProductCode').value='';$('#aSeries').value='';renderVariantRows('a',null);fillPackForm('a',{});$('#aDesc').value='';$('#aNewBadge').checked=false;$('#aNoSmall').checked=false;$('#aParcelSize').value='small';$('#aSmallQtyTh').value=0;$('#aPackingMode').value='';$('#aPackingFee').value=0;$('#aTaxMode').value='';$('#aMaxQty').value=0;$('#aMaxQtyMember').value=0;$('#aMinRank').value='';$('#aPointsOnly').checked=false;$('#aRequiredPoints').value=0;renderAllowedMethodChecks('a',null);updateProductTaxNotes();$('#aImage').value='';$('#aImageUrl').value='';
     if(r.product&&productTab!=='all'&&productTabOf(r.product)!==productTab)productTab=productTabOf(r.product);
     msg('商品を登録しました（商品バーコード：'+(r.product&&r.product.barcode?r.product.barcode:'―')+'）',1); reloadAdminKeepingPlace(); loadPublic();
   }catch(e){msg(e.message);}
@@ -6330,6 +6440,7 @@ function adminOrderCardHtml(o,interactive){
   const items=(o.items||[]).map(it=>it.pointsOnly
     ? `<tr><td>${it.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${it.image}" alt="">`:''} ${esc(it.name)} <span class="badge sale">${pointsText(it.requiredPoints)}限定</span></td><td>${pointsText(it.requiredPoints)}</td><td>${it.qty}</td><td>${pointsText(Number(it.requiredPoints||0)*Number(it.qty||0))}</td></tr>`
     : `<tr><td>${it.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${it.image}" alt="">`:''} ${esc(it.name)}</td><td>${yen(it.unitPrice)}${orderItemTaxExcl(o,it)?'（税別）':''}</td><td>${it.qty}</td><td>${yen(it.unitPrice*it.qty)}${orderItemTaxExcl(o,it)?'（税別）':''}</td></tr>`).join('');
+  const packAssign=(o.items||[]).flatMap(it=>(it.packAssignments||[]).map(a=>`<div>🎁 ${esc(it.name)} → <b>${esc(a.name)}</b>${a.isHit?'（当たり）':''} ${yen(a.value)}相当${a.lastOnePrize?` ＋ラストワン「${esc(a.lastOnePrize.name)}」`:''}</div>`)).join('');
   const isStore=o.channel==='store';
   const addUnpaid=Number(o.additionalChargesUnpaidTotal||0);
   const addUnpaidBadge=(!isStore&&addUnpaid>0&&o.status!=='キャンセル')
@@ -6349,7 +6460,7 @@ function adminOrderCardHtml(o,interactive){
 
   return `<div class="card" style="margin-bottom:10px">
     <b>${esc(o.number)}</b> <span class="mut">${fmtDate(o.createdAt)}</span> ／ <b>${esc(o.status)}</b> ／ ${payLine}${addUnpaidBadge}${isStore?' ／ <b>店頭販売</b>':''}${unpaidAdminNote}${cancelAdminNote}${refundAdminNote}<br>
-    ${packedLine}
+    ${packedLine}${packAssign?`<div style="background:#fff8e1;padding:6px;border-radius:6px">発送用・割当中身（店側だけ）${packAssign}</div>`:''}
     お客様：${esc(o.customer.name)}${o.customer.phone?`（${esc(o.customer.phone)}${o.customer.email?`／${esc(o.customer.email)}`:''}）`:''}<br>
     ${isStore?`支払い方法：${esc(o.paymentMethod||'現金')}${o.memberNumber?`／会員番号：${esc(o.memberNumber)}`:''}${Number(o.pointsGranted)>0?`／付与ポイント：${Number(o.pointsGranted).toLocaleString('ja-JP')}`:''}${o.status==='キャンセル'&&o.voidedAt?`／取消：${fmtDate(o.voidedAt)}`:''}${o.stripePaymentIntentId?`<br>Stripe決済ID：${esc(o.stripePaymentIntentId)}${o.stripeRefundId?'／返金済み（'+esc(o.stripeRefundId)+'）':''}`:''}`:`配送先：〒${esc(o.customer.postal||'')} ${esc(o.customer.prefecture||'')} ${esc(o.customer.address||'')}<br>
     配送方法：${esc(o.deliveryMethodName||'―')}${o.parcelSize?`／荷物サイズ：${o.parcelSize==='small'?'小型':esc(o.parcelSize)+'サイズ'}`:''}${Number(o.parcelSizeUnits||0)>0&&o.effectiveParcelSize&&o.parcelSize&&o.effectiveParcelSize!==o.parcelSize?`／実効サイズ：${esc(o.effectiveParcelSize)}サイズ（合算 ${Number(o.parcelSizeUnits)} 単位のためサイズアップ）`:''}${o.deliveryTimeSlot?`<br><b>配送希望時間帯：${esc(o.deliveryTimeSlot)}</b><span class="mut">（ご希望に添えない場合があります）</span>`:''}`}
