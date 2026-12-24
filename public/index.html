@@ -346,7 +346,9 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ink);box
 .thumbNone{aspect-ratio:63/88;display:flex;align-items:center;justify-content:center;color:#c4c4c4;font-size:42px;font-weight:800;background:var(--bg-sub)}
 .badgeRow{position:absolute;top:8px;left:8px;display:flex;flex-direction:column;align-items:flex-start;gap:4px;max-width:calc(100% - 16px);pointer-events:none}
 .badgeRow .badge{margin:0}
-.packBar{height:8px;background:#eee;border-radius:99px;overflow:hidden;margin:4px 0}.packBar>i{display:block;height:100%;background:#c8102e}.packTier{display:flex;gap:8px;align-items:center;border:1px solid #eee;border-radius:8px;padding:6px;margin:4px 0}.packTier img{width:40px;height:56px;object-fit:cover;border-radius:4px}.packPick{max-height:220px;overflow:auto;border:1px solid #ddd;border-radius:8px;padding:6px}.packPick label{display:flex;gap:8px;align-items:center;font-weight:400}.packPick img{width:32px;height:44px;object-fit:cover}
+.packSteps{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.packSteps span{flex:1;min-width:100px;text-align:center;background:#fff1f3;border:1px solid #f3b8c1;border-radius:8px;padding:8px 4px;font-weight:700}.packStepBox{border:1px solid #eee;border-radius:10px;padding:10px;margin:10px 0}.packStepBox>h4{margin:0 0 8px;font-size:17px}.packBig{font-size:17px;font-weight:700}.packSummary{background:#f7f7f7;border-radius:8px;padding:10px;line-height:1.7}.packWarn{color:#c8102e;font-weight:700}.packRemain{font-size:18px;font-weight:800}.packHitLeft{color:#c8102e;font-weight:800}.packSoldTier{opacity:.55}
+#ppCanvas{width:100%;height:auto;border:1px solid var(--line);border-radius:8px;background:#111;display:block}
+.packBar{height:10px;background:#eee;border-radius:99px;overflow:hidden;margin:4px 0}.packBar>i{display:block;height:100%;background:#c8102e}.packTier{display:flex;gap:8px;align-items:center;border:1px solid #eee;border-radius:8px;padding:6px;margin:4px 0}.packTier img{width:40px;height:56px;object-fit:cover;border-radius:4px}.packPick{max-height:220px;overflow:auto;border:1px solid #ddd;border-radius:8px;padding:6px}.packPick label{display:flex;gap:8px;align-items:center;font-weight:400}.packPick img{width:32px;height:44px;object-fit:cover}
 .card.soldout .thumbWrap img.thumb,.card.soldout .thumbNone{opacity:.55}
 .cardGrid .badge{padding:2px 7px}
 @media(max-width:680px){
@@ -575,6 +577,7 @@ tr.memberExact td{background:var(--acc-soft)}
   </div>
   <nav id="adminNav">
     <button data-t="aSecProducts">商品管理</button>
+    <button data-t="aSecPackPromo">オリパ・福袋の宣伝画像</button>
     <button data-t="aSecReceipts">レシート保管</button>
     <button data-t="aSecAnalytics">売上集計</button>
     <button data-t="aSecRegister">店頭レジ</button>
@@ -1020,19 +1023,28 @@ tr.memberExact td{background:var(--acc-soft)}
           <label>カテゴリ</label><input id="aCat" placeholder="例：ポケモン">
           <label>商品区分</label><select id="aProductType"><option value="">通常商品</option><option value="oripa">オリパ</option><option value="fukubukuro">福袋</option></select>
           <div id="aPackBox" class="hidden">
-            <p class="mut">オリパ／福袋専用：1口価格は下の状態別価格の1行目、残り口数はその在庫数と連動します。</p>
-            <div class="row" style="flex-wrap:wrap"><button type="button" class="btn" onclick="packPreset('a',10,500)">10口・500円</button><button type="button" class="btn" onclick="packPreset('a',50,1000)">50口・1,000円</button><button type="button" class="btn" onclick="packPreset('a',100,1000)">100口・1,000円</button><button type="button" class="btn" onclick="packPreset('a',20,3000)">20口・3,000円</button></div>
-            <div class="row"><div style="flex:1"><label>全口数</label><input id="aPackTotal" type="number" min="1" step="1" value="10"></div><div style="flex:1"><label>最低保証（円・任意）</label><input id="aPackMin" type="number" min="0" step="1" value="0"></div></div>
-            <label>中身（当たり等）</label><div id="aPackContents"></div>
-            <p><button type="button" class="btn" onclick="addPackTier('a')">＋ 中身を追加</button></p>
-            <label>既存商品・カードから中身を選ぶ（検索してチェック）</label>
-            <input id="aPackPickSearch" placeholder="商品名・カテゴリで検索" oninput="renderPackPicker('a')">
+            <div class="packSteps"><span class="packStep1Label">1 種類と口数</span><span>2 中身を選ぶ</span><span>3 確認</span></div>
+            <div class="packStepBox"><h4 class="packStep1Title">1 種類と口数</h4>
+            <p class="mut packExample">例：10口・1口500円なら、全部売れて5,000円です。まず口数と1口の値段を決めてください。</p>
+            <div class="row packPresets" style="flex-wrap:wrap"><button type="button" class="btn" onclick="packPreset('a',10,500)">10口・500円</button><button type="button" class="btn" onclick="packPreset('a',50,1000)">50口・1,000円</button><button type="button" class="btn" onclick="packPreset('a',100,1000)">100口・1,000円</button><button type="button" class="btn" onclick="packPreset('a',20,3000)">20口・3,000円</button></div>
+            <div class="row"><div style="flex:1"><label class="packBig packTotalLabel">全部で何口？</label><input id="aPackTotal" type="number" min="1" step="1" value="10" inputmode="numeric" oninput="syncPackPrice('a')"></div><div style="flex:1"><label class="packBig packPriceLabel">1口いくら？（円）</label><input id="aPackPrice" type="number" min="0" step="1" value="500" inputmode="numeric" oninput="syncPackPrice('a')"></div></div>
+            <p class="mut packStockNote">残り口数は在庫と自動で連動します。下の状態別価格・在庫は触らなくて大丈夫です。</p></div>
+            <div class="packStepBox"><h4>2 中身を選ぶ</h4>
+            <label class="packBig">登録済みカードから選ぶ（チェックするだけ）</label>
+            <input id="aPackPickSearch" placeholder="カード名で検索　例：ピカチュウ" oninput="renderPackPicker('a')">
             <div id="aPackPicker" class="packPick"></div>
+            <label class="packBig">選んだ中身</label><p class="mut packContentsNote">名前・本数・金額相当を確認してください。当たりにしたいものは「当たり」にチェック。</p><div id="aPackContents"></div>
+            <p><button type="button" class="btn" onclick="addPackTier('a')">＋ 手入力で中身を追加</button></p>
+            <details class="packAdvanced"><summary><b>もっと設定する（最低保証・ラストワン）</b></summary>
+            <label>最低保証（円・任意）</label><input id="aPackMin" type="number" min="0" step="1" value="0" oninput="updatePackRate('a')">
+            <p class="mut">当たり以外でも最低これだけ入る、という金額です。無ければ0のまま。</p>
             <label>ラストワン賞（任意・最後の1口に付きます）</label>
             <div class="row"><input id="aLastOneName" placeholder="名前" style="flex:2"><input id="aLastOneValue" type="number" min="0" placeholder="金額" style="flex:1"></div>
             <input type="hidden" id="aLastOneImage"><input type="hidden" id="aLastOneProductId">
             <label>ラストワンを既存商品から選ぶ</label><select id="aLastOnePick" onchange="pickLastOne('a')"><option value="">選ばない</option></select>
-            <p class="mut" id="aPackRate"></p>
+            </details></div>
+            <div class="packStepBox"><h4>3 確認</h4><div id="aPackSummary" class="packSummary"></div><p class="mut" id="aPackRate"></p>
+            <p class="mut">確認できたら、この画面の下の方にある登録／保存ボタンを押してください。</p></div>
           </div>
           <div class="row"><div style="flex:1"><label>レアリティ（任意）</label><input id="aRarity" placeholder="例：SAR"></div><div style="flex:1"><label>商品コード（任意）</label><input id="aProductCode" placeholder="例：SV2a 201/165"></div><div style="flex:1"><label>シリーズ（任意）</label><input id="aSeries" placeholder="例：ポケモンカード151"></div></div>
           <label>状態別価格・在庫<span class="taxNote aTaxNote"></span></label>
@@ -1145,19 +1157,28 @@ tr.memberExact td{background:var(--acc-soft)}
             <label>カテゴリ</label><input id="eCat">
             <label>商品区分</label><select id="eProductType"><option value="">通常商品</option><option value="oripa">オリパ</option><option value="fukubukuro">福袋</option></select>
           <div id="ePackBox" class="hidden">
-            <p class="mut">オリパ／福袋専用：1口価格は下の状態別価格の1行目、残り口数はその在庫数と連動します。</p>
-            <div class="row" style="flex-wrap:wrap"><button type="button" class="btn" onclick="packPreset('e',10,500)">10口・500円</button><button type="button" class="btn" onclick="packPreset('e',50,1000)">50口・1,000円</button><button type="button" class="btn" onclick="packPreset('e',100,1000)">100口・1,000円</button><button type="button" class="btn" onclick="packPreset('e',20,3000)">20口・3,000円</button></div>
-            <div class="row"><div style="flex:1"><label>全口数</label><input id="ePackTotal" type="number" min="1" step="1" value="10"></div><div style="flex:1"><label>最低保証（円・任意）</label><input id="ePackMin" type="number" min="0" step="1" value="0"></div></div>
-            <label>中身（当たり等）</label><div id="ePackContents"></div>
-            <p><button type="button" class="btn" onclick="addPackTier('e')">＋ 中身を追加</button></p>
-            <label>既存商品・カードから中身を選ぶ（検索してチェック）</label>
-            <input id="ePackPickSearch" placeholder="商品名・カテゴリで検索" oninput="renderPackPicker('e')">
+            <div class="packSteps"><span class="packStep1Label">1 種類と口数</span><span>2 中身を選ぶ</span><span>3 確認</span></div>
+            <div class="packStepBox"><h4 class="packStep1Title">1 種類と口数</h4>
+            <p class="mut packExample">例：10口・1口500円なら、全部売れて5,000円です。まず口数と1口の値段を決めてください。</p>
+            <div class="row packPresets" style="flex-wrap:wrap"><button type="button" class="btn" onclick="packPreset('e',10,500)">10口・500円</button><button type="button" class="btn" onclick="packPreset('e',50,1000)">50口・1,000円</button><button type="button" class="btn" onclick="packPreset('e',100,1000)">100口・1,000円</button><button type="button" class="btn" onclick="packPreset('e',20,3000)">20口・3,000円</button></div>
+            <div class="row"><div style="flex:1"><label class="packBig packTotalLabel">全部で何口？</label><input id="ePackTotal" type="number" min="1" step="1" value="10" inputmode="numeric" oninput="syncPackPrice('e')"></div><div style="flex:1"><label class="packBig packPriceLabel">1口いくら？（円）</label><input id="ePackPrice" type="number" min="0" step="1" value="500" inputmode="numeric" oninput="syncPackPrice('e')"></div></div>
+            <p class="mut packStockNote">残り口数は在庫と自動で連動します。下の状態別価格・在庫は触らなくて大丈夫です。</p></div>
+            <div class="packStepBox"><h4>2 中身を選ぶ</h4>
+            <label class="packBig">登録済みカードから選ぶ（チェックするだけ）</label>
+            <input id="ePackPickSearch" placeholder="カード名で検索　例：ピカチュウ" oninput="renderPackPicker('e')">
             <div id="ePackPicker" class="packPick"></div>
+            <label class="packBig">選んだ中身</label><p class="mut packContentsNote">名前・本数・金額相当を確認してください。当たりにしたいものは「当たり」にチェック。</p><div id="ePackContents"></div>
+            <p><button type="button" class="btn" onclick="addPackTier('e')">＋ 手入力で中身を追加</button></p>
+            <details class="packAdvanced"><summary><b>もっと設定する（最低保証・ラストワン）</b></summary>
+            <label>最低保証（円・任意）</label><input id="ePackMin" type="number" min="0" step="1" value="0" oninput="updatePackRate('e')">
+            <p class="mut">当たり以外でも最低これだけ入る、という金額です。無ければ0のまま。</p>
             <label>ラストワン賞（任意・最後の1口に付きます）</label>
             <div class="row"><input id="eLastOneName" placeholder="名前" style="flex:2"><input id="eLastOneValue" type="number" min="0" placeholder="金額" style="flex:1"></div>
             <input type="hidden" id="eLastOneImage"><input type="hidden" id="eLastOneProductId">
             <label>ラストワンを既存商品から選ぶ</label><select id="eLastOnePick" onchange="pickLastOne('e')"><option value="">選ばない</option></select>
-            <p class="mut" id="ePackRate"></p>
+            </details></div>
+            <div class="packStepBox"><h4>3 確認</h4><div id="ePackSummary" class="packSummary"></div><p class="mut" id="ePackRate"></p>
+            <p class="mut">確認できたら、この画面の下の方にある登録／保存ボタンを押してください。</p></div>
           </div>
             <div class="row"><div style="flex:1"><label>レアリティ（任意）</label><input id="eRarity" placeholder="例：SAR"></div><div style="flex:1"><label>商品コード（任意）</label><input id="eProductCode" placeholder="例：SV2a 201/165"></div><div style="flex:1"><label>シリーズ（任意）</label><input id="eSeries" placeholder="例：ポケモンカード151"></div></div>
             <label>状態別価格・在庫<span class="taxNote eTaxNote"></span></label>
@@ -1197,6 +1218,32 @@ tr.memberExact td{background:var(--acc-soft)}
             <div class="row"><button class="btn primary" id="eSave">変更を保存</button><button class="btn" id="eCancel">キャンセル</button></div>
           </div>
         </div>
+      </div>
+      <div id="aSecPackPromo">
+      <h3>オリパ・福袋の宣伝画像（X投稿・店頭掲示）</h3>
+      <p class="mut">登録済みのオリパ・福袋を選ぶだけで、中身のカード画像・金額・残り口数が入った豪華な宣伝画像が作れます。X投稿用のPNGダウンロードと、店頭に貼るA4印刷に対応しています。残り口数・当たり残りは今の在庫で自動で入ります。</p>
+      <div class="card">
+        <label>オリパ・福袋を選ぶ</label>
+        <select id="ppProductSel"></select>
+        <label>レイアウト</label>
+        <select id="ppLayoutSel">
+          <option value="x169" selected>X投稿用（横長 16:9）</option>
+          <option value="xsq">X投稿用（正方形 1:1）</option>
+          <option value="a4">店頭掲示用（A4縦）</option>
+        </select>
+        <label>タイトル</label><input id="ppTitle" maxlength="40" placeholder="例：豪華オリパ">
+        <label>注意書き</label><input id="ppNote" value="中身はランダムです。当たりが無くなり次第終了する場合があります。" maxlength="120">
+        <p class="mut">店名と日付は自動で入ります。</p>
+      </div>
+      <div class="card">
+        <label>プレビュー</label>
+        <canvas id="ppCanvas" width="1600" height="900"></canvas>
+        <div class="row" style="margin-top:10px;flex-wrap:wrap">
+          <button type="button" class="btn primary" id="ppDownloadBtn">画像をダウンロード（PNG）</button>
+          <button type="button" class="btn" id="ppPrintBtn">A4で印刷（店頭掲示用）</button>
+        </div>
+        <p class="mut">ダウンロードしたPNGをそのままXに投稿できます。iPhoneでダウンロードが開いてしまう場合は、プレビュー画像を長押しして「写真に追加」で保存してください。</p>
+      </div>
       </div>
       <div id="aSecReceipts">
         <h3>レシート保管</h3>
@@ -2356,13 +2403,15 @@ function escAttr(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/"
 function packLabel(p){return p.productType==='oripa'?'オリパ':p.productType==='fukubukuro'?'福袋':'';}
 function packProgressHtml(p){
   if(!p.productType||!p.packTotal)return '';
+  if(p.productType==='fukubukuro')return `<div class="packRemain">残り ${p.packRemaining}袋 <span class="mut" style="font-size:14px">（全${p.packTotal}袋）</span></div><div><b>中身は全部入っています</b>${p.packContentsValue?` <span class="mut">／中身合計 ${yen(p.packContentsValue)}相当</span>`:''}</div>`;
   const pct=Math.min(100,Math.round(Number(p.packSold||0)/p.packTotal*100));
-  return `<div><b>残り ${p.packRemaining} / 全 ${p.packTotal} 口</b>${p.packHitRemaining?` <span style="color:#c8102e;font-weight:700">当たり残り ${p.packHitRemaining} 本</span>`:''}${p.packMinGuarantee?` <span class="mut">最低保証 ${yen(p.packMinGuarantee)}</span>`:''}</div><div class="packBar"><i style="width:${pct}%"></i></div><div class="mut">${pct}% 販売済み</div>`;
+  return `<div class="packRemain">残り ${p.packRemaining}口 <span class="mut" style="font-size:14px">（全${p.packTotal}口）</span></div><div>${p.packHitRemaining?`<span class="packHitLeft">当たり まだ${p.packHitRemaining}本あります</span>`:'<span class="mut">当たりは終了しました</span>'}${p.packMinGuarantee?` <span class="mut">／最低保証 ${yen(p.packMinGuarantee)}</span>`:''}</div><div class="packBar"><i style="width:${pct}%"></i></div><div class="mut">${Number(p.packSold||0)}口販売済み（${pct}%）</div>`;
 }
 function packContentsHtml(p){
   if(!p.productType)return '';
   let h=packProgressHtml(p);
-  if(p.packContents&&p.packContents.length)h+='<h3>中身</h3>'+p.packContents.map(t=>`<div class="packTier">${t.image?`<img src="${t.image}" alt="">`:''}<div style="flex:1"><b>${esc(t.name)}</b>${t.isHit?' <span class="badge sale">当たり</span>':''}<br><span class="mut">${yen(t.value)}相当／全${t.count}本・残り${t.remainingCount!=null?t.remainingCount:t.count}本</span></div></div>`).join('');
+  if(p.productType==='fukubukuro'&&p.packContents&&p.packContents.length)h+='<h3>福袋の中身（全部入っています）</h3>'+p.packContents.map(t=>`<div class="packTier">${t.image?`<img src="${t.image}" alt="">`:''}<div style="flex:1"><b>${esc(t.name)}</b><br><span class="mut">${yen(t.value)}相当／${t.count}個入り</span></div></div>`).join('')+(p.packContentsValue?`<p><b>中身合計 ${yen(p.packContentsValue)}相当</b>／販売価格 ${yen(p.effectivePrice)}</p>`:'');
+  else if(p.packContents&&p.packContents.length)h+='<h3>当たり・中身</h3><p class="mut">残り本数が0のものは、もう入っていません。</p>'+p.packContents.map(t=>`<div class="packTier${(t.remainingCount!=null?t.remainingCount:t.count)<=0?' packSoldTier':''}">${t.image?`<img src="${t.image}" alt="">`:''}<div style="flex:1"><b>${esc(t.name)}</b>${t.isHit?' <span class="badge sale">当たり</span>':''}<br><span class="mut">${yen(t.value)}相当／全${t.count}本・残り${t.remainingCount!=null?t.remainingCount:t.count}本</span></div></div>`).join('');
   if(p.lastOnePrize)h+=`<div class="packTier">${p.lastOnePrize.image?`<img src="${p.lastOnePrize.image}" alt="">`:''}<div><b>ラストワン賞：${esc(p.lastOnePrize.name)}</b><br><span class="mut">${yen(p.lastOnePrize.value)}相当（最後の1口に付きます）</span></div></div>`;
   return h;
 }
@@ -4890,6 +4939,7 @@ function showAdminSec(id){
   /* 店頭レジを開いたら読み取り欄にフォーカスする（続けてスキャンできるように） */
   if(id==='aSecRegister')focusRegisterInput();
   if(id==='aSecSettings'&&adminToken){loadCloudPrnt();loadLink();loadCashRegister();}
+  if(id==='aSecPackPromo')renderPackPromoPicker();
   if(id==='aSecReceipts'&&adminToken)loadPurchaseReceipts();
   if(id==='aSecAnalytics'&&adminToken)loadSalesAnalytics();
   if(id==='aSecInquiries'&&adminToken)loadAdminInquiries();
@@ -5184,28 +5234,45 @@ $('#eAddVariant').onclick=()=>{
 function packTierRowHtml(t){t=t||{name:'',count:1,value:0,isHit:false,image:'',productId:''};
  return `<div class="packTier packTierRow" data-image="${escAttr(t.image||'')}" data-product-id="${escAttr(t.productId||'')}">
  ${t.image?`<img src="${t.image}" alt="">`:''}
- <input class="pt-name" placeholder="中身の名前" value="${escAttr(t.name||'')}" style="flex:2">
- <input class="pt-count" type="number" min="1" value="${Number(t.count||1)}" style="width:70px" title="本数">
- <input class="pt-value" type="number" min="0" value="${Number(t.value||0)}" style="width:100px" title="金額">
- <label style="margin:0;font-weight:400"><input type="checkbox" class="pt-hit" style="width:auto" ${t.isHit?'checked':''}>当たり</label>
+ <input class="pt-name" placeholder="中身の名前　例：大当たりカード" value="${escAttr(t.name||'')}" style="flex:2" oninput="updatePackRateAll()">
+ <label style="margin:0;font-weight:400">本数<input class="pt-count" type="number" min="1" value="${Number(t.count||1)}" style="width:64px" inputmode="numeric" oninput="updatePackRateAll()"></label>
+ <label style="margin:0;font-weight:400">金額相当（円）<input class="pt-value" type="number" min="0" value="${Number(t.value||0)}" style="width:96px" inputmode="numeric" oninput="updatePackRateAll()"></label>
+ <label style="margin:0;font-weight:700"><input type="checkbox" class="pt-hit" style="width:auto" onchange="updatePackRateAll()" ${t.isHit?'checked':''}>当たり</label>
  <button type="button" class="btn" onclick="this.closest('.packTierRow').remove()">削除</button></div>`;}
 function addPackTier(prefix,t){const box=document.getElementById(prefix+'PackContents');if(box)box.insertAdjacentHTML('beforeend',packTierRowHtml(t));}
 function readPackContents(prefix){const box=document.getElementById(prefix+'PackContents');if(!box)return[];
  return [...box.querySelectorAll('.packTierRow')].map(r=>({name:r.querySelector('.pt-name').value.trim(),count:Number(r.querySelector('.pt-count').value||1),value:Number(r.querySelector('.pt-value').value||0),isHit:r.querySelector('.pt-hit').checked,image:r.dataset.image||'',productId:r.dataset.productId||''})).filter(t=>t.name);}
 function packFields(prefix){const type=document.getElementById(prefix+'ProductType').value;
  const loName=document.getElementById(prefix+'LastOneName').value.trim();
+ const isFuku=type==='fukubukuro';
  return {productType:type,packTotal:type?Number(document.getElementById(prefix+'PackTotal').value||0):0,
- packMinGuarantee:type?Number(document.getElementById(prefix+'PackMin').value||0):0,
- packContents:type?readPackContents(prefix):[],
- lastOnePrize:type&&loName?{name:loName,value:Number(document.getElementById(prefix+'LastOneValue').value||0),image:document.getElementById(prefix+'LastOneImage').value||'',productId:document.getElementById(prefix+'LastOneProductId').value||''}:null};}
+ packMinGuarantee:type&&!isFuku?Number(document.getElementById(prefix+'PackMin').value||0):0,
+ packContents:type?readPackContents(prefix).map(t=>isFuku?{...t,isHit:false}:t):[],
+ lastOnePrize:type&&!isFuku&&loName?{name:loName,value:Number(document.getElementById(prefix+'LastOneValue').value||0),image:document.getElementById(prefix+'LastOneImage').value||'',productId:document.getElementById(prefix+'LastOneProductId').value||''}:null};}
+function syncPackPrice(prefix){const priceEl=document.getElementById(prefix+'PackPrice');const total=Number(document.getElementById(prefix+'PackTotal').value||0);
+ const rows=document.querySelectorAll('#'+prefix+'Variants .variantRow');
+ if(rows.length&&priceEl){rows[0].querySelector('.v-price').value=Number(priceEl.value||0);if(total>0&&prefix==='a')rows[0].querySelector('.v-stock').value=total;}
+ updatePackRate(prefix);}
+function updatePackRateAll(){updatePackRate('a');updatePackRate('e');}
 function syncPackBox(prefix){const t=document.getElementById(prefix+'ProductType').value;
  document.getElementById(prefix+'PackBox').classList.toggle('hidden',!t);
- if(t){renderPackPicker(prefix);renderLastOnePick(prefix);updatePackRate(prefix);}}
-function packPreset(prefix,total,price){document.getElementById(prefix+'PackTotal').value=total;
+ if(t){const rows=document.querySelectorAll('#'+prefix+'Variants .variantRow');const priceEl=document.getElementById(prefix+'PackPrice');
+  if(rows.length&&priceEl&&Number(rows[0].querySelector('.v-price').value||0)>0)priceEl.value=rows[0].querySelector('.v-price').value;
+  const box=document.getElementById(prefix+'PackBox'),isFuku=t==='fukubukuro';
+  const set=(sel,txt)=>{const e=box.querySelector(sel);if(e)e.textContent=txt;};
+  set('.packStep1Label',isFuku?'1 個数と値段':'1 種類と口数');set('.packStep1Title',isFuku?'1 福袋の個数と値段':'1 種類と口数');
+  set('.packExample',isFuku?'例：福袋10袋・1袋3,000円。中身は選んだものが全部、1袋に入ります。':'例：10口・1口500円なら、全部売れて5,000円です。まず口数と1口の値段を決めてください。');
+  set('.packTotalLabel',isFuku?'福袋は何袋？':'全部で何口？');set('.packPriceLabel',isFuku?'1袋いくら？（円）':'1口いくら？（円）');
+  set('.packStockNote',isFuku?'残り袋数は在庫と自動で連動します。下の状態別価格・在庫は触らなくて大丈夫です。':'残り口数は在庫と自動で連動します。下の状態別価格・在庫は触らなくて大丈夫です。');
+  set('.packContentsNote',isFuku?'選んだ中身が全部、1袋に入ります。個数は1袋あたりの個数です。':'名前・本数・金額相当を確認してください。当たりにしたいものは「当たり」にチェック。');
+  const adv=box.querySelector('.packAdvanced');if(adv)adv.classList.toggle('hidden',isFuku);
+  box.querySelectorAll('.pt-hit').forEach(c=>{const l=c.closest('label');if(l)l.classList.toggle('hidden',isFuku);});
+  renderPackPicker(prefix);renderLastOnePick(prefix);updatePackRate(prefix);}}
+function packPreset(prefix,total,price){document.getElementById(prefix+'PackTotal').value=total;document.getElementById(prefix+'PackPrice').value=price;
  const rows=document.querySelectorAll('#'+prefix+'Variants .variantRow');
  if(rows.length){rows[0].querySelector('.v-price').value=price;rows[0].querySelector('.v-stock').value=total;}
  const box=document.getElementById(prefix+'PackContents');
- if(box&&!box.children.length){addPackTier(prefix,{name:'大当たり',count:1,value:price*5,isHit:true});addPackTier(prefix,{name:'当たり',count:Math.max(1,Math.round(total/10)),value:price*2,isHit:true});}
+ if(box&&!box.children.length&&document.getElementById(prefix+'ProductType').value==='oripa'){addPackTier(prefix,{name:'大当たり',count:1,value:price*5,isHit:true});addPackTier(prefix,{name:'当たり',count:Math.max(1,Math.round(total/10)),value:price*2,isHit:true});}
  updatePackRate(prefix);}
 function packPickCandidates(prefix){const q=(document.getElementById(prefix+'PackPickSearch').value||'').toLowerCase();
  return (adminData?adminData.products:[]).filter(x=>!x.prizeFor&&(!q||[x.name,x.category,x.rarity,x.series].join(' ').toLowerCase().includes(q))).slice(0,50);}
@@ -5214,7 +5281,7 @@ function renderPackPicker(prefix){const box=document.getElementById(prefix+'Pack
  const list=packPickCandidates(prefix);
  box.innerHTML=list.length?list.map(x=>`<label><input type="checkbox" style="width:auto" ${chosen.has(x.id)?'checked':''} onchange="togglePackPick('${prefix}','${x.id}',this.checked)">${x.image?`<img src="${x.image}" alt="">`:''}<span>${esc(x.name)} <span class="mut">${yen(x.effectivePrice)}／在庫${x.stock}</span></span></label>`).join(''):'<span class="mut">候補がありません（先に商品を登録してください）</span>';}
 function togglePackPick(prefix,id,on){const x=adminData.products.find(p=>p.id===id);if(!x)return;
- if(on){if(!readPackContents(prefix).some(t=>t.productId===id))addPackTier(prefix,{name:x.name,count:1,value:Number(x.effectivePrice||0),isHit:true,image:x.image||'',productId:id});}
+ if(on){if(!readPackContents(prefix).some(t=>t.productId===id))addPackTier(prefix,{name:x.name,count:1,value:Number(x.effectivePrice||0),isHit:document.getElementById(prefix+'ProductType').value==='oripa',image:x.image||'',productId:id});}
  else{const box=document.getElementById(prefix+'PackContents');[...box.querySelectorAll('.packTierRow')].forEach(r=>{if(r.dataset.productId===id)r.remove();});}
  updatePackRate(prefix);}
 function renderLastOnePick(prefix){const sel=document.getElementById(prefix+'LastOnePick');if(!sel)return;
@@ -5224,12 +5291,18 @@ function pickLastOne(prefix){const id=document.getElementById(prefix+'LastOnePic
  if(!x)return;document.getElementById(prefix+'LastOneName').value=x.name;document.getElementById(prefix+'LastOneValue').value=Number(x.effectivePrice||0);
  document.getElementById(prefix+'LastOneImage').value=x.image||'';document.getElementById(prefix+'LastOneProductId').value=id;updatePackRate(prefix);}
 function updatePackRate(prefix){const el=document.getElementById(prefix+'PackRate');if(!el)return;
- const f=packFields(prefix);const rows=document.querySelectorAll('#'+prefix+'Variants .variantRow');
- const price=rows.length?Number(rows[0].querySelector('.v-price').value||0):0;
- const denom=price*f.packTotal;const tierCount=f.packContents.reduce((a,t)=>a+t.count,0);
- const numer=f.packContents.reduce((a,t)=>a+t.value*t.count,0)+(f.lastOnePrize?f.lastOnePrize.value:0)+Math.max(0,f.packTotal-tierCount)*f.packMinGuarantee;
- el.textContent=denom>0?`還元率 約${(Math.round(numer/denom*1000)/10)}%（中身合計 ${yen(numer)}／売上 ${yen(denom)}）`:'還元率は価格と全口数を入れると出ます';}
-function fillPackForm(prefix,p){document.getElementById(prefix+'ProductType').value=p.productType||'';
+ const f=packFields(prefix);const priceEl=document.getElementById(prefix+'PackPrice');
+ const rows=document.querySelectorAll('#'+prefix+'Variants .variantRow');
+ const price=priceEl?Number(priceEl.value||0):(rows.length?Number(rows[0].querySelector('.v-price').value||0):0);
+ const isFuku=f.productType==='fukubukuro';
+ const denom=isFuku?price:price*f.packTotal;const tierCount=f.packContents.reduce((a,t)=>a+t.count,0);
+ const hitCount=f.packContents.filter(t=>t.isHit).reduce((a,t)=>a+t.count,0);
+ const numer=f.packContents.reduce((a,t)=>a+t.value*t.count,0)+(isFuku?0:(f.lastOnePrize?f.lastOnePrize.value:0)+Math.max(0,f.packTotal-tierCount)*f.packMinGuarantee);
+ el.textContent=denom>0?(isFuku?`中身合計 ${yen(numer)}相当／販売価格 ${yen(price)}（約${(Math.round(numer/denom*1000)/10)}%分）`:`還元率 約${(Math.round(numer/denom*1000)/10)}%（中身合計 ${yen(numer)}／売上 ${yen(denom)}）`):(isFuku?'中身と値段を入れると合計が出ます':'還元率は価格と全口数を入れると出ます');
+ const sum=document.getElementById(prefix+'PackSummary');
+ if(sum){const over=tierCount>f.packTotal;
+  sum.innerHTML=isFuku?`<b>福袋 ${f.packTotal}袋 × ${yen(price)}</b><br>1袋の中身：${f.packContents.length?f.packContents.map(t=>esc(t.name)+'×'+t.count).join('、'):'まだ選ばれていません'}<br>中身合計 <b>${yen(numer)}相当</b>／販売価格 ${yen(price)}${!f.packContents.length?'<br><span class="packWarn">中身がまだ選ばれていません。2でカードを選んでください。</span>':''}`
+  :`<b>${f.packTotal}口 × ${yen(price)} ＝ 全部売れて ${yen(denom)}</b><br>当たり ${hitCount}本／中身 合計${tierCount}本／通常 ${Math.max(0,f.packTotal-tierCount)}口${f.packMinGuarantee?`<br>最低保証 ${yen(f.packMinGuarantee)}`:''}${f.lastOnePrize?`<br>ラストワン：${esc(f.lastOnePrize.name)}`:''}${over?`<br><span class="packWarn">中身が全口数より${tierCount-f.packTotal}本多いです。本数を減らしてください。</span>`:''}${!f.packContents.length?'<br><span class="packWarn">中身がまだ選ばれていません。2でカードを選んでください。</span>':''}`;}}function fillPackForm(prefix,p){document.getElementById(prefix+'ProductType').value=p.productType||'';
  document.getElementById(prefix+'PackTotal').value=Number(p.packTotal||10);
  document.getElementById(prefix+'PackMin').value=Number(p.packMinGuarantee||0);
  const box=document.getElementById(prefix+'PackContents');box.innerHTML='';
@@ -5241,8 +5314,305 @@ function fillPackForm(prefix,p){document.getElementById(prefix+'ProductType').va
  syncPackBox(prefix);}
 for(const prefix of ['a','e']){const sel=document.getElementById(prefix+'ProductType');if(sel)sel.onchange=()=>syncPackBox(prefix);}
 
+/* ---- オリパ・福袋 宣伝画像ツール（管理画面のみ・クライアント生成。サーバー保存なし） ----
+   買取表画像と同じ方式。登録済みオリパ・福袋を選ぶと中身画像・金額・残り口数入りの
+   豪華（黒×金×赤）宣伝画像を canvas で描き、PNGダウンロードとA4印刷ができる */
+/* PACKPROMO-START */
+const PP_LAYOUTS={
+  x169:{label:'X投稿用（横長 16:9）',w:1600,h:900,cap:12},
+  xsq:{label:'X投稿用（正方形 1:1）',w:1200,h:1200,cap:12},
+  a4:{label:'店頭掲示用（A4縦）',w:1240,h:1754,cap:24},
+};
+function ppColsFor(count,layoutKey){
+  const n=Math.max(0,count);
+  if(n<=1)return 1;
+  if(layoutKey==='a4')return n<=4?2:n<=9?3:4;
+  if(layoutKey==='xsq')return n<=4?2:n<=9?3:4;
+  return n<=3?3:n<=8?4:6; /* x169 */
+}
+function ppLayoutCalc(count,layoutKey){
+  const L=PP_LAYOUTS[layoutKey]||PP_LAYOUTS.x169;
+  const n=Math.max(0,Math.min(count,L.cap));
+  const cols=ppColsFor(n,layoutKey);
+  return {w:L.w,h:L.h,cap:L.cap,count:n,cols,rows:n?Math.ceil(n/cols):0,over:count>L.cap};
+}
+/* 商品→宣伝画像モデル。中身は当たり優先・金額の高い順 */
+function ppModel(p){
+  if(!p||!p.productType)return null;
+  const isFuku=p.productType==='fukubukuro';
+  const contents=(p.packContents||[]).map(t=>({name:t.name||'',count:Number(t.count||1),
+    remaining:t.remainingCount!=null?Number(t.remainingCount):Number(t.count||1),
+    value:Number(t.value||0),isHit:!!t.isHit&&!isFuku,image:t.image||''}))
+    .sort((a,b)=>(b.isHit-a.isHit)||(b.value-a.value));
+  return {type:p.productType,isFuku,label:isFuku?'福袋':'オリパ',title:p.name||'',
+    price:Number(p.effectivePrice!=null?p.effectivePrice:p.price||0),
+    total:Number(p.packTotal||0),remaining:Number(p.packRemaining||0),
+    unit:isFuku?'袋':'口',contents,
+    hitRemaining:isFuku?0:Number(p.packHitRemaining||0),
+    minGuarantee:isFuku?0:Number(p.packMinGuarantee||0),
+    contentsValue:Number(p.packContentsValue||contents.reduce((a,t)=>a+t.value*t.count,0)),
+    lastOne:(!isFuku&&p.lastOnePrize)?{name:p.lastOnePrize.name||'',value:Number(p.lastOnePrize.value||0),image:p.lastOnePrize.image||''}:null};
+}
+function ppHeadline(m){return '全'+m.total+m.unit+'・残り '+m.remaining+m.unit;}
+function ppSubline(m){
+  if(m.isFuku)return '中身は全部入っています'+(m.contentsValue?'　中身合計 ¥'+m.contentsValue.toLocaleString('ja-JP')+'相当':'');
+  const parts=[];
+  parts.push(m.hitRemaining>0?'当たり まだ'+m.hitRemaining+'本あります':'当たりは終了しました');
+  if(m.minGuarantee)parts.push('最低保証 ¥'+m.minGuarantee.toLocaleString('ja-JP'));
+  return parts.join('　／　');
+}
+/* PACKPROMO-END */
+let ppLayout='x169', ppDrawToken=0;
+const ppImgCache=new Map();
+function ppShopName(){return (adminData&&adminData.settings&&adminData.settings.shopName)||(pub&&pub.shop&&pub.shop.name)||'カードショップ';}
+function ppDateText(d){d=d||new Date();return d.getFullYear()+'年'+(d.getMonth()+1)+'月'+d.getDate()+'日（'+'日月火水木金土'[d.getDay()]+'）';}
+function ppProducts(){return ((adminData&&adminData.products)||[]).filter(p=>p.productType&&!p.prizeFor);}
+function ppSelectedProduct(){const sel=$('#ppProductSel');const id=sel?sel.value:'';return ppProducts().find(p=>p.id===id)||ppProducts()[0]||null;}
+function renderPackPromoPicker(){
+  const sel=$('#ppProductSel'); if(!sel)return;
+  const cur=sel.value;
+  const list=ppProducts();
+  sel.innerHTML=list.length?list.map(p=>`<option value="${escAttr(p.id)}">${esc(packLabel(p))}：${esc(p.name)}（残り${p.packRemaining}/${p.packTotal}${p.productType==='fukubukuro'?'袋':'口'}）</option>`).join('')
+    :'<option value="">オリパ・福袋がまだ登録されていません</option>';
+  if(list.some(p=>p.id===cur))sel.value=cur;
+  const p=ppSelectedProduct();
+  const titleEl=$('#ppTitle');
+  if(p&&titleEl&&!titleEl.dataset.touched)titleEl.value=p.name||'';
+  drawPackPromo();
+}
+function ppLoadImage(src){
+  if(!src||!(src.startsWith('/uploads/')||src.startsWith('data:')))return Promise.resolve(null);
+  if(ppImgCache.has(src))return Promise.resolve(ppImgCache.get(src));
+  return new Promise(res=>{
+    const img=new Image();
+    img.onload=()=>{ppImgCache.set(src,img);res(img);};
+    img.onerror=()=>{ppImgCache.set(src,null);res(null);};
+    img.src=src;
+  });
+}
+function ppWrapLines(ctx,text,maxW,maxLines){
+  const chars=Array.from(String(text||''));
+  const lines=[]; let cur='';
+  for(const ch of chars){
+    if(ctx.measureText(cur+ch).width>maxW&&cur){lines.push(cur);cur=ch;if(lines.length===maxLines)break;}
+    else cur+=ch;
+  }
+  if(lines.length<maxLines&&cur)lines.push(cur);
+  if(lines.length===maxLines&&lines.join('').length<chars.length){
+    let last=lines[maxLines-1];
+    while(last&&ctx.measureText(last+'…').width>maxW)last=last.slice(0,-1);
+    lines[maxLines-1]=last+'…';
+  }
+  return lines.length?lines:[''];
+}
+function ppFitFont(ctx,text,weight,size,maxW){
+  let s=size;
+  ctx.font=weight+' '+s+'px sans-serif';
+  while(s>10&&ctx.measureText(text).width>maxW){s-=2;ctx.font=weight+' '+s+'px sans-serif';}
+  return s;
+}
+async function drawPackPromo(){
+  const cv=$('#ppCanvas'); if(!cv)return;
+  const m=ppModel(ppSelectedProduct());
+  const lay=ppLayoutCalc(m?m.contents.length:0,ppLayout);
+  const shown=m?m.contents.slice(0,lay.count):[];
+  const token=++ppDrawToken;
+  const imgs=await Promise.all(shown.map(it=>ppLoadImage(it.image)));
+  const lastImg=m&&m.lastOne?await ppLoadImage(m.lastOne.image):null;
+  if(token!==ppDrawToken)return;
+  cv.width=lay.w; cv.height=lay.h;
+  const ctx=cv.getContext('2d');
+  const W=lay.w,H=lay.h;
+  /* 豪華背景：黒×深紅の放射＋金の粒 */
+  const bg=ctx.createRadialGradient(W/2,H*0.32,10,W/2,H*0.5,Math.max(W,H)*0.75);
+  bg.addColorStop(0,'#4a0e16'); bg.addColorStop(0.55,'#1c0a0c'); bg.addColorStop(1,'#070707');
+  ctx.fillStyle=bg; ctx.fillRect(0,0,W,H);
+  let seed=42;
+  const rnd=()=>{seed=(seed*1103515245+12345)%2147483648;return seed/2147483648;};
+  for(let i=0;i<140;i++){
+    ctx.fillStyle='rgba(212,175,55,'+(0.12+rnd()*0.5)+')';
+    ctx.beginPath(); ctx.arc(rnd()*W,rnd()*H,1+rnd()*2.6,0,7); ctx.fill();
+  }
+  /* 金の二重枠＋角飾り */
+  const gold=ctx.createLinearGradient(0,0,W,H);
+  gold.addColorStop(0,'#8a6d1f'); gold.addColorStop(0.3,'#f6e27a'); gold.addColorStop(0.55,'#d4af37'); gold.addColorStop(0.8,'#fff3b0'); gold.addColorStop(1,'#8a6d1f');
+  ctx.strokeStyle=gold; ctx.lineWidth=Math.max(4,W*0.004);
+  ctx.strokeRect(W*0.018,H*0.018,W*0.964,H*0.964);
+  ctx.lineWidth=Math.max(1.5,W*0.0015);
+  ctx.strokeRect(W*0.032,H*0.032,W*0.936,H*0.936);
+  ctx.textBaseline='middle';
+  if(!m){
+    ctx.fillStyle='#f6e27a'; ctx.textAlign='center';
+    ctx.font='800 '+Math.round(W*0.034)+'px sans-serif';
+    ctx.fillText('オリパ・福袋を登録すると宣伝画像が作れます',W/2,H/2);
+    return;
+  }
+  const title=($('#ppTitle')&&$('#ppTitle').value.trim())||m.title;
+  const note=($('#ppNote')&&$('#ppNote').value.trim())||'';
+  /* 店名・日付 */
+  ctx.textAlign='left'; ctx.fillStyle='#e8cf7a';
+  ppFitFont(ctx,ppShopName(),'700',H*0.032,W*0.4);
+  ctx.fillText(ppShopName(),W*0.055,H*0.062);
+  ctx.textAlign='right';
+  ppFitFont(ctx,ppDateText(),'400',H*0.028,W*0.4);
+  ctx.fillText(ppDateText(),W*0.945,H*0.062);
+  /* 赤いバッジ＋金タイトル */
+  const badge=m.label;
+  ctx.font='800 '+Math.round(H*0.04)+'px sans-serif';
+  const bw=ctx.measureText(badge).width+W*0.05, bh=H*0.062;
+  ctx.fillStyle='#c8102e';
+  ctx.beginPath();
+  if(ctx.roundRect)ctx.roundRect(W/2-bw/2,H*0.085,bw,bh,bh/2); else ctx.rect(W/2-bw/2,H*0.085,bw,bh);
+  ctx.fill(); ctx.strokeStyle=gold; ctx.lineWidth=2; ctx.stroke();
+  ctx.fillStyle='#ffffff'; ctx.textAlign='center';
+  ctx.fillText(badge,W/2,H*0.085+bh/2+1);
+  ctx.fillStyle=gold;
+  ctx.shadowColor='rgba(0,0,0,.65)'; ctx.shadowBlur=H*0.012; ctx.shadowOffsetY=H*0.006;
+  ppFitFont(ctx,title,'900',H*0.105,W*0.88);
+  ctx.fillText(title,W/2,H*0.215);
+  ctx.shadowBlur=0; ctx.shadowOffsetY=0;
+  /* 価格・残り */
+  const priceText='1'+m.unit+' '+yen(m.price);
+  ctx.fillStyle='#ffffff';
+  ppFitFont(ctx,priceText+'　'+ppHeadline(m),'800',H*0.055,W*0.9);
+  ctx.fillText(priceText+'　'+ppHeadline(m),W/2,H*0.30);
+  ctx.fillStyle='#f6e27a';
+  ppFitFont(ctx,ppSubline(m),'700',H*0.04,W*0.9);
+  ctx.fillText(ppSubline(m),W/2,H*0.355);
+  /* 中身グリッド */
+  const footH=m.lastOne?H*0.115:H*0.07;
+  const areaX=W*0.055, areaY=H*0.395, areaW=W*0.89, areaH=H-areaY-footH-H*0.045;
+  if(shown.length){
+    const gap=W*0.012;
+    const cellW=(areaW-gap*(lay.cols-1))/lay.cols;
+    const cellH=(areaH-gap*(lay.rows-1))/lay.rows;
+    shown.forEach((it,i)=>{
+      const x=areaX+(i%lay.cols)*(cellW+gap), y=areaY+Math.floor(i/lay.cols)*(cellH+gap);
+      const gone=!m.isFuku&&it.remaining<=0;
+      ctx.save();
+      if(gone)ctx.globalAlpha=0.45;
+      ctx.fillStyle='rgba(20,16,10,.88)';
+      ctx.strokeStyle=it.isHit?'#f6e27a':'rgba(212,175,55,.55)';
+      ctx.lineWidth=it.isHit?Math.max(3,W*0.0028):Math.max(1.5,W*0.0015);
+      ctx.beginPath();
+      if(ctx.roundRect)ctx.roundRect(x,y,cellW,cellH,Math.min(16,cellW*0.06)); else ctx.rect(x,y,cellW,cellH);
+      ctx.fill(); ctx.stroke();
+      const pad=cellW*0.055, imgH=cellH*0.55;
+      ctx.fillStyle='#2a2113'; ctx.fillRect(x+pad,y+pad,cellW-pad*2,imgH);
+      const img=imgs[i];
+      if(img&&img.naturalWidth){
+        const scale=Math.min((cellW-pad*2)/img.naturalWidth,imgH/img.naturalHeight);
+        const dw=img.naturalWidth*scale, dh=img.naturalHeight*scale;
+        ctx.drawImage(img,x+(cellW-dw)/2,y+pad+(imgH-dh)/2,dw,dh);
+      }else{
+        ctx.fillStyle='#d4af37'; ctx.textAlign='center';
+        ctx.font='800 '+Math.round(imgH*0.42)+'px sans-serif';
+        ctx.fillText((it.name||'').slice(0,1),x+cellW/2,y+pad+imgH/2);
+      }
+      if(it.isHit){
+        ctx.font='800 '+Math.round(Math.max(15,cellW*0.105))+'px sans-serif';
+        const tw=ctx.measureText('当たり').width+cellW*0.09, th=Math.max(24,cellH*0.13);
+        ctx.fillStyle='#c8102e';
+        ctx.beginPath();
+        if(ctx.roundRect)ctx.roundRect(x+cellW-tw-cellW*0.03,y+cellH*0.03,tw,th,th/2); else ctx.rect(x+cellW-tw,y,tw,th);
+        ctx.fill();
+        ctx.fillStyle='#fff'; ctx.textAlign='center';
+        ctx.fillText('当たり',x+cellW-tw/2-cellW*0.03,y+cellH*0.03+th/2+1);
+      }
+      let ty=y+pad+imgH;
+      const nameSize=Math.max(13,cellW*0.085);
+      ctx.fillStyle='#ffffff'; ctx.textAlign='center';
+      ctx.font='700 '+nameSize+'px sans-serif';
+      const lines=ppWrapLines(ctx,it.name,cellW-pad*2,2);
+      lines.forEach((ln,li)=>ctx.fillText(ln,x+cellW/2,ty+nameSize*(0.78+li*1.15)));
+      const countText=m.isFuku?('×'+it.count+'個入り'):('全'+it.count+'本・残り'+it.remaining+'本');
+      ctx.fillStyle=gone?'#aaaaaa':'#f6e27a';
+      ppFitFont(ctx,yen(it.value)+'相当　'+countText,'800',Math.max(14,cellW*0.1),cellW-pad*2);
+      ctx.fillText(yen(it.value)+'相当　'+countText,x+cellW/2,y+cellH-cellH*0.09);
+      ctx.restore();
+    });
+  }else{
+    ctx.fillStyle='#e8cf7a'; ctx.textAlign='center';
+    ctx.font='700 '+Math.round(W*0.028)+'px sans-serif';
+    ctx.fillText('中身を選ぶとここに表示されます',W/2,areaY+areaH/2);
+  }
+  /* フッター：ラストワン帯／注意書き */
+  if(m.lastOne){
+    const fy=H-footH-H*0.028;
+    ctx.fillStyle='rgba(90,64,8,.92)';
+    ctx.strokeStyle=gold; ctx.lineWidth=2;
+    ctx.beginPath();
+    if(ctx.roundRect)ctx.roundRect(W*0.055,fy,W*0.89,footH,14); else ctx.rect(W*0.055,fy,W*0.89,footH);
+    ctx.fill(); ctx.stroke();
+    if(lastImg&&lastImg.naturalWidth){
+      const ih=footH*0.86, scale=Math.min(ih/lastImg.naturalWidth,ih/lastImg.naturalHeight);
+      ctx.drawImage(lastImg,W*0.075,fy+(footH-lastImg.naturalHeight*scale)/2,lastImg.naturalWidth*scale,lastImg.naturalHeight*scale);
+    }
+    ctx.fillStyle='#fff3b0'; ctx.textAlign='center';
+    const lt='ラストワン賞：'+m.lastOne.name+'　'+yen(m.lastOne.value)+'相当（最後の1口に付きます）';
+    ppFitFont(ctx,lt,'800',footH*0.42,W*0.8);
+    ctx.fillText(lt,W*0.53,fy+footH/2);
+  }
+  if(note){
+    ctx.fillStyle='rgba(255,255,255,.78)'; ctx.textAlign='center';
+    ppFitFont(ctx,note,'400',H*0.026,W*0.88);
+    ctx.fillText(note,W/2,H-H*0.052);
+  }
+}
+(function initPackPromo(){
+  const sel=$('#ppProductSel'); if(!sel)return;
+  sel.onchange=()=>{
+    const p=ppSelectedProduct(); const t=$('#ppTitle');
+    if(p&&t&&!t.dataset.touched)t.value=p.name||'';
+    const note=$('#ppNote');
+    if(p&&note&&!note.dataset.touched)note.value=p.productType==='fukubukuro'?'中身は全部入っています。無くなり次第終了です。':'中身はランダムです。当たりが無くなり次第終了する場合があります。';
+    drawPackPromo();
+  };
+  $('#ppLayoutSel').onchange=e=>{ppLayout=e.target.value;drawPackPromo();};
+  $('#ppTitle').oninput=e=>{e.target.dataset.touched='1';drawPackPromo();};
+  $('#ppNote').oninput=e=>{e.target.dataset.touched='1';drawPackPromo();};
+  $('#ppDownloadBtn').onclick=async()=>{
+    const m=ppModel(ppSelectedProduct());
+    if(!m){msg('オリパ・福袋を先に登録してください');return;}
+    await drawPackPromo();
+    const cv=$('#ppCanvas');
+    cv.toBlob(b=>{
+      if(!b){msg('画像の生成に失敗しました。プレビューを長押しして保存してください');return;}
+      const d=new Date();
+      const a=document.createElement('a');
+      a.href=URL.createObjectURL(b);
+      a.download=m.label+'_'+d.getFullYear()+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0')+'.png';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+      msg('宣伝画像をダウンロードしました',true);
+    },'image/png');
+  };
+  $('#ppPrintBtn').onclick=async()=>{
+    const m=ppModel(ppSelectedProduct());
+    if(!m){msg('オリパ・福袋を先に登録してください');return;}
+    const prev=ppLayout; ppLayout='a4';
+    await drawPackPromo();
+    const url=$('#ppCanvas').toDataURL('image/png');
+    ppLayout=prev; drawPackPromo();
+    const html='<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(m.label)+'宣伝画像</title>'
+      +'<style>@page{size:A4 portrait;margin:0}body{margin:0;font-family:sans-serif;background:#222}'
+      +'.bar{position:sticky;top:0;background:#111;color:#fff;padding:10px;display:flex;gap:10px;z-index:2}'
+      +'.bar button{flex:1;font-size:18px;font-weight:800;padding:14px;border-radius:10px;border:0}'
+      +'.print{background:#c8102e;color:#fff}img{width:100%;display:block}'
+      +'@media print{.bar{display:none}img{width:210mm;height:297mm;object-fit:contain}}</style></head><body>'
+      +'<div class="bar"><button class="print" onclick="window.print()">印刷する</button><button onclick="window.close()">閉じる（戻る）</button></div>'
+      +'<img src="'+url+'" alt="">'
+      +'<script>window.addEventListener("load",function(){setTimeout(function(){window.print()},350)});<\/script></body></html>';
+    const blobUrl=URL.createObjectURL(new Blob([html],{type:'text/html'}));
+    const w=window.open(blobUrl,'_blank');
+    if(!w)location.href=blobUrl;
+  };
+})();
+
+
 renderVariantRows('a',null);
 function renderAdminProducts(){
+  renderPackPromoPicker();
   const box=$('#aProducts');
   renderProductTabs();
   renderLabelFilter();
@@ -5258,7 +5628,7 @@ function renderAdminProducts(){
   box.innerHTML=shown.map(p=>{
     const pvs=variantsOfClient(p);
     const labelItems=labelItemsOf(p);
-    const head=`${p.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${p.image}" alt=""> `:''}<span class="compactTitle">${esc(p.name)}</span>${p.active?'':'<span class="miniBadge gray">停止</span>'}${Number(p.stock||0)<=0&&!p.prizeFor?'<span class="miniBadge danger">売り切れ</span>':''}<div class="compactSub">${isPointsOnly(p)?pointsText(requiredPointsOf(p))+'限定':yen(p.effectivePrice)+(pvs.length>1&&Number(p.maxPrice)>Number(p.minPrice)?'〜':'')}／在庫 ${p.stock}点${pvs.length>1?`（状態${pvs.length}種）`:''}${p.productType?'／'+packLabel(p)+' 残り'+p.packRemaining+'/'+p.packTotal+'口'+(p.packReturnRate!=null?' 還元率'+p.packReturnRate+'%':''):''}${p.category?'／'+esc(p.category):''}／いいね ${Number(p.likeCount||0)}</div>
+    const head=`${p.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${p.image}" alt=""> `:''}<span class="compactTitle">${esc(p.name)}</span>${p.active?'':'<span class="miniBadge gray">停止</span>'}${Number(p.stock||0)<=0&&!p.prizeFor?'<span class="miniBadge danger">売り切れ</span>':''}<div class="compactSub">${isPointsOnly(p)?pointsText(requiredPointsOf(p))+'限定':yen(p.effectivePrice)+(pvs.length>1&&Number(p.maxPrice)>Number(p.minPrice)?'〜':'')}／在庫 ${p.stock}点${pvs.length>1?`（状態${pvs.length}種）`:''}${p.productType?'／'+packLabel(p)+' 残り'+p.packRemaining+'/'+p.packTotal+(p.productType==='fukubukuro'?'袋':'口')+(p.packReturnRate!=null?' 還元率'+p.packReturnRate+'%':''):''}${p.category?'／'+esc(p.category):''}／いいね ${Number(p.likeCount||0)}</div>
       <div class="row" style="margin-top:4px">${p.prizeFor?'':`<label style="margin:0;font-weight:400"><input type="checkbox" class="mdSel" data-id="${p.id}" style="width:auto" ${markdownSelectedIds.has(p.id)?'checked':''}> 値下げ</label>
         <label style="margin:0;font-weight:400"><input type="checkbox" class="labelSel" data-id="${p.id}" style="width:auto" ${labelItems.length&&labelItems.every(it=>labelSelectedIds.has(it.key))?'checked':''}> ラベル${pvs.length>1?`（全${pvs.length}状態）`:''}</label>`}
         <label style="margin:0;font-weight:400"><input type="checkbox" class="bulkDelSel" data-id="${p.id}" style="width:auto" ${bulkDeleteSelectedIds.has(p.id)?'checked':''}> 削除</label></div>`;
