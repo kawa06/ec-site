@@ -1030,7 +1030,7 @@ tr.memberExact td{background:var(--acc-soft)}
             <div class="row"><div style="flex:1"><label class="packBig packTotalLabel">全部で何口？</label><input id="aPackTotal" type="number" min="1" step="1" value="10" inputmode="numeric" oninput="syncPackPrice('a')"></div><div style="flex:1"><label class="packBig packPriceLabel">1口いくら？（円）</label><input id="aPackPrice" type="number" min="0" step="1" value="500" inputmode="numeric" oninput="syncPackPrice('a')"></div></div>
             <p class="mut packStockNote">残り口数は在庫と自動で連動します。下の状態別価格・在庫は触らなくて大丈夫です。</p></div>
             <div class="packStepBox"><h4>2 中身を選ぶ</h4>
-            <label class="packBig">登録済みカードから選ぶ（チェックするだけ）</label>
+            <label class="packBig">販売中・買取在庫から選ぶ（チェックするだけ・売れたものは出ません）</label>
             <input id="aPackPickSearch" placeholder="カード名で検索　例：ピカチュウ" oninput="renderPackPicker('a')">
             <div id="aPackPicker" class="packPick"></div>
             <label class="packBig">選んだ中身</label><p class="mut packContentsNote">名前・本数・金額相当を確認してください。当たりにしたいものは「当たり」にチェック。</p><div id="aPackContents"></div>
@@ -1164,7 +1164,7 @@ tr.memberExact td{background:var(--acc-soft)}
             <div class="row"><div style="flex:1"><label class="packBig packTotalLabel">全部で何口？</label><input id="ePackTotal" type="number" min="1" step="1" value="10" inputmode="numeric" oninput="syncPackPrice('e')"></div><div style="flex:1"><label class="packBig packPriceLabel">1口いくら？（円）</label><input id="ePackPrice" type="number" min="0" step="1" value="500" inputmode="numeric" oninput="syncPackPrice('e')"></div></div>
             <p class="mut packStockNote">残り口数は在庫と自動で連動します。下の状態別価格・在庫は触らなくて大丈夫です。</p></div>
             <div class="packStepBox"><h4>2 中身を選ぶ</h4>
-            <label class="packBig">登録済みカードから選ぶ（チェックするだけ）</label>
+            <label class="packBig">販売中・買取在庫から選ぶ（チェックするだけ・売れたものは出ません）</label>
             <input id="ePackPickSearch" placeholder="カード名で検索　例：ピカチュウ" oninput="renderPackPicker('e')">
             <div id="ePackPicker" class="packPick"></div>
             <label class="packBig">選んだ中身</label><p class="mut packContentsNote">名前・本数・金額相当を確認してください。当たりにしたいものは「当たり」にチェック。</p><div id="ePackContents"></div>
@@ -5232,7 +5232,7 @@ $('#eAddVariant').onclick=()=>{
 
 /* ---- オリパ・福袋 管理フォーム ---- */
 function packTierRowHtml(t){t=t||{name:'',count:1,value:0,isHit:false,image:'',productId:''};
- return `<div class="packTier packTierRow" data-image="${escAttr(t.image||'')}" data-product-id="${escAttr(t.productId||'')}">
+ return `<div class="packTier packTierRow" data-image="${escAttr(t.image||'')}" data-product-id="${escAttr(t.productId||'')}" data-source="${escAttr(t.source||'')}">${t.source?`<span class="badge ${t.source==='buyback'?'sale':''}">${t.source==='buyback'?'買取在庫':'販売中'}</span>`:''}
  ${t.image?`<img src="${t.image}" alt="">`:''}
  <input class="pt-name" placeholder="中身の名前　例：大当たりカード" value="${escAttr(t.name||'')}" style="flex:2" oninput="updatePackRateAll()">
  <label style="margin:0;font-weight:400">本数<input class="pt-count" type="number" min="1" value="${Number(t.count||1)}" style="width:64px" inputmode="numeric" oninput="updatePackRateAll()"></label>
@@ -5241,7 +5241,7 @@ function packTierRowHtml(t){t=t||{name:'',count:1,value:0,isHit:false,image:'',p
  <button type="button" class="btn" onclick="this.closest('.packTierRow').remove()">削除</button></div>`;}
 function addPackTier(prefix,t){const box=document.getElementById(prefix+'PackContents');if(box)box.insertAdjacentHTML('beforeend',packTierRowHtml(t));}
 function readPackContents(prefix){const box=document.getElementById(prefix+'PackContents');if(!box)return[];
- return [...box.querySelectorAll('.packTierRow')].map(r=>({name:r.querySelector('.pt-name').value.trim(),count:Number(r.querySelector('.pt-count').value||1),value:Number(r.querySelector('.pt-value').value||0),isHit:r.querySelector('.pt-hit').checked,image:r.dataset.image||'',productId:r.dataset.productId||''})).filter(t=>t.name);}
+ return [...box.querySelectorAll('.packTierRow')].map(r=>({name:r.querySelector('.pt-name').value.trim(),count:Number(r.querySelector('.pt-count').value||1),value:Number(r.querySelector('.pt-value').value||0),isHit:r.querySelector('.pt-hit').checked,image:r.dataset.image||'',productId:r.dataset.productId||'',source:r.dataset.source||''})).filter(t=>t.name);}
 function packFields(prefix){const type=document.getElementById(prefix+'ProductType').value;
  const loName=document.getElementById(prefix+'LastOneName').value.trim();
  const isFuku=type==='fukubukuro';
@@ -5274,21 +5274,23 @@ function packPreset(prefix,total,price){document.getElementById(prefix+'PackTota
  const box=document.getElementById(prefix+'PackContents');
  if(box&&!box.children.length&&document.getElementById(prefix+'ProductType').value==='oripa'){addPackTier(prefix,{name:'大当たり',count:1,value:price*5,isHit:true});addPackTier(prefix,{name:'当たり',count:Math.max(1,Math.round(total/10)),value:price*2,isHit:true});}
  updatePackRate(prefix);}
+function packSourceOf(x){return (x.linkSource==='buyback'||x.linkDraft||x.priceSet===false)?'buyback':'sale';}
+function packPickValue(x){return packSourceOf(x)==='buyback'?Number(x.suggestedPrice||x.effectivePrice||x.costPrice||0):Number(x.effectivePrice||0);}
 function packPickCandidates(prefix){const q=(document.getElementById(prefix+'PackPickSearch').value||'').toLowerCase();
- return (adminData?adminData.products:[]).filter(x=>!x.prizeFor&&(!q||[x.name,x.category,x.rarity,x.series].join(' ').toLowerCase().includes(q))).slice(0,50);}
+ return (adminData?adminData.products:[]).filter(x=>!x.prizeFor&&Number(x.stock||0)>0&&!x.productType&&(!q||[x.name,x.category,x.rarity,x.series].join(' ').toLowerCase().includes(q))).sort((a,b)=>(packSourceOf(a)==='buyback'?1:0)-(packSourceOf(b)==='buyback'?1:0)).slice(0,80);}
 function renderPackPicker(prefix){const box=document.getElementById(prefix+'PackPicker');if(!box)return;
  const chosen=new Set(readPackContents(prefix).map(t=>t.productId).filter(Boolean));
  const list=packPickCandidates(prefix);
- box.innerHTML=list.length?list.map(x=>`<label><input type="checkbox" style="width:auto" ${chosen.has(x.id)?'checked':''} onchange="togglePackPick('${prefix}','${x.id}',this.checked)">${x.image?`<img src="${x.image}" alt="">`:''}<span>${esc(x.name)} <span class="mut">${yen(x.effectivePrice)}／在庫${x.stock}</span></span></label>`).join(''):'<span class="mut">候補がありません（先に商品を登録してください）</span>';}
+ box.innerHTML=list.length?list.map(x=>`<label><input type="checkbox" style="width:auto" ${chosen.has(x.id)?'checked':''} onchange="togglePackPick('${prefix}','${x.id}',this.checked)">${x.image?`<img src="${x.image}" alt="">`:''}<span>${esc(x.name)} <span class="badge ${packSourceOf(x)==='buyback'?'sale':''}">${packSourceOf(x)==='buyback'?'買取在庫':'販売中'}</span> <span class="mut">${yen(packPickValue(x))}相当／在庫${x.stock}</span></span></label>`).join(''):'<span class="mut">候補がありません（在庫のある販売中・買取在庫だけ出ます。売れたものは出ません）</span>';}
 function togglePackPick(prefix,id,on){const x=adminData.products.find(p=>p.id===id);if(!x)return;
- if(on){if(!readPackContents(prefix).some(t=>t.productId===id))addPackTier(prefix,{name:x.name,count:1,value:Number(x.effectivePrice||0),isHit:document.getElementById(prefix+'ProductType').value==='oripa',image:x.image||'',productId:id});}
+ if(on){if(!readPackContents(prefix).some(t=>t.productId===id))addPackTier(prefix,{name:x.name,count:1,value:packPickValue(x),isHit:document.getElementById(prefix+'ProductType').value==='oripa',image:x.image||'',productId:id,source:packSourceOf(x)});}
  else{const box=document.getElementById(prefix+'PackContents');[...box.querySelectorAll('.packTierRow')].forEach(r=>{if(r.dataset.productId===id)r.remove();});}
  updatePackRate(prefix);}
 function renderLastOnePick(prefix){const sel=document.getElementById(prefix+'LastOnePick');if(!sel)return;
  const cur=document.getElementById(prefix+'LastOneProductId').value;
- sel.innerHTML='<option value="">選ばない</option>'+(adminData?adminData.products:[]).filter(x=>!x.prizeFor).map(x=>`<option value="${x.id}"${x.id===cur?' selected':''}>${esc(x.name)}（${yen(x.effectivePrice)}）</option>`).join('');}
+ sel.innerHTML='<option value="">選ばない</option>'+(adminData?adminData.products:[]).filter(x=>!x.prizeFor&&Number(x.stock||0)>0&&!x.productType).map(x=>`<option value="${x.id}"${x.id===cur?' selected':''}>${esc(x.name)}（${packSourceOf(x)==='buyback'?'買取在庫':'販売中'}・${yen(packPickValue(x))}）</option>`).join('');}
 function pickLastOne(prefix){const id=document.getElementById(prefix+'LastOnePick').value;const x=adminData?adminData.products.find(p=>p.id===id):null;
- if(!x)return;document.getElementById(prefix+'LastOneName').value=x.name;document.getElementById(prefix+'LastOneValue').value=Number(x.effectivePrice||0);
+ if(!x)return;document.getElementById(prefix+'LastOneName').value=x.name;document.getElementById(prefix+'LastOneValue').value=packPickValue(x);
  document.getElementById(prefix+'LastOneImage').value=x.image||'';document.getElementById(prefix+'LastOneProductId').value=id;updatePackRate(prefix);}
 function updatePackRate(prefix){const el=document.getElementById(prefix+'PackRate');if(!el)return;
  const f=packFields(prefix);const priceEl=document.getElementById(prefix+'PackPrice');
