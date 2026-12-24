@@ -1780,6 +1780,72 @@ function packInfoOf(p){
     packHitRemaining:isFuku?0:contents.filter(t=>t.isHit).reduce((a,t)=>a+t.remainingCount,0),
     lastOnePrize:isFuku?null:(l.prize||null)};
 }
+
+/* §138 注文明細とは別に出す福袋・オリパの中身明細。
+   注文時点の中身を明細へスナップショットし、後で商品を編集・削除しても
+   注文の中身明細・還元率が変わらないようにする。旧注文（スナップショットなし）は
+   現在の商品から補って表示する。還元率は店側だけ（お客様向けには出さない） */
+function packSnapshotOf(p){
+  const pi=packInfoOf(p);
+  if(!pi.productType)return null;
+  return {productType:pi.productType,packTotal:pi.packTotal,packMinGuarantee:pi.packMinGuarantee,
+    packContents:pi.packContents.map(t=>({name:t.name,count:t.count,value:t.value,isHit:!!t.isHit,image:t.image||'',productId:t.productId||'',source:t.source||''})),
+    lastOnePrize:pi.lastOnePrize?{...pi.lastOnePrize}:null};
+}
+function packRate(numer,denom){return denom>0?Math.round(numer/denom*1000)/10:null;}
+function packOrderDetailOf(it,admin){
+  if(!it)return null;
+  let snap=(it.packSnapshot&&typeof it.packSnapshot==='object')?it.packSnapshot:null;
+  if(!snap){
+    const prod=db&&Array.isArray(db.products)?db.products.find(x=>x.id===it.productId):null;
+    if(prod)snap=packSnapshotOf(prod);
+  }
+  if(!snap||!PRODUCT_TYPES.includes(snap.productType)||!snap.productType)return null;
+  const qty=Math.max(0,parseInt(it.qty,10)||0);
+  const unitPrice=yen(it.unitPrice);
+  const contents=(Array.isArray(snap.packContents)?snap.packContents:[]).map(t=>({
+    name:String(t.name||''),count:Math.max(0,parseInt(t.count,10)||0),value:yen(t.value),
+    isHit:!!t.isHit,image:t.image||'',productId:t.productId||'',source:t.source||''}));
+  if(snap.productType==='fukubukuro'){
+    const perBagValue=contents.reduce((a,t)=>a+t.value*t.count,0);
+    const d={productType:'fukubukuro',label:'福袋',qty,unitPrice,contents,
+      contentsValuePerBag:perBagValue,contentsValueTotal:perBagValue*qty,paidTotal:unitPrice*qty};
+    if(admin)d.returnRate=packRate(perBagValue,unitPrice);
+    return d;
+  }
+  // オリパ：割当中身は店側だけ。お客様向けには中身一覧（当たり一覧）だけ出し、割当・還元率は出さない
+  const assignments=Array.isArray(it.packAssignments)?it.packAssignments:[];
+  const assignedValue=assignments.reduce((a,x)=>a+yen(x&&x.value)+yen(x&&x.lastOnePrize&&x.lastOnePrize.value),0);
+  const packTotal=Math.max(0,parseInt(snap.packTotal,10)||0);
+  const contentsCount=contents.reduce((a,t)=>a+t.count,0);
+  const overallNumer=contents.reduce((a,t)=>a+t.value*t.count,0)
+    +(snap.lastOnePrize?yen(snap.lastOnePrize.value):0)
+    +Math.max(0,packTotal-contentsCount)*yen(snap.packMinGuarantee);
+  const d={productType:'oripa',label:'オリパ',qty,unitPrice,packTotal,
+    packMinGuarantee:yen(snap.packMinGuarantee),contents,
+    lastOnePrize:snap.lastOnePrize?{...snap.lastOnePrize}:null,
+    contentsValueTotal:contents.reduce((a,t)=>a+t.value*t.count,0),paidTotal:unitPrice*qty};
+  if(admin){
+    d.assignments=assignments;
+    d.assignedValueTotal=assignedValue;
+    d.returnRate=assignments.length?packRate(assignedValue,unitPrice*qty):null; // この注文の還元率
+    d.packReturnRate=packRate(overallNumer,unitPrice*packTotal); // オリパ全体の還元率
+  }
+  return d;
+}
+function enrichOrderPackDetails(view,admin){
+  if(view&&Array.isArray(view.items)){
+    view.items=view.items.map(it=>{
+      const x={...it};
+      const d=packOrderDetailOf(it,admin);
+      if(d)x.packDetail=d; else delete x.packDetail;
+      delete x.packSnapshot; // 生スナップショットは出さず、整形した中身明細だけ出す
+      if(!admin)delete x.packAssignments;
+      return x;
+    });
+  }
+  return view;
+}
 function publicProduct(p, likeMap) {
   const { barcode, linkKey, linkSource, linkDraft, priceSet, costPrice, suggestedPrice, linkBarcode, linkWarning, labelPrintedAt, labelPrintedPrice, lastPriceChange, variants, ...rest } = p;
   const vs = variantsOf(p);
@@ -2682,7 +2748,7 @@ function orderPublic(o) {
   delete c.refundError; // 返金失敗の詳細は店舗管理向け（お客様には要返金の有無だけ出す）
   delete c.packedAt; // 梱包済みは管理画面だけの作業メモ（マイページ・注文照会・公開APIには出さない）
   delete c.salesRecordPrintedAt;
-  if(Array.isArray(c.items))c.items=c.items.map(it=>{const x={...it};delete x.packAssignments;return x;}); // 割当中身は店側だけ // 売上記録の印刷済み記録も管理画面だけ（§130）
+  enrichOrderPackDetails(c,false); // 福袋・オリパの中身明細（還元率・割当中身は店側だけ）
   delete c.pointEntryId; delete c.pointsUsedEntryId; // ポイント台帳の内部IDはお客様に出さない
   delete c.shippingReceipts; delete c.shippingReceiptsTotal; // 送料レシートも管理画面だけ
   c.paymentDeadlineAt = paymentDeadlineAt(o); // 未払い注文の支払い期限（対象外は null）
@@ -2691,6 +2757,7 @@ function orderPublic(o) {
 /* 店舗管理向けの注文表現（Stripeの決済ID・返金IDを含む。管理APIでのみ使う） */
 function orderAdminView(o) {
   const c = { ...o };
+  enrichOrderPackDetails(c,true); // 福袋・オリパの中身明細＋還元率（店側だけ）
   delete c.stripeSessionId;
   c.paymentDeadlineAt = paymentDeadlineAt(o);
   // 紐付いた送料レシート（店舗管理のみ。注文ごとの発送実費が見えるように）
@@ -6230,6 +6297,7 @@ route('POST', '/api/orders', async (req, res) => {
       pointsOnly: !!p.pointsOnly,
       requiredPoints: p.pointsOnly ? (Number.isInteger(p.requiredPoints) && p.requiredPoints > 0 ? p.requiredPoints : 0) : 0,
       packingFeeMode: productPackingModeOf(p.packingFeeMode), packingFee: packingFeeOf(p.packingFee, 0),
+      packSnapshot: packSnapshotOf(p), // 福袋・オリパの中身明細用（注文時点）
       parcelSize: productParcelSize(p) };
   });
   const subtotal = items.reduce((sum, it) => sum + it.unitPrice * it.qty, 0);
@@ -7652,6 +7720,7 @@ function prepareRegisterSale(b) {
     taxMode: prod.pointsOnly ? 'incl' : effectiveTaxMode(prod, siteTaxMode),
     pointsOnly: !!prod.pointsOnly,
     requiredPoints: prod.pointsOnly ? (Number.isInteger(prod.requiredPoints) && prod.requiredPoints > 0 ? prod.requiredPoints : 0) : 0,
+    packSnapshot: packSnapshotOf(prod), // 福袋・オリパの中身明細用（注文時点）
   }));
   const subtotal = items.reduce((sum, it) => sum + it.unitPrice * it.qty, 0);
   // 消費税はオンライン注文と同じ計算（送料・梱包料金0円。店頭販売に梱包料金は付けない）：
