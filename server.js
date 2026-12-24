@@ -1701,6 +1701,82 @@ function newBadgeExpiresAt(p) {
   const start = newBadgeStartMs(p);
   return p.newBadge && start !== null ? new Date(start + NEW_BADGE_TTL_MS).toISOString() : null;
 }
+
+/* ---- オリパ・福袋 ---- */
+const PRODUCT_TYPES=['','oripa','fukubukuro'];
+function parsePackContents(list){
+  if(list===undefined)return {contents:undefined};
+  if(!Array.isArray(list)||list.length>50)return {error:'中身は50件までで入力してください'};
+  const contents=[];
+  for(const raw of list){
+    const r=raw&&typeof raw==='object'?raw:{};
+    const name=String(r.name||'').trim().slice(0,120);
+    if(!name)continue;
+    const count=Number(r.count==null?1:r.count), value=Number(r.value||0);
+    if(!Number.isInteger(count)||count<1||count>999999)return {error:'中身の本数は1以上の整数で入力してください'};
+    if(!Number.isInteger(value)||value<0||value>99999999)return {error:'中身の金額は0以上の整数で入力してください'};
+    contents.push({name,count,value,isHit:!!r.isHit,image:imageUrlOrEmpty(r.image),productId:String(r.productId||'').slice(0,80)});
+  }
+  return {contents};
+}
+function parseLastOnePrize(v){
+  if(v===undefined)return {prize:undefined};
+  if(!v)return {prize:null};
+  const r=typeof v==='string'?{name:v}:(typeof v==='object'?v:{});
+  const name=String(r.name||'').trim().slice(0,120);
+  if(!name)return {prize:null};
+  const value=Number(r.value||0);
+  if(!Number.isInteger(value)||value<0||value>99999999)return {error:'ラストワンの金額は0以上の整数で入力してください'};
+  return {prize:{name,value,image:imageUrlOrEmpty(r.image),productId:String(r.productId||'').slice(0,80)}};
+}
+
+function packTierRemaining(p,t,i){
+  const rem=Array.isArray(p&&p.packContentsRemaining)?p.packContentsRemaining[i]:undefined;
+  return Math.max(0,Math.min(t.count,Number.isInteger(rem)?rem:t.count));
+}
+function ensurePackRemaining(p){
+  const c=parsePackContents(Array.isArray(p.packContents)?p.packContents:[]).contents||[];
+  if(!Array.isArray(p.packContentsRemaining)||p.packContentsRemaining.length!==c.length)
+    p.packContentsRemaining=c.map((t,i)=>packTierRemaining(p,t,i));
+  return c;
+}
+function assignPackContents(p,qty){
+  if(!p||!p.productType)return [];
+  const contents=ensurePackRemaining(p); const out=[];
+  for(let n=0;n<qty;n++){
+    const remainingBefore=productStockTotal(p)-n; // deductStock内で在庫減算前に呼ぶ前提の残り口数
+    const pool=[];
+    contents.forEach((t,i)=>{for(let k=0;k<p.packContentsRemaining[i];k++)pool.push(i);});
+    const filler=Math.max(0,remainingBefore-pool.length);
+    for(let k=0;k<filler;k++)pool.push(-1);
+    let pick=-1;
+    if(pool.length){const idx=require('crypto').randomInt(pool.length);pick=pool[idx];}
+    let a;
+    if(pick>=0){p.packContentsRemaining[pick]--;const t=contents[pick];a={name:t.name,value:t.value,isHit:!!t.isHit,image:t.image||'',productId:t.productId||''};}
+    else a={name:yen(p.packMinGuarantee)>0?'最低保証':'通常',value:yen(p.packMinGuarantee),isHit:false,image:'',productId:''};
+    if(remainingBefore===1&&p.lastOnePrize&&p.lastOnePrize.name)a.lastOnePrize={...p.lastOnePrize};
+    out.push(a);
+  }
+  return out;
+}
+function returnPackContents(p,assignments){
+  if(!p||!p.productType||!Array.isArray(assignments))return;
+  const contents=ensurePackRemaining(p);
+  for(const a of assignments){const i=contents.findIndex(t=>t.name===a.name&&(t.productId||'')===(a.productId||''));if(i>=0)p.packContentsRemaining[i]=Math.min(contents[i].count,p.packContentsRemaining[i]+1);}
+}
+function packInfoOf(p){
+  const type=PRODUCT_TYPES.includes(p&&p.productType)?p.productType:'';
+  if(!type)return {productType:'',packTotal:0,packRemaining:productStockTotal(p||{}),packSold:0,packContents:[],packMinGuarantee:0,packHitRemaining:0,lastOnePrize:null};
+  const remaining=productStockTotal(p);
+  const total=Math.max(remaining,parseInt(p.packTotal,10)||0);
+  const c=parsePackContents(Array.isArray(p.packContents)?p.packContents:[]);
+  const l=parseLastOnePrize(p.lastOnePrize||null);
+  const contents=(c.contents||[]).map((t,i)=>({...t,remainingCount:packTierRemaining(p,t,i)}));
+  return {productType:type,packTotal:total,packRemaining:remaining,packSold:Math.max(0,total-remaining),
+    packContents:contents,packMinGuarantee:yen(p.packMinGuarantee),
+    packHitRemaining:contents.filter(t=>t.isHit).reduce((a,t)=>a+t.remainingCount,0),
+    lastOnePrize:l.prize||null};
+}
 function publicProduct(p, likeMap) {
   const { barcode, linkKey, linkSource, linkDraft, priceSet, costPrice, suggestedPrice, linkBarcode, linkWarning, labelPrintedAt, labelPrintedPrice, lastPriceChange, variants, ...rest } = p;
   const vs = variantsOf(p);
@@ -1737,6 +1813,7 @@ function publicProduct(p, likeMap) {
     // ポイント限定商品：お金では買えず、必要ポイント数で交換する（会員ログイン必須）
     pointsOnly: !!p.pointsOnly,
     requiredPoints: Number.isInteger(p.requiredPoints) && p.requiredPoints > 0 ? p.requiredPoints : 0,
+    ...packInfoOf(p),
     lottery: (() => { const l = activeLotteryForProduct(p.id); return l ? { id: l.id, status: lotteryStatus(l) } : null; })(),
     soldOut: stockTotal <= 0, // 全状態の在庫が0のときだけ売り切れ
     lowStock: stockTotal > 0 && stockTotal <= LOW_STOCK,
@@ -1744,7 +1821,9 @@ function publicProduct(p, likeMap) {
 }
 /* 店舗管理向けの商品表現（商品バーコード付き。管理APIでのみ使う） */
 function adminProduct(p, likeMap) {
-  return { ...publicProduct(p, likeMap), barcode: p.barcode || '',
+  const pi=packInfoOf(p); const denom=effectivePrice(p)*pi.packTotal;
+  const numer=pi.packContents.reduce((a,t)=>a+t.value*t.count,0)+(pi.lastOnePrize?pi.lastOnePrize.value:0)+Math.max(0,pi.packTotal-pi.packContents.reduce((a,t)=>a+t.count,0))*pi.packMinGuarantee;
+  return { ...publicProduct(p, likeMap), packReturnRate: pi.productType&&denom>0?Math.round(numer/denom*1000)/10:null, barcode: p.barcode || '',
     // 管理画面では状態ごとのバーコード・ラベル印刷記録も出す（ラベルは状態別に別項目）
     variants: variantsOf(p).map((v) => ({ id: v.id, name: v.name || '', price: yen(v.price),
       salePrice: v.salePrice != null ? yen(v.salePrice) : null,
@@ -1826,6 +1905,7 @@ function deductStock(order) {
   if (order.stockDeducted) return;
   for (const it of order.items) {
     const p = db.products.find((x) => x.id === it.productId);
+    if (p && p.productType && !it.packAssignments) it.packAssignments = assignPackContents(p, it.qty);
     if (p) adjustVariantStock(p, it.variantId || '', -it.qty);
   }
   order.stockDeducted = true;
@@ -1834,6 +1914,7 @@ function restoreStock(order) {
   if (!order.stockDeducted) return;
   for (const it of order.items) {
     const p = db.products.find((x) => x.id === it.productId);
+    if (p && it.packAssignments) { returnPackContents(p, it.packAssignments); delete it.packAssignments; }
     if (p) adjustVariantStock(p, it.variantId || '', it.qty);
   }
   order.stockDeducted = false;
@@ -2596,7 +2677,8 @@ function orderPublic(o) {
   delete c.stripeRefundId;
   delete c.refundError; // 返金失敗の詳細は店舗管理向け（お客様には要返金の有無だけ出す）
   delete c.packedAt; // 梱包済みは管理画面だけの作業メモ（マイページ・注文照会・公開APIには出さない）
-  delete c.salesRecordPrintedAt; // 売上記録の印刷済み記録も管理画面だけ（§130）
+  delete c.salesRecordPrintedAt;
+  if(Array.isArray(c.items))c.items=c.items.map(it=>{const x={...it};delete x.packAssignments;return x;}); // 割当中身は店側だけ // 売上記録の印刷済み記録も管理画面だけ（§130）
   delete c.pointEntryId; delete c.pointsUsedEntryId; // ポイント台帳の内部IDはお客様に出さない
   delete c.shippingReceipts; delete c.shippingReceiptsTotal; // 送料レシートも管理画面だけ
   c.paymentDeadlineAt = paymentDeadlineAt(o); // 未払い注文の支払い期限（対象外は null）
@@ -7940,6 +8022,14 @@ function productFromBody(b, base) {
   if (b.allowedDeliveryMethodIds !== undefined) p.allowedDeliveryMethodIds = normalizeAllowedDeliveryMethodIds(b.allowedDeliveryMethodIds);
   if (b.pointsOnly !== undefined) p.pointsOnly = !!b.pointsOnly;
   if (b.requiredPoints !== undefined) p.requiredPoints = (b.requiredPoints === '' || b.requiredPoints === null) ? 0 : Number(b.requiredPoints);
+  if (b.productType !== undefined) p.productType = PRODUCT_TYPES.includes(b.productType) ? b.productType : '';
+  if (b.packTotal !== undefined) p.packTotal = Number(b.packTotal||0);
+  if (b.packContents !== undefined) { const pc=parsePackContents(b.packContents); if(!pc.error)p.packContents=pc.contents; }
+  if (b.packMinGuarantee !== undefined) p.packMinGuarantee = Number(b.packMinGuarantee||0);
+  if (b.packContents !== undefined && p.productType && productStockTotal(p)>=(Number(p.packTotal)||0)) delete p.packContentsRemaining;
+  if (b.lastOnePrize !== undefined) { const lp=parseLastOnePrize(b.lastOnePrize); if(!lp.error)p.lastOnePrize=lp.prize; }
+  if (!p.productType) { p.packTotal=0; p.packContents=[]; p.packContentsRemaining=[]; p.packMinGuarantee=0; p.lastOnePrize=null; }
+  else if (!Number.isInteger(p.packTotal)||p.packTotal<productStockTotal(p)) p.packTotal=productStockTotal(p);
   if (b.active !== undefined) p.active = !!b.active;
   return p;
 }
@@ -7976,6 +8066,16 @@ function validateProductLimits(b, base) {
       return '発送できる配送方法の設定が不正です';
     }
   }
+  if (b.productType !== undefined && !PRODUCT_TYPES.includes(b.productType)) return '商品区分が不正です';
+  if (b.productType) {
+    const total=Number(b.packTotal);
+    if(!Number.isInteger(total)||total<1||total>999999)return '全口数は1以上の整数で入力してください';
+    const pc=parsePackContents(b.packContents||[]); if(pc.error)return pc.error;
+    if(pc.contents.reduce((a,c)=>a+c.count,0)>total)return '中身の本数の合計が全口数を超えています';
+    const lp=parseLastOnePrize(b.lastOnePrize||null); if(lp.error)return lp.error;
+    if(b.packMinGuarantee!==undefined&&(!Number.isInteger(Number(b.packMinGuarantee))||Number(b.packMinGuarantee)<0))return '最低保証は0以上の整数で入力してください';
+    if(Array.isArray(b.variants)&&b.variants.reduce((a,v)=>a+(Number(v&&v.stock)||0),0)>total)return '残り口数が全口数を超えています';
+  }
   return null;
 }
 route('POST', '/api/admin/products', async (req, res) => {
@@ -7989,7 +8089,7 @@ route('POST', '/api/admin/products', async (req, res) => {
     id: uid(), name: '', category: '', rarity: '', productCode: '', series: '', price: 0, salePrice: null, stock: 0,
     condition: '', description: '', newBadge: false, noSmallDelivery: false, parcelSize: 'small', taxMode: '',
     maxQtyPerOrder: 0, maxQtyPerMember: 0, minRank: '', smallDeliveryQtyThreshold: 0,
-    packingFeeMode: '', packingFee: 0, allowedDeliveryMethodIds: null, pointsOnly: false, requiredPoints: 0, active: true, image: imageUrlOrEmpty(b.image),
+    packingFeeMode: '', packingFee: 0, allowedDeliveryMethodIds: null, pointsOnly: false, requiredPoints: 0, productType:'', packTotal:0, packContents:[], lastOnePrize:null, active: true, image: imageUrlOrEmpty(b.image),
     createdAt: new Date().toISOString(),
   });
   // 画像URLが指定された場合は、その画像を取得して商品画像として設定する（ファイルアップロードより優先）
