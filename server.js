@@ -709,7 +709,7 @@ function defaultDB() {
     products: [], orders: [], members: [], sessions: [], auctions: [], lotteries: [], notices: [], pointLedger: [], printJobs: [], cashEntries: [], // レジ現金の記録（店頭現金販売・補充・引き出しの金種。店舗管理のみ・§131）
     purchaseReceipts: [], inquiries: [], additionalCharges: [], // 追加請求（注文への追加分請求。公開APIには出さない） // お問い合わせ・店舗からのメッセージ（サイト内完結・メール送信なし。公開APIには出さない） // レシート保管（仕入／備品。店舗管理のみ。公開API・お客様画面には出さない）
     coupons: [], couponUsages: [], // クーポン（バーコードK…）と使用履歴（§163。公開APIには出さない）
-    lotteryCampaigns: [], lotteryDraws: [], // 店頭抽選キャンペーンと抽選履歴（§164）
+    lotteryCampaigns: [], lotteryDraws: [], lotteryTickets: [], // 店頭抽選キャンペーン・応募履歴・ランダム発行番号（§164・§165）
     labelHistory: [], // ラベル印刷記録の変更履歴（「一つ戻る」用・直近20件。店舗管理のみ）
  emailLog: [], // メール通知の送信ログ（直近20件。店舗管理のみ）
  pendingRegistrations: [], // 会員登録の仮登録（認証コード待ち。パスワードはハッシュのみ・30分で失効）
@@ -1489,8 +1489,12 @@ function staffForbidden(method,path,actor){
   if(/^\/api\/admin\/(email|link|stripe|cloudprnt|cash-register)(\/|$)/.test(path)){
     /* 日常業務（印刷・レジ開く・金種記録・連携在庫の公開切替）は可、設定・キーは不可 */
     if(method==='GET') return /^\/api\/admin\/(email|link|stripe)(\/|$)/.test(path);
-    if(/^\/api\/admin\/cloudprnt\/(open-drawer|print-[a-z-]+)$/.test(path)) return false;
-    if(/^\/api\/admin\/cash-register\/(entries|payout|sale)$/.test(path)) return false;
+    /* §170 バグ点検：日常業務でもスタッフ権限（印刷／レジ）が無ければ止める。
+       以前はここで無条件に通していたため、権限を外したスタッフでも
+       API直接で印刷・ドロワー開放・金種記録ができてしまった */
+    if(/^\/api\/admin\/cloudprnt\/open-drawer$/.test(path)) return !actorHasPerm(actor,'register');
+    if(/^\/api\/admin\/cloudprnt\/print-[a-z-]+$/.test(path)) return !actorHasPerm(actor,'print');
+    if(/^\/api\/admin\/cash-register\/(entries|payout|sale)$/.test(path)) return !actorHasPerm(actor,'register');
     if(/^\/api\/admin\/link\/products\/[^/]+\/(publish|unpublish)$/.test(path)) return !actorHasPerm(actor,'linkPublish');
     return true;
   }
@@ -3204,9 +3208,27 @@ function auctionCurrentPrice(a) {
 function auctionTopBid(a) {
   return a.bids && a.bids.length ? a.bids[a.bids.length - 1] : null;
 }
+/* 落札分の購入期限（確定から7日。旧データで未記録なら確定日時から補う） */
+function auctionPrizeExpiresAt(a) {
+  if (a.prizeExpiresAt) return a.prizeExpiresAt;
+  if (a.finalizedAt && a.winnerId) return new Date(new Date(a.finalizedAt).getTime() + 7 * 24 * 60 * 60 * 1000).toISOString();
+  return null;
+}
+/* 落札分の有効な注文（キャンセル済みは除く。キャンセル後は期限内なら再手続きできる） */
+function auctionActiveOrder(a) {
+  if (!a.orderId) return null;
+  const o = db.orders.find((x) => x.id === a.orderId);
+  return o && o.status !== 'キャンセル' ? o : null;
+}
+/* 購入期限切れ：落札したが有効な注文が無いまま期限を過ぎた状態（§167） */
+function auctionPrizeExpired(a) {
+  if (!a.finalizedAt || !a.winnerId || auctionActiveOrder(a)) return false;
+  const exp = auctionPrizeExpiresAt(a);
+  return !!exp && Date.now() >= new Date(exp).getTime();
+}
 /* ステータスは時刻と確定フラグから導出する（DBには状態を持たない） */
 function auctionStatus(a) {
-  if (a.finalizedAt) return a.orderId ? '手続き完了' : (a.winnerId ? '落札' : '終了');
+  if (a.finalizedAt) return auctionActiveOrder(a) ? '手続き完了' : (auctionPrizeExpired(a) ? '期限切れ' : (a.winnerId ? '落札' : '終了'));
   const now = Date.now();
   if (now < new Date(a.startsAt).getTime()) return '開催前';
   if (now < new Date(a.endsAt).getTime()) return '開催中';
@@ -6599,7 +6621,8 @@ route('GET', '/api/ranking', async (req, res) => {
 route('GET', '/api/auctions', async (req, res) => {
   finalizeAuctions();
   const rank = { '開催中': 0, '開催前': 1 };
-  const list = [...db.auctions].sort((a, b) => {
+  // 期限切れはお客様一覧（上）から消す。履歴はマイページ・管理画面に残る（§167）
+  const list = db.auctions.filter((a) => !auctionPrizeExpired(a)).sort((a, b) => {
     const ra = rank[auctionStatus(a)] !== undefined ? rank[auctionStatus(a)] : 2;
     const rb = rank[auctionStatus(b)] !== undefined ? rank[auctionStatus(b)] : 2;
     if (ra !== rb) return ra - rb;
@@ -6650,7 +6673,7 @@ route('GET', '/api/member/auctions', async (req, res) => {
     .map((a) => {
       const myBids = (a.bids || []).filter((b) => b.memberId === m.id);
       const top = auctionTopBid(a);
-      const order = a.orderId ? db.orders.find((o) => o.id === a.orderId) : null;
+      const order = auctionActiveOrder(a);
       const prod = a.prizeProductId ? db.products.find((x) => x.id === a.prizeProductId) : null;
       return {
         id: a.id, title: a.title, image: a.image || '', status: auctionStatus(a),
@@ -6667,8 +6690,9 @@ route('GET', '/api/member/auctions', async (req, res) => {
         prizeParcelSize: prod ? productParcelSize(prod) : '60',
         prizeAllowedDeliveryMethodIds: prod ? productAllowedMethodIds(prod) : null,
         prizeName: prod ? prod.name : null,
-        prizeExpiresAt: a.prizeExpiresAt || null,
-        orderId: a.orderId || null, orderNumber: order ? order.number : null,
+        prizeExpiresAt: auctionPrizeExpiresAt(a),
+        expired: auctionPrizeExpired(a),
+        orderId: order ? order.id : null, orderNumber: order ? order.number : null,
       };
     })
     .sort((a, b) => String(b.endsAt).localeCompare(String(a.endsAt)));
@@ -6704,13 +6728,16 @@ function aggregateOrderEntries(mergedItems) {
 
 /* クーポンの事前確認（お客様用）：バーコード番号とカート明細で割引額・使えない理由を返す。
    ここでは使用回数を消費しない（確定は注文時）。会員ランク判定はログイン中の会員で行う */
-/* ---- 店頭抽選キャンペーン（§164）：店に貼ったQRから抽選画面へ直接入り、
-   レシート番号（注文番号 POS-…／EC-…）を入れて1回だけ抽選できる。
-   表示方法は作成時に選ぶ：サイト内表示（public）／QRのみの隠し抽選（qr）。
-   QRのみはサイト内一覧・バナーに出さない。金額条件はレジ売上（注文）と照合する */
+/* ---- 店頭抽選キャンペーン（§164・§165）：店に貼ったQRから抽選画面へ直接入る。
+   応募方法は作成時に選ぶ：レシート番号（receipt）／レシートなし（none）／
+   ランダム発行番号（random、店で配る推測されにくい番号）。
+   結果はその場（instant）か、応募期間終了後の発表日（announce）に確認できる。
+   レシートは応募期間内の購入だけ有効。表示方法：サイト内表示（public）／
+   QRのみの隠し抽選（qr）。QRのみはサイト内一覧・バナーに出さない */
 function ensureLotteryCampaigns() {
   if (!Array.isArray(db.lotteryCampaigns)) db.lotteryCampaigns = [];
   if (!Array.isArray(db.lotteryDraws)) db.lotteryDraws = [];
+  if (!Array.isArray(db.lotteryTickets)) db.lotteryTickets = [];
   if (!Number.isInteger(db.settings.lotteryPrizeSeq) || db.settings.lotteryPrizeSeq < 0) db.settings.lotteryPrizeSeq = 0;
   return true;
 }
@@ -6723,15 +6750,59 @@ function lotteryDateJst(iso) {
   if (!Number.isFinite(t)) return '';
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(t));
 }
+function lotteryRandomCode(len) {
+  const chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  let code = '';
+  for (let j = 0; j < len; j++) code += chars[crypto.randomInt(chars.length)];
+  return code;
+}
 function newLotteryCode() {
   ensureLotteryCampaigns();
-  const chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
   for (let i = 0; i < 100; i++) {
-    let code = '';
-    for (let j = 0; j < 6; j++) code += chars[crypto.randomInt(chars.length)];
+    const code = lotteryRandomCode(6);
     if (!db.lotteryCampaigns.some((c) => c.code === code)) return code;
   }
   return uid().slice(0, 6).toUpperCase();
+}
+/* 応募受付番号（発表日に結果を確認するための番号）。推測されにくい8文字 */
+function newLotteryEntryNumber() {
+  ensureLotteryCampaigns();
+  for (let i = 0; i < 100; i++) {
+    const num = 'EN-' + lotteryRandomCode(8);
+    if (!db.lotteryDraws.some((d) => d.entryNumber === num)) return num;
+  }
+  return 'EN-' + uid().slice(0, 8).toUpperCase();
+}
+/* ランダム発行番号（店で配る抽選券番号）。LT-XXXX-XXXX の8文字＝約1兆通り */
+function newLotteryTicketNumber() {
+  ensureLotteryCampaigns();
+  for (let i = 0; i < 100; i++) {
+    const raw = lotteryRandomCode(8);
+    const num = 'LT-' + raw.slice(0, 4) + '-' + raw.slice(4);
+    if (!db.lotteryTickets.some((t) => t.number === num)) return num;
+  }
+  return 'LT-' + uid().slice(0, 4).toUpperCase() + '-' + uid().slice(0, 4).toUpperCase();
+}
+function normalizeLotteryTicketNumber(raw) {
+  const s = String(raw || '').trim().toUpperCase().replace(/[\s　-]/g, '');
+  const m = /^LT([A-Z0-9]{8})$/.exec(s);
+  return m ? 'LT-' + m[1].slice(0, 4) + '-' + m[1].slice(4) : '';
+}
+function normalizeLotteryEntryNumber(raw) {
+  const s = String(raw || '').trim().toUpperCase().replace(/[\s　-]/g, '');
+  const m = /^EN([A-Z0-9]{8})$/.exec(s);
+  return m ? 'EN-' + m[1] : '';
+}
+function lotteryEntryMethod(c) {
+  return ['receipt', 'none', 'random'].includes(c.entryMethod) ? c.entryMethod : 'receipt';
+}
+function lotteryResultMode(c) {
+  return c.resultMode === 'announce' ? 'announce' : 'instant';
+}
+/* 発表日を過ぎて結果が見られるか（その場発表は常に見られる） */
+function lotteryResultOpen(c) {
+  if (lotteryResultMode(c) !== 'announce') return true;
+  return !!c.announceDate && lotteryTodayJst() >= c.announceDate;
 }
 function parseLotteryCampaignBody(b, base) {
   const pick = (k, dflt) => (b[k] !== undefined ? b[k] : (base ? base[k] : dflt));
@@ -6763,31 +6834,71 @@ function parseLotteryCampaignBody(b, base) {
     return /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v + 'T00:00:00+09:00')) ? v : null;
   };
   const startsAt = dateOrEmpty('startsAt'), expiresAt = dateOrEmpty('expiresAt');
-  if (startsAt === null || expiresAt === null) return { error: '期間の日付が不正です' };
-  if (startsAt && expiresAt && startsAt > expiresAt) return { error: '開始日が終了日より後になっています' };
+  const announceDate = dateOrEmpty('announceDate');
+  if (startsAt === null || expiresAt === null || announceDate === null) return { error: '日付が不正です' };
+  if (startsAt && expiresAt && startsAt > expiresAt) return { error: '応募開始日が応募終了日より後になっています' };
+  /* 応募方法：レシート番号／レシートなし／ランダム発行番号 */
+  const entryMethod = ['receipt', 'none', 'random'].includes(pick('entryMethod', 'receipt'))
+    ? pick('entryMethod', 'receipt') : 'receipt';
+  /* 結果発表：その場／発表日に確認 */
+  const resultMode = pick('resultMode', 'instant') === 'announce' ? 'announce' : 'instant';
+  if (resultMode === 'announce') {
+    if (!announceDate) return { error: '発表日を選んでください（結果が見られる日）' };
+    if (expiresAt && announceDate <= expiresAt) {
+      return { error: '発表日は応募終了日（' + expiresAt + '）の翌日以降にしてください' };
+    }
+    if (startsAt && announceDate < startsAt) return { error: '発表日が応募開始日より前になっています' };
+  }
   /* 表示方法は作成時に選ぶ。QRのみ（qr）はサイト内に出さない隠し抽選 */
   const visibility = pick('visibility', 'qr') === 'public' ? 'public' : 'qr';
   return { fields: { name, prizeName, prizeType, prizeValue: prizeType === 'item' ? 0 : prizeValue,
-    winPercent, maxWinners, minPurchase, couponValidDays: couponValidDays || 30,
-    startsAt, expiresAt, visibility, active: pick('active', true) !== false } };
+    winPercent, maxWinners,
+    /* 購入金額の条件はレシート応募のときだけ意味がある */
+    minPurchase: entryMethod === 'receipt' ? minPurchase : 0,
+    couponValidDays: couponValidDays || 30,
+    startsAt, expiresAt, entryMethod, resultMode,
+    announceDate: resultMode === 'announce' ? announceDate : '',
+    visibility, active: pick('active', true) !== false } };
 }
 function lotteryCampaignState(c) {
   const today = lotteryTodayJst();
   if (c.active === false) return '停止中';
   if (c.startsAt && today < c.startsAt) return '開始前';
-  if (c.expiresAt && today > c.expiresAt) return '終了';
-  return '開催中';
+  if (!c.expiresAt || today <= c.expiresAt) return '開催中';
+  /* 応募期間が終わった後、発表日までは発表待ち、発表日からは結果確認できる */
+  if (lotteryResultMode(c) === 'announce') return lotteryResultOpen(c) ? '発表中' : '発表待ち';
+  return '終了';
 }
 function lotteryCampaignAdminView(c) {
   ensureLotteryCampaigns();
   const draws = db.lotteryDraws.filter((d) => d.campaignId === c.id);
-  return { ...c, state: lotteryCampaignState(c),
-    drawCount: draws.length, winCount: draws.filter((d) => d.result === 'win').length,
-    draws: draws.slice().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 200) };
+  const tickets = db.lotteryTickets.filter((t) => t.campaignId === c.id);
+  /* 発表日前は管理画面でも当落を伏せる（応募件数だけ見える） */
+  const reveal = lotteryResultOpen(c);
+  const maskedDraws = draws.slice()
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 200)
+    .map((d) => {
+      const { entryKeyHash, ...rest } = d;
+      if (reveal) return rest;
+      return { ...rest, result: 'pending', prizeName: '', prizeType: '', prizeBarcode: '', couponId: '' };
+    });
+  return { ...c, entryMethod: lotteryEntryMethod(c), resultMode: lotteryResultMode(c),
+    announceDate: c.announceDate || '', state: lotteryCampaignState(c),
+    drawCount: draws.length,
+    winCount: reveal ? draws.filter((d) => d.result === 'win').length : null,
+    ticketCount: tickets.length,
+    ticketUnusedCount: tickets.filter((t) => !t.usedAt).length,
+    tickets: tickets.slice().sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))).slice(-2000),
+    draws: maskedDraws };
 }
 function lotteryCampaignPublicView(c) {
+  const state = lotteryCampaignState(c);
   return { code: c.code, name: c.name, prizeName: c.prizeName, minPurchase: c.minPurchase || 0,
-    startsAt: c.startsAt || '', expiresAt: c.expiresAt || '', state: lotteryCampaignState(c),
+    startsAt: c.startsAt || '', expiresAt: c.expiresAt || '', state,
+    entryMethod: lotteryEntryMethod(c), resultMode: lotteryResultMode(c),
+    announceDate: c.announceDate || '',
+    entryOpen: state === '開催中',
+    resultOpen: lotteryResultOpen(c),
     shopName: db.settings.shopName || '' };
 }
 function nextPrizeBarcode() {
@@ -6800,60 +6911,16 @@ function nextPrizeBarcode() {
   } while (db.lotteryDraws.some((d) => d.prizeBarcode === num));
   return num;
 }
-/* サイト内表示の抽選だけ（QRのみの隠し抽選は出さない） */
-route('GET', '/api/lottery/campaigns', async (req, res) => {
-  ensureLotteryCampaigns();
-  send(res, 200, { ok: true, campaigns: db.lotteryCampaigns
-    .filter((c) => c.visibility === 'public' && lotteryCampaignState(c) === '開催中')
-    .map(lotteryCampaignPublicView) });
-});
-/* QRから直接入る抽選画面用（QRのみ・サイト内表示どちらもコードで開ける） */
-route('GET', '/api/lottery/campaigns/:code', async (req, res, p) => {
-  ensureLotteryCampaigns();
-  const c = db.lotteryCampaigns.find((x) => x.code === String(p.code || '').toUpperCase());
-  if (!c) return send(res, 404, { ok: false, error: 'この抽選は見つかりませんでした' });
-  send(res, 200, { ok: true, campaign: lotteryCampaignPublicView(c) });
-});
-/* 抽選実行：レシート番号（注文番号）を売上と照合し、同じレシートは1回だけ */
-route('POST', '/api/lottery/draw', async (req, res) => {
-  ensureLotteryCampaigns();
-  const b = await readBody(req);
-  const c = db.lotteryCampaigns.find((x) => x.code === String(b.code || '').trim().toUpperCase());
-  if (!c) return send(res, 404, { ok: false, error: 'この抽選は見つかりませんでした' });
-  const state = lotteryCampaignState(c);
-  if (state !== '開催中') return send(res, 400, { ok: false, error: 'この抽選は現在' + state + 'です' });
-  const receiptRaw = String(b.receiptNumber || '').trim().toUpperCase().replace(/[\s　]/g, '');
-  const m = /^(POS|EC)-?(\d{1,6})$/.exec(receiptRaw);
-  if (!m) return send(res, 400, { ok: false, error: 'レシート番号を入力してください（例：POS-000001）' });
-  const orderNumber = m[1] + '-' + m[2].padStart(6, '0');
-  const order = db.orders.find((o) => o.number === orderNumber);
-  if (!order) return send(res, 404, { ok: false, error: 'レシート番号「' + orderNumber + '」の購入が見つかりませんでした。番号をご確認ください' });
-  if (order.status === 'キャンセル' || !order.paid) {
-    return send(res, 400, { ok: false, error: 'このレシートは支払い済みの購入ではないため、抽選できません' });
-  }
-  const total = yen(order.total);
-  if (c.minPurchase > 0 && total < c.minPurchase) {
-    return send(res, 400, { ok: false, error: 'この抽選は' + yen(c.minPurchase).toLocaleString('ja-JP') + '円以上の購入が対象です（このレシートは' + total.toLocaleString('ja-JP') + '円です）' });
-  }
-  const boughtDate = lotteryDateJst(order.paidAt || order.createdAt);
-  if ((c.startsAt && boughtDate < c.startsAt) || (c.expiresAt && boughtDate > c.expiresAt)) {
-    return send(res, 400, { ok: false, error: 'このレシートは抽選期間中の購入ではないため、抽選できません' });
-  }
-  if (db.lotteryDraws.some((d) => d.campaignId === c.id && d.orderId === order.id)) {
-    return send(res, 400, { ok: false, error: 'このレシート番号では既に抽選済みです（1レシート1回まで）' });
-  }
-  const winners = db.lotteryDraws.filter((d) => d.campaignId === c.id && d.result === 'win').length;
-  const win = (c.maxWinners <= 0 || winners < c.maxWinners)
-    && crypto.randomInt(100000) / 1000 < c.winPercent;
-  const draw = { id: uid(), campaignId: c.id, campaignCode: c.code, campaignName: c.name,
-    orderId: order.id, orderNumber, orderTotal: total,
-    memberId: order.memberId || null, result: win ? 'win' : 'lose',
-    prizeName: win ? c.prizeName : '', prizeType: win ? c.prizeType : '',
-    prizeBarcode: '', couponId: '', redeemedAt: null, createdAt: new Date().toISOString() };
-  if (win && c.prizeType === 'item') {
+/* 当選景品の発行は結果が見られる時点で行う（発表日抽選は発表日に確認したとき。
+   クーポンの有効日数も発行日から数える） */
+function issueLotteryPrize(c, draw) {
+  if (draw.result !== 'win' || draw.prizeBarcode) return;
+  draw.prizeName = c.prizeName;
+  draw.prizeType = c.prizeType;
+  if (c.prizeType === 'item') {
     draw.prizeBarcode = nextPrizeBarcode();
-  } else if (win) {
-    /* 当選クーポンは1回だけ使えるバーコードをその場で発行する。
+  } else {
+    /* 当選クーポンは1回だけ使えるバーコードを発行する。
        配布方法 prize はマイページ配信でも紙・画像でもなく、当選画面だけに出る */
     ensureCoupons();
     const exp = new Date(Date.now() + (c.couponValidDays || 30) * 86400000);
@@ -6865,17 +6932,156 @@ route('POST', '/api/lottery/draw', async (req, res) => {
       usageLimitTotal: 1, usageLimitPerMember: 0, minSubtotal: 0,
       audience: 'all', rankTierId: '', targetType: 'all', targetCategory: '',
       targetProductIds: [], channels: 'both', distribution: 'prize', active: true,
-      createdAt: draw.createdAt, updatedAt: draw.createdAt };
+      createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
     db.coupons.push(cpn);
     draw.prizeBarcode = cpn.barcode;
     draw.couponId = cpn.id;
     draw.couponExpiresAt = cpn.expiresAt;
   }
+  draw.revealedAt = new Date().toISOString();
+}
+function lotteryDrawPublicResult(c, draw) {
+  if (!lotteryResultOpen(c)) {
+    return { ok: true, result: 'pending', announceDate: c.announceDate || '',
+      entryNumber: draw.entryNumber || '', orderNumber: draw.orderNumber || '',
+      ticketNumber: draw.ticketNumber || '' };
+  }
+  issueLotteryPrize(c, draw);
+  return { ok: true, result: draw.result, prizeName: draw.result === 'win' ? draw.prizeName : '',
+    prizeType: draw.result === 'win' ? draw.prizeType : '',
+    prizeBarcode: draw.result === 'win' ? draw.prizeBarcode : '',
+    couponExpiresAt: draw.couponExpiresAt || '',
+    entryNumber: draw.entryNumber || '', orderNumber: draw.orderNumber || '',
+    orderTotal: draw.orderTotal || 0, ticketNumber: draw.ticketNumber || '',
+    announceDate: c.announceDate || '' };
+}
+/* サイト内表示の抽選だけ（QRのみの隠し抽選は出さない）。
+   応募受付中と、発表日から30日以内の結果確認を出す */
+route('GET', '/api/lottery/campaigns', async (req, res) => {
+  ensureLotteryCampaigns();
+  const today = lotteryTodayJst();
+  send(res, 200, { ok: true, campaigns: db.lotteryCampaigns
+    .filter((c) => {
+      if (c.visibility !== 'public' || c.active === false) return false;
+      const state = lotteryCampaignState(c);
+      if (state === '開催中') return true;
+      if (state === '発表中' && c.announceDate) {
+        const limit = lotteryDateJst(new Date(Date.parse(c.announceDate + 'T00:00:00+09:00') + 30 * 86400000).toISOString());
+        return today <= limit;
+      }
+      return false;
+    })
+    .map(lotteryCampaignPublicView) });
+});
+/* QRから直接入る抽選画面用（QRのみ・サイト内表示どちらもコードで開ける） */
+route('GET', '/api/lottery/campaigns/:code', async (req, res, p) => {
+  ensureLotteryCampaigns();
+  const c = db.lotteryCampaigns.find((x) => x.code === String(p.code || '').toUpperCase());
+  if (!c) return send(res, 404, { ok: false, error: 'この抽選は見つかりませんでした' });
+  send(res, 200, { ok: true, campaign: lotteryCampaignPublicView(c) });
+});
+/* 応募・抽選実行。応募方法ごとに1回だけ：
+   receipt＝同じレシート1回（応募期間内の購入だけ）／none＝会員または端末で1回／
+   random＝発行済みランダム番号1つにつき1回。
+   当落は応募時点で決めるが、発表日抽選は発表日まで伏せる */
+route('POST', '/api/lottery/draw', async (req, res) => {
+  ensureLotteryCampaigns();
+  const b = await readBody(req);
+  const c = db.lotteryCampaigns.find((x) => x.code === String(b.code || '').trim().toUpperCase());
+  if (!c) return send(res, 404, { ok: false, error: 'この抽選は見つかりませんでした' });
+  const state = lotteryCampaignState(c);
+  if (state !== '開催中') {
+    const hint = state === '発表待ち' && c.announceDate
+      ? '応募は終了しています。結果は' + c.announceDate + 'に発表します'
+      : state === '発表中' ? '応募は終了しています。応募受付番号で結果を確認してください'
+      : 'この抽選は現在' + state + 'です';
+    return send(res, 400, { ok: false, error: hint });
+  }
+  const method = lotteryEntryMethod(c);
+  const memberSession = getSession(req, 'member');
+  const member = memberSession ? db.members.find((x) => x.id === memberSession.ownerId) : null;
+  let order = null, orderNumber = '', total = 0, ticket = null, entryKeyHash = '';
+  if (method === 'receipt') {
+    const receiptRaw = String(b.receiptNumber || '').trim().toUpperCase().replace(/[\s　]/g, '');
+    const m = /^(POS|EC)-?(\d{1,6})$/.exec(receiptRaw);
+    if (!m) return send(res, 400, { ok: false, error: 'レシート番号を入力してください（例：POS-000001）' });
+    orderNumber = m[1] + '-' + m[2].padStart(6, '0');
+    order = db.orders.find((o) => o.number === orderNumber);
+    if (!order) return send(res, 404, { ok: false, error: 'レシート番号「' + orderNumber + '」の購入が見つかりませんでした。番号をご確認ください' });
+    if (order.status === 'キャンセル' || !order.paid) {
+      return send(res, 400, { ok: false, error: 'このレシートは支払い済みの購入ではないため、抽選できません' });
+    }
+    total = yen(order.total);
+    if (c.minPurchase > 0 && total < c.minPurchase) {
+      return send(res, 400, { ok: false, error: 'この抽選は' + yen(c.minPurchase).toLocaleString('ja-JP') + '円以上の購入が対象です（このレシートは' + total.toLocaleString('ja-JP') + '円です）' });
+    }
+    /* レシートは応募期間内の購入だけ有効 */
+    const boughtDate = lotteryDateJst(order.paidAt || order.createdAt);
+    if ((c.startsAt && boughtDate < c.startsAt) || (c.expiresAt && boughtDate > c.expiresAt)) {
+      return send(res, 400, { ok: false, error: 'このレシートは応募期間（'
+        + (c.startsAt || '開始日なし') + '〜' + (c.expiresAt || '期限なし')
+        + '）の購入ではないため、抽選できません（購入日：' + boughtDate + '）' });
+    }
+    if (db.lotteryDraws.some((d) => d.campaignId === c.id && d.orderId === order.id)) {
+      return send(res, 400, { ok: false, error: 'このレシート番号では既に応募済みです（1レシート1回まで）' });
+    }
+  } else if (method === 'random') {
+    const num = normalizeLotteryTicketNumber(b.ticketNumber || b.receiptNumber || '');
+    if (!num) return send(res, 400, { ok: false, error: '抽選番号を入力してください（例：LT-ABCD-2345）' });
+    ticket = db.lotteryTickets.find((t) => t.campaignId === c.id && t.number === num);
+    if (!ticket) return send(res, 404, { ok: false, error: '抽選番号「' + num + '」は見つかりませんでした。番号をご確認ください' });
+    if (ticket.usedAt) return send(res, 400, { ok: false, error: 'この抽選番号は既に応募済みです（1番号1回まで）' });
+  } else {
+    /* レシートなし：ログイン会員は会員で1回、ゲストは端末の応募キーで1回 */
+    const entryKey = String(b.entryKey || '').trim().slice(0, 128);
+    if (!member && entryKey.length < 16) {
+      return send(res, 400, { ok: false, error: '応募の準備ができていません。画面を読み直してからもう一度お試しください' });
+    }
+    entryKeyHash = entryKey ? sha256(entryKey) : '';
+    const dup = db.lotteryDraws.some((d) => d.campaignId === c.id
+      && ((member && d.memberId === member.id)
+        || (entryKeyHash && d.entryKeyHash === entryKeyHash)));
+    if (dup) return send(res, 400, { ok: false, error: 'この抽選には既に応募済みです（1人1回まで）' });
+  }
+  const winners = db.lotteryDraws.filter((d) => d.campaignId === c.id && d.result === 'win').length;
+  const win = (c.maxWinners <= 0 || winners < c.maxWinners)
+    && crypto.randomInt(100000) / 1000 < c.winPercent;
+  const draw = { id: uid(), campaignId: c.id, campaignCode: c.code, campaignName: c.name,
+    entryMethod: method, entryNumber: newLotteryEntryNumber(),
+    orderId: order ? order.id : null, orderNumber, orderTotal: total,
+    ticketNumber: ticket ? ticket.number : '',
+    memberId: member ? member.id : (order ? (order.memberId || null) : null),
+    entryKeyHash,
+    result: win ? 'win' : 'lose',
+    prizeName: '', prizeType: '', prizeBarcode: '', couponId: '',
+    redeemedAt: null, revealedAt: null, createdAt: new Date().toISOString() };
   db.lotteryDraws.push(draw);
+  if (ticket) { ticket.usedAt = draw.createdAt; ticket.drawId = draw.id; }
+  const out = lotteryDrawPublicResult(c, draw);
   saveDB();
-  send(res, 200, { ok: true, result: draw.result, prizeName: draw.prizeName,
-    prizeType: draw.prizeType, prizeBarcode: draw.prizeBarcode,
-    couponExpiresAt: draw.couponExpiresAt || '', orderNumber, orderTotal: total });
+  send(res, 200, out);
+});
+/* 結果確認：応募受付番号／レシート番号／抽選番号のどれかで確認できる。
+   発表日前は当落を返さない */
+route('POST', '/api/lottery/result', async (req, res) => {
+  ensureLotteryCampaigns();
+  const b = await readBody(req);
+  const c = db.lotteryCampaigns.find((x) => x.code === String(b.code || '').trim().toUpperCase());
+  if (!c) return send(res, 404, { ok: false, error: 'この抽選は見つかりませんでした' });
+  const raw = String(b.entryNumber || b.receiptNumber || b.ticketNumber || '').trim().toUpperCase().replace(/[\s　]/g, '');
+  if (!raw) return send(res, 400, { ok: false, error: '応募受付番号（EN-…）かレシート番号・抽選番号を入力してください' });
+  const entryNum = normalizeLotteryEntryNumber(raw);
+  const ticketNum = normalizeLotteryTicketNumber(raw);
+  const m = /^(POS|EC)-?(\d{1,6})$/.exec(raw);
+  const orderNumber = m ? m[1] + '-' + m[2].padStart(6, '0') : '';
+  const draw = db.lotteryDraws.find((d) => d.campaignId === c.id
+    && ((entryNum && d.entryNumber === entryNum)
+      || (ticketNum && d.ticketNumber === ticketNum)
+      || (orderNumber && d.orderNumber === orderNumber)));
+  if (!draw) return send(res, 404, { ok: false, error: 'その番号の応募が見つかりませんでした。番号をご確認ください' });
+  const out = lotteryDrawPublicResult(c, draw);
+  saveDB();
+  send(res, 200, out);
 });
 route('GET', '/api/admin/lottery-campaigns', async (req, res) => {
   if (!needAdmin(req, res)) return;
@@ -6902,6 +7108,14 @@ route('PUT', '/api/admin/lottery-campaigns/:id', async (req, res, p) => {
   const b = await readBody(req);
   const parsed = parseLotteryCampaignBody(b, c);
   if (parsed.error) return send(res, 400, { ok: false, error: parsed.error });
+  /* 応募が始まった後は応募方法・発表方法を変えない（既存応募と食い違うため） */
+  const hasDraws = db.lotteryDraws.some((d) => d.campaignId === c.id);
+  if (hasDraws && parsed.fields.entryMethod !== lotteryEntryMethod(c)) {
+    return send(res, 400, { ok: false, error: '応募が始まっているため、応募方法は変更できません' });
+  }
+  if (hasDraws && parsed.fields.resultMode !== lotteryResultMode(c)) {
+    return send(res, 400, { ok: false, error: '応募が始まっているため、結果発表の方法は変更できません' });
+  }
   Object.assign(c, parsed.fields, { updatedAt: new Date().toISOString() });
   saveDB();
   send(res, 200, { ok: true, campaign: lotteryCampaignAdminView(c) });
@@ -6913,8 +7127,38 @@ route('DELETE', '/api/admin/lottery-campaigns/:id', async (req, res, p) => {
   if (idx < 0) return send(res, 404, { ok: false, error: '抽選が見つかりません' });
   const [removed] = db.lotteryCampaigns.splice(idx, 1);
   db.lotteryDraws = db.lotteryDraws.filter((d) => d.campaignId !== removed.id);
+  db.lotteryTickets = db.lotteryTickets.filter((t) => t.campaignId !== removed.id);
   saveDB();
   send(res, 200, { ok: true });
+});
+/* ランダム発行番号をまとめて発行する（店で配る抽選券）。番号は管理画面だけに出る */
+route('POST', '/api/admin/lottery-campaigns/:id/tickets', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  ensureLotteryCampaigns();
+  const c = db.lotteryCampaigns.find((x) => x.id === p.id);
+  if (!c) return send(res, 404, { ok: false, error: '抽選が見つかりません' });
+  if (lotteryEntryMethod(c) !== 'random') {
+    return send(res, 400, { ok: false, error: 'この抽選はランダム発行番号の応募方法ではありません' });
+  }
+  const b = await readBody(req);
+  const count = Number(b.count);
+  if (!Number.isInteger(count) || count < 1 || count > 500) {
+    return send(res, 400, { ok: false, error: '発行する数は1〜500の整数で入力してください' });
+  }
+  const existing = db.lotteryTickets.filter((t) => t.campaignId === c.id).length;
+  if (existing + count > 10000) {
+    return send(res, 400, { ok: false, error: '発行できる番号は1つの抽選で合計10,000件までです（現在' + existing + '件）' });
+  }
+  const now = new Date().toISOString();
+  const issued = [];
+  for (let i = 0; i < count; i++) {
+    const t = { id: uid(), campaignId: c.id, number: newLotteryTicketNumber(),
+      usedAt: null, drawId: '', createdAt: now };
+    db.lotteryTickets.push(t);
+    issued.push(t);
+  }
+  saveDB();
+  send(res, 200, { ok: true, tickets: issued, campaign: lotteryCampaignAdminView(c) });
 });
 /* 景品交換：当選バーコード（W…）を読み取って交換済みにする */
 route('POST', '/api/admin/lottery/redeem', async (req, res) => {
@@ -7016,6 +7260,13 @@ route('POST', '/api/orders', async (req, res) => {
     const p = db.products.find((x) => x.id === it.productId);
     if (p && p.prizeFor && (!m || m.id !== p.prizeWinnerId)) {
       return send(res, 400, { ok: false, error: 'この商品はオークション落札者専用のため購入できません' });
+    }
+    // オークション落札分の購入期限切れはサーバーでも止める（§167。抽選当選分は下で別判定）
+    if (p && p.prizeFor && !String(p.prizeFor).startsWith('lottery:')) {
+      const auc = db.auctions.find((x) => x.id === p.prizeFor);
+      if (auc && auctionPrizeExpired(auc)) {
+        return send(res, 400, { ok: false, error: 'オークション落札分の購入期限を過ぎています。落札は無効になりました' });
+      }
     }
     // 落札分は1点だけの専用在庫。未払いの間も在庫を減らさない方式のため、
     // 同じ落札分の注文が既にあれば二重注文として止める（キャンセル済みは除く）
@@ -7240,7 +7491,7 @@ route('POST', '/api/orders', async (req, res) => {
     const p = db.products.find((x) => x.id === it.productId);
     if (p && p.prizeFor) {
       const a = db.auctions.find((x) => x.id === p.prizeFor);
-      if (a && !a.orderId) { a.orderId = order.id; saveDB(); }
+      if (a && !auctionActiveOrder(a)) { a.orderId = order.id; saveDB(); }
     }
   }
   const resp = { ok: true, number: order.number, order: orderPublic(order), stripeEnabled: stripeEnabled() };
@@ -7916,7 +8167,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
     db.additionalCharges = []; db.settings.additionalChargeSeq = 0; // 追加請求も全消去（データ保持モードでは店舗の記録として残る）
     db.auctions = []; db.lotteries = []; db.notices = []; // 抽選・応募も全消去（複製先に引き継がない）
     db.coupons = []; db.couponUsages = []; db.settings.couponBarcodeSeq = 0; // クーポンも全消去（§163）
-    db.lotteryCampaigns = []; db.lotteryDraws = []; db.settings.lotteryPrizeSeq = 0; // 店頭抽選も全消去（§164）
+    db.lotteryCampaigns = []; db.lotteryDraws = []; db.lotteryTickets = []; db.lotteryTickets = []; db.settings.lotteryPrizeSeq = 0; // 店頭抽選も全消去（§164・§165）
     db.settings.orderSeq = 0;
     db.settings.memberSeq = 0; // 会員を全消去したときだけ連番も初期化（データ保持時は番号・連番とも保持）
     db.settings.productBarcodeSeq = 0; // 商品を全消去したときだけ連番も初期化（データ保持時はバーコード・連番とも保持）
@@ -10217,7 +10468,7 @@ route('POST', '/api/admin/delivery-methods/:id/yupack-preset', async (req, res, 
 function auctionAdmin(a) {
   const top = auctionTopBid(a);
   const winner = a.winnerId ? db.members.find((m) => m.id === a.winnerId) : null;
-  const order = a.orderId ? db.orders.find((o) => o.id === a.orderId) : null;
+  const order = auctionActiveOrder(a);
   const nickOf = (bid) => {
     if (!bid) return '';
     const mm = db.members.find((x) => x.id === bid.memberId);
@@ -10309,6 +10560,27 @@ route('PUT', '/api/admin/auctions/:id', async (req, res, p) => {
   saveDB();
   send(res, 200, { ok: true, auction: auctionAdmin(a) });
 });
+/* 期限切れ・不落札の再出品（§167）：同じタイトル・説明・価格・画像で新しい出品を作る。
+   元の出品は履歴として残り、落札分商品は引き継がない。開始＝今、終了＝3日後（編集で変更可） */
+route('POST', '/api/admin/auctions/:id/relist', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  finalizeAuctions();
+  const src = db.auctions.find((x) => x.id === p.id);
+  if (!src) return send(res, 404, { ok: false, error: 'オークションが見つかりません' });
+  if (!src.finalizedAt) return send(res, 400, { ok: false, error: '開催中・開催前の出品は再出品できません' });
+  if (auctionActiveOrder(src)) return send(res, 400, { ok: false, error: '落札分の注文が作成されているため再出品できません' });
+  const now = Date.now();
+  const a = {
+    id: uid(), title: src.title, description: src.description || '', image: src.image || '',
+    startPrice: yen(src.startPrice), buyNowPrice: yen(src.buyNowPrice), increment: yen(src.increment) || 100,
+    startsAt: new Date(now).toISOString(), endsAt: new Date(now + 3 * 24 * 60 * 60 * 1000).toISOString(),
+    bids: [], winnerId: null, prizeProductId: null, orderId: null, finalizedAt: null,
+    prizeExpiresAt: null, relistedFrom: src.id,
+    createdAt: new Date(now).toISOString(),
+  };
+  db.auctions.push(a); saveDB();
+  send(res, 200, { ok: true, auction: auctionAdmin(a) });
+});
 route('DELETE', '/api/admin/auctions/:id', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
   finalizeAuctions();
@@ -10316,7 +10588,7 @@ route('DELETE', '/api/admin/auctions/:id', async (req, res, p) => {
   if (!a) return send(res, 404, { ok: false, error: 'オークションが見つかりません' });
   // 安全側：入札がある開催中（未確定）の出品と、落札分の注文が作られた出品は削除できない
   if (a.bids.length && !a.finalizedAt) return send(res, 400, { ok: false, error: '入札がある開催中の出品は削除できません（終了後に削除してください）' });
-  if (a.orderId) return send(res, 400, { ok: false, error: '落札分の注文が作成されているため削除できません' });
+  if (auctionActiveOrder(a)) return send(res, 400, { ok: false, error: '落札分の注文が作成されているため削除できません' });
   // 未注文の落札分商品が残っていれば一緒に削除する
   if (a.prizeProductId) {
     const prod = db.products.find((x) => x.id === a.prizeProductId);
@@ -11667,6 +11939,9 @@ const server = http.createServer(async (req, res) => {
         }
         await r.handler(req, res, params); return; }
     }
+    /* §170 バグ点検：存在しないAPIにSPAのHTMLを200で返すと、画面側が
+       成功したように見えて無反応になる。APIはJSONの404で返す */
+    if (pathname.startsWith('/api/')) return send(res, 404, { ok: false, error: 'この操作は見つかりませんでした（画面を再読み込みしてください）' });
     if (pathname.startsWith('/uploads/')) {
       return serveUpload(req, res, path.join(UPLOAD_DIR, path.basename(pathname)));
     }
