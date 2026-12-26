@@ -986,6 +986,7 @@ tr.memberExact td{background:var(--acc-soft)}
     <div class="listHead adminHead"><h2>店舗管理</h2><span class="row" style="margin:0;align-items:center;flex:none"><button type="button" id="adminDrawerBtn" class="btn adminDrawerBtn hidden" onclick="openDrawerTop()" aria-label="レジを開く">レジを開く</button><button type="button" id="adminRefreshBtn" class="btn primary adminRefreshBtn hidden" onclick="refreshAdminTop()" aria-label="最新の状態に更新">↻ 更新</button><button id="adminMenuBtn" class="burger hidden" aria-label="管理メニューを開く"><span></span><span></span><span></span></button></span></div>
     <div id="adminAuth"></div>
     <div id="adminBody" class="hidden">
+      <div class="card hidden" id="adminDeviceAlertBanner" style="border:2px solid #d90429;background:#fff5f5"></div>
       <!-- 統一スキャン欄：商品バーコード（P…）を読むと店頭レジ（支払い画面）へ自動で移って明細に追加され、
            会員証（M…）を読むと会員詳細・ポイントが開く（会計中は会員を紐付けて支払い画面に留まる） -->
       <div class="scanCard hidden" id="aScanCard">
@@ -4887,30 +4888,67 @@ function bindTabRow(boxId,attr,onPick){
 /* ---- 店舗管理 ---- */
 let adminData=null;
 
+
+/* 管理ログインの端末ID（§151）：このブラウザに保存し、ログイン時に送る。
+   サーバーは記録済みでない端末からのログインをオーナーへ通知する */
+function adminDeviceId(){
+  try{
+    let id=localStorage.getItem('adminDeviceIdV1');
+    if(!id){ id=(window.crypto&&crypto.randomUUID)?crypto.randomUUID().replace(/-/g,''):(Date.now().toString(36)+Math.random().toString(36).slice(2)+Math.random().toString(36).slice(2)); localStorage.setItem('adminDeviceIdV1',id); }
+    return id;
+  }catch(e){ return undefined; }
+}
+window.ackDeviceAlerts=async()=>{try{await api('/api/admin/device-alerts/read',{method:'POST',headers:aHead(),body:'{}'});msg('確認しました',1);renderStaffAdmin();}catch(e){msg(e.message);}};
+window.resetKnownDevices=async()=>{if(!confirm('記録済み端末をリセットしますか？\\n次にオーナーがログインした端末が新しい基準になり、それ以外の端末からはまた通知が来ます。'))return;try{await api('/api/admin/known-devices',{method:'DELETE',headers:aHead()});msg('記録済み端末をリセットしました',1);renderStaffAdmin();}catch(e){msg(e.message);}};
+function renderDeviceAlertBanner(alerts){
+  const el=document.getElementById('adminDeviceAlertBanner'); if(!el)return;
+  const unread=(alerts||[]).filter(a=>!a.readAt);
+  if(!unread.length){el.classList.add('hidden');el.innerHTML='';return;}
+  el.classList.remove('hidden');
+  el.innerHTML=`<b>⚠ 新しい端末で管理ログインがありました（未確認 ${unread.length}件）</b>`
+    +unread.slice(0,5).map(a=>`<p style="margin:4px 0">${fmtDate(a.at)} ｜ ${esc(a.actorName||'')}（${a.actorRole==='owner'?'オーナー':'スタッフ'}）｜ ${esc(a.uaSummary||'')}${a.deviceIdMissing?'（端末IDなし）':''}</p>`).join('')
+    +(unread.length>5?`<p class="mut" style="margin:4px 0">ほか${unread.length-5}件（セキュリティ画面で確認できます）</p>`:'')
+    +`<p class="mut" style="margin:4px 0">心当たりがない場合は、管理パスワードの変更とスタッフの無効化を検討してください。</p>`
+    +`<button type="button" class="btn primary" onclick="ackDeviceAlerts()">確認しました</button>`;
+}
 /* スタッフ管理ログイン（§140）：オーナーだけ追加・無効化・パスワード再設定・操作ログ */
 async function renderStaffAdmin(){
   const box=document.getElementById('staffAdminBox'); if(!box||!adminData)return;
   const actor=adminData.actor||{role:'owner',name:'オーナー'};
   if(actor.role!=='owner'){
+    renderDeviceAlertBanner([]);
     box.innerHTML=`<p>ログイン中：<b>${esc(actor.name)}</b>（スタッフ）</p><p class="mut">設定変更・キー・データ削除はオーナーのみできます。日常業務（査定・注文・レジ・印刷・メッセージ等）は今までどおりできます。</p>`;
     return;
   }
   try{
-    const r=await api('/api/admin/staff',{headers:aHead()});
+    const logShow=window._staffLogShow||30;
+    const r=await api('/api/admin/staff?logLimit='+Math.max(100,logShow),{headers:aHead()});
+    renderDeviceAlertBanner(r.deviceAlerts||[]);
     box.innerHTML=`<p class="mut">スタッフは名前とパスワードで管理ログインできます。設定変更・キー（Stripe/Resend/連携/プリンター等）・データ削除はできません。</p>
     ${(r.staff||[]).map(s=>`<div class="row" style="align-items:center;flex-wrap:wrap"><b>${esc(s.name)}</b><span class="badge">${s.enabled?'有効':'無効'}</span><span class="mut">${s.lastLoginAt?'最終ログイン '+fmtDate(s.lastLoginAt):'未ログイン'}</span>
       <button type="button" class="btn" onclick="toggleStaff('${s.id}',${s.enabled?'false':'true'})">${s.enabled?'無効にする':'有効にする'}</button>
-      <button type="button" class="btn" onclick="resetStaffPw('${s.id}','${esc(s.name)}')">パスワード再設定</button></div>`).join('')||'<p class="mut">スタッフはまだいません。</p>'}
+      <button type="button" class="btn" onclick="resetStaffPw('${s.id}','${esc(s.name)}')">パスワード再設定</button>
+      <button type="button" class="btn danger" onclick="deleteStaff('${s.id}','${esc(s.name)}')">削除</button></div>`).join('')||'<p class="mut">スタッフはまだいません。</p>'}
     <label>スタッフ名</label><input id="staffNewName" placeholder="例：田中">
     <label>パスワード（4文字以上）</label><input id="staffNewPw" type="password">
     <button type="button" class="btn primary" onclick="addStaff()">スタッフを追加</button>
+    <h4>新しい端末での管理ログイン通知</h4>
+    <p class="mut" style="margin:2px 0">記録済みでない端末（ブラウザ）から管理ログインがあると、管理画面の上部に未確認通知が出ます。オーナーの最初の端末は基準として記録するだけで通知は来ません。スタッフの最初の端末からは通知が来ます。${r.deviceNotify&&r.deviceNotify.ready?'メールでも店舗宛て通知先へ知らせます。':'メール通知は未設定のため管理画面内だけです（メールでも受け取るには、メール通知設定でResend有効化＋店舗宛て通知先の設定が必要です）。'}</p>
+    ${(r.deviceAlerts||[]).filter(a=>!a.readAt).map(a=>`<p style="margin:2px 0">⚠ 未確認 ${fmtDate(a.at)} ｜ ${esc(a.actorName||'')}（${a.actorRole==='owner'?'オーナー':'スタッフ'}）｜ ${esc(a.uaSummary||'')}${a.deviceIdMissing?'（端末IDなし）':''}</p>`).join('')||'<p class="mut" style="margin:2px 0">未確認の通知はありません。</p>'}
+    ${(r.deviceAlerts||[]).some(a=>!a.readAt)?`<button type="button" class="btn primary" onclick="ackDeviceAlerts()">確認しました</button>`:''}
+    <p class="mut" style="margin:6px 0 2px">記録済み端末（${(r.knownDevices||[]).length}件）：${(r.knownDevices||[]).map(d=>esc(d.actorName||'')+'（'+esc(d.uaSummary||'')+'・最終 '+fmtDate(d.lastSeenAt)+'）').join('、')||'まだありません'}</p>
+    ${(r.knownDevices||[]).length?`<button type="button" class="btn" onclick="resetKnownDevices()">記録済み端末をリセット</button>`:''}
     <h4>操作ログ（誰が・いつ・何を）</h4>
-    ${(r.log||[]).slice(0,30).map(l=>`<p class="mut" style="margin:2px 0">${fmtDate(l.at)} ｜ ${esc(l.actorName||'')}（${l.actorRole==='owner'?'オーナー':'スタッフ'}）｜ ${esc(l.method)} ${esc(l.path)} ｜ ${l.status}${l.note?' ｜ '+esc(l.note):''}</p>`).join('')||'<p class="mut">ログはまだありません。</p>'}`;
+    <p class="mut" style="margin:2px 0">直近${Math.min(logShow,(r.log||[]).length)}件を表示中（全${r.logTotal||0}件・最大500件まで保存、超えた分は古いものから消えます）</p>
+    ${(r.log||[]).slice(0,logShow).map(l=>`<p class="mut" style="margin:2px 0">${fmtDate(l.at)} ｜ ${esc(l.actorName||'')}（${l.actorRole==='owner'?'オーナー':l.actorRole==='staff'?'スタッフ':esc(l.actorRole||'')}）｜ ${esc(l.method)} ${esc(l.path)} ｜ ${l.status}${l.note?' ｜ '+esc(l.note):''}</p>`).join('')||'<p class="mut">ログはまだありません。</p>'}
+    ${(r.logTotal||0)>logShow?`<button type="button" class="btn" onclick="staffLogMore()">もっと見る</button>`:''}`;
   }catch(e){box.innerHTML=`<p class="err">${esc(e.message)}</p>`;}
 }
 window.addStaff=async()=>{try{await api('/api/admin/staff',{method:'POST',headers:aHead(),body:JSON.stringify({name:$('#staffNewName').value,password:$('#staffNewPw').value})});msg('スタッフを追加しました',1);renderStaffAdmin();}catch(e){msg(e.message);}};
 window.toggleStaff=async(id,enabled)=>{try{await api('/api/admin/staff/'+id,{method:'POST',headers:aHead(),body:JSON.stringify({enabled})});msg(enabled?'有効にしました':'無効にしました（ログイン中も即切断）',1);renderStaffAdmin();}catch(e){msg(e.message);}};
 window.resetStaffPw=async(id,name)=>{const pw=prompt(name+' の新しいパスワード（4文字以上）');if(!pw)return;try{await api('/api/admin/staff/'+id,{method:'POST',headers:aHead(),body:JSON.stringify({password:pw})});msg('パスワードを再設定しました',1);renderStaffAdmin();}catch(e){msg(e.message);}};
+window.deleteStaff=async(id,name)=>{if(!confirm('スタッフ「'+name+'」を削除しますか？\nログインできなくなり、ログイン中でも即切断されます。操作ログは消えずに残ります。元に戻せません。'))return;try{await api('/api/admin/staff/'+id,{method:'DELETE',headers:aHead()});msg('スタッフ「'+name+'」を削除しました（操作ログは残ります）',1);renderStaffAdmin();}catch(e){msg(e.message);}};
+window.staffLogMore=()=>{window._staffLogShow=(window._staffLogShow||30)+100;renderStaffAdmin();};
 async function initAdmin(){
   $('#adminBody').classList.add('hidden');
   $('#adminMenuBtn').classList.add('hidden');
@@ -4929,7 +4967,7 @@ async function initAdmin(){
     </div>`;
     $('#adminAuthBtn').onclick=async()=>{
       try{
-        const who=document.getElementById('adminWho');const r=await api(st.passwordSet?'/api/admin/login':'/api/admin/setup',{method:'POST',body:JSON.stringify({password:$('#adminPw').value,staffId:who&&who.value?who.value:undefined})});
+        const who=document.getElementById('adminWho');const r=await api(st.passwordSet?'/api/admin/login':'/api/admin/setup',{method:'POST',body:JSON.stringify({password:$('#adminPw').value,staffId:who&&who.value?who.value:undefined,deviceId:adminDeviceId()})});
         adminToken=r.token; localStorage.setItem('adminToken',adminToken);
         $('#adminAuth').innerHTML='';
         await loadAdmin(null,true);
