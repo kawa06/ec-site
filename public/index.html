@@ -5335,7 +5335,7 @@ function packTierRowHtml(t){t=t||{name:'',count:1,value:0,isHit:false,image:'',p
  <label style="margin:0;font-weight:400">本数<input class="pt-count" type="number" min="1" value="${Number(t.count||1)}" style="width:64px" inputmode="numeric" oninput="updatePackRateAll()"></label>
  <label style="margin:0;font-weight:400">金額相当（円）<input class="pt-value" type="number" min="0" value="${Number(t.value||0)}" style="width:96px" inputmode="numeric" oninput="updatePackRateAll()"></label>
  <label style="margin:0;font-weight:700"><input type="checkbox" class="pt-hit" style="width:auto" onchange="updatePackRateAll()" ${t.isHit?'checked':''}>当たり</label>
- <button type="button" class="btn" onclick="this.closest('.packTierRow').remove()">削除</button></div>`;}
+ <button type="button" class="btn" onclick="if(confirm('この梱包料金の行を削除しますか？'))this.closest('.packTierRow').remove()">削除</button></div>`;}
 function addPackTier(prefix,t){const box=document.getElementById(prefix+'PackContents');if(box)box.insertAdjacentHTML('beforeend',packTierRowHtml(t));}
 function readPackContents(prefix){const box=document.getElementById(prefix+'PackContents');if(!box)return[];
  return [...box.querySelectorAll('.packTierRow')].map(r=>({name:r.querySelector('.pt-name').value.trim(),count:Number(r.querySelector('.pt-count').value||1),value:Number(r.querySelector('.pt-value').value||0),isHit:r.querySelector('.pt-hit').checked,image:r.dataset.image||'',productId:r.dataset.productId||'',source:r.dataset.source||''})).filter(t=>t.name);}
@@ -6128,6 +6128,8 @@ window.setProductImage=async pid=>{
   try{await uploadProductImageData(pid,data);msg('画像を設定しました',1);reloadAdminKeepingPlace();loadPublic();}catch(e){msg(e.message);}
 };
 window.delProductImage=async pid=>{
+  const prod=adminData&&adminData.products.find(x=>x.id===pid);
+  if(!confirm('「'+(prod?prod.name:'')+'」の画像を削除しますか？\n元に戻せません。'))return;
   try{await api(`/api/admin/products/${pid}/image`,{method:'DELETE',headers:aHead()});msg('画像を削除しました',1);reloadAdminKeepingPlace();loadPublic();}catch(e){msg(e.message);}
 };
 $('#aAddProduct').onclick=async()=>{
@@ -6392,6 +6394,7 @@ window.toggleReceiptExistingImage=i=>{
   renderReceiptFormImages();
 };
 window.removeReceiptPendingFile=i=>{
+  if(!confirm('追加したレシート画像を外しますか？'))return;
   receiptPendingFiles.splice(i,1);
   renderReceiptFormImages();
 };
@@ -6658,6 +6661,7 @@ async function loadProductReceipts(productId){
   }catch(e){box.innerHTML='<p class="err">仕入レシートを取得できませんでした：'+esc(e.message)+'</p>';}
 }
 window.unlinkProductReceipt=async(productId,receiptId)=>{
+  if(!confirm('この商品と仕入レシートの紐付けを外しますか？（レシート自体は残ります）'))return;
   try{
     await api('/api/admin/products/'+encodeURIComponent(productId)+'/purchase-receipts/'+encodeURIComponent(receiptId),{method:'DELETE',headers:aHead()});
     msg('レシートの紐付けを外しました',1);
@@ -8957,6 +8961,8 @@ window.setAuctionImage=async aid=>{
   try{await api(`/api/admin/auctions/${aid}/image`,{method:'POST',headers:aHead(),body:JSON.stringify({data})});msg('画像を設定しました',1);loadAdminAuctions();}catch(e){msg(e.message);}
 };
 window.delAuctionImage=async aid=>{
+  const auc=(typeof adminAuctions!=='undefined'?adminAuctions:[]).find(x=>x.id===aid);
+  if(!confirm('出品「'+(auc?auc.title:'')+'」の画像を削除しますか？\n元に戻せません。'))return;
   try{await api(`/api/admin/auctions/${aid}/image`,{method:'DELETE',headers:aHead()});msg('画像を削除しました',1);loadAdminAuctions();}catch(e){msg(e.message);}
 };
 
