@@ -1312,7 +1312,7 @@ function getSession(req, kind) {
    スタッフは名前＋パスワード（ハッシュのみ保存）で、設定変更・キー・データ削除は不可。
    セッション ownerId は 'owner'（旧 'admin' も互換）かスタッフID。無効化したスタッフの
    セッションは即座に無効になる。操作ログは管理APIの変更系（POST/PUT/DELETE）と
-   ログイン・拒否を、本文（パスワード・キー等）を残さずに記録する（直近500件） */
+   ログイン・拒否を、本文（パスワード・キー等）を残さずに記録する（直近500件、超えた分は古いものから消える） */
 function ensureStaffAccounts(){
   if(!Array.isArray(db.staffAccounts)) db.staffAccounts=[];
   if(!Array.isArray(db.adminOperationLog)) db.adminOperationLog=[];
@@ -1332,9 +1332,92 @@ function logAdminOperation(actor,method,path,status,note){
     db.adminOperationLog.unshift({id:uid(),at:new Date().toISOString(),
       actorRole:actor?actor.role:'unknown',actorId:actor?actor.id:'',actorName:actor?actor.name:'',
       method:String(method||''),path:String(path||'').slice(0,200),status:Number(status)||0,note:String(note||'').slice(0,100)});
-    if(db.adminOperationLog.length>500) db.adminOperationLog.length=500;
+    if(db.adminOperationLog.length>500) db.adminOperationLog.length=500; /* 上限500件、超えた分は古いものから消える（重くしないため増やさない。§150） */
     saveDB();
   }catch{}
+}
+
+/* ---- 新しい端末での管理ログイン通知（§151） ----
+   端末判定はブラウザの localStorage に保存する端末ID（ログイン時に送信）で行い、
+   サーバーにはハッシュだけを保存する。オーナーの初回端末は基準として記録するだけ
+   （通知なし）。スタッフの初回端末と、それ以外の新しい端末は未確認通知として残し、
+   管理画面上部のバナーでオーナーが気づけるようにする（確認したら消える）。
+   メールは店舗宛て通知先＋Resend設定がある場合だけ補助で送る。重くしないため
+   記録済み端末は1アカウント20件、未確認通知は直近50件まで */
+function ensureAdminDevices(){
+  if(!Array.isArray(db.adminKnownDevices)) db.adminKnownDevices=[];
+  if(!Array.isArray(db.adminDeviceAlerts)) db.adminDeviceAlerts=[];
+}
+function adminUaSummary(ua){
+  const s=String(ua||'');
+  if(!s) return '端末情報なし';
+  const os=/iPhone/.test(s)?'iPhone':/iPad/.test(s)?'iPad':/Android/.test(s)?'Android':/Macintosh|Mac OS/.test(s)?'Mac':/Windows/.test(s)?'Windows':/Linux/.test(s)?'Linux':'その他';
+  const br=/Edg\//.test(s)?'Edge':/CriOS|Chrome\//.test(s)?'Chrome':/FxiOS|Firefox\//.test(s)?'Firefox':/Safari\//.test(s)?'Safari':'ブラウザ不明';
+  return os+' / '+br;
+}
+function deviceNotifyStatus(){
+  try{
+    const s=normalizeEmailSettings();
+    return {destinationSet:!!s.adminEmail, emailEnabled:!!(s.enabled&&s.apiKey&&s.fromAddress),
+      ready:!!(s.enabled&&s.apiKey&&s.fromAddress&&s.adminEmail)};
+  }catch{ return {destinationSet:false,emailEnabled:false,ready:false}; }
+}
+/* ログイン成功時に呼ぶ。戻り値 note は操作ログに残す文言 */
+function checkAdminDeviceLogin(req,actor,deviceIdRaw){
+  try{
+    ensureAdminDevices();
+    const actorKey=actor.role==='owner'?'owner':actor.id;
+    const ua=String((req.headers&&req.headers['user-agent'])||'').slice(0,300);
+    const now=new Date().toISOString();
+    const raw=typeof deviceIdRaw==='string'?deviceIdRaw.trim():'';
+    const valid=/^[A-Za-z0-9_-]{16,80}$/.test(raw);
+    const mine=db.adminKnownDevices.filter(d=>d.actorKey===actorKey);
+    if(valid){
+      const hash=sha256('admin-device:'+raw);
+      const known=mine.find(d=>d.deviceHash===hash);
+      if(known){ known.lastSeenAt=now; known.ua=ua; known.actorName=actor.name; saveDB(); return {note:'ログイン'}; }
+      db.adminKnownDevices.push({id:uid(),actorKey,actorRole:actor.role,actorName:actor.name,deviceHash:hash,ua,firstSeenAt:now,lastSeenAt:now});
+      const over=db.adminKnownDevices.filter(d=>d.actorKey===actorKey)
+        .sort((a,b)=>String(a.lastSeenAt).localeCompare(String(b.lastSeenAt)));
+      while(over.length>20){ const old=over.shift(); db.adminKnownDevices=db.adminKnownDevices.filter(d=>d.id!==old.id); }
+      if(actor.role==='owner'&&mine.length===0){ saveDB(); return {note:'ログイン（初回端末を基準として記録）'}; }
+    }else if(actor.role==='owner'&&mine.length===0){
+      return {note:'ログイン（端末IDなし・基準未記録）'};
+    }
+    /* 新しい端末（または端末IDなし）→ 未確認通知＋補助メール */
+    const alert={id:uid(),at:now,actorRole:actor.role,actorId:actor.id,actorName:actor.name,
+      ua,uaSummary:adminUaSummary(ua),deviceIdMissing:!valid,readAt:null,emailed:false};
+    db.adminDeviceAlerts.unshift(alert);
+    if(db.adminDeviceAlerts.length>50) db.adminDeviceAlerts.length=50;
+    saveDB();
+    try{
+      const st=deviceNotifyStatus();
+      if(st.ready){
+        const s=normalizeEmailSettings();
+        const when=new Date(now).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'});
+        alert.emailed=queueEmail({event:'adminNewDeviceLogin',to:s.adminEmail,
+          subject:'【'+'販売サイト'+'】新しい端末で管理ログインがありました',
+          text:'新しい端末で管理ログインがありました。心当たりがない場合は、管理パスワードの変更とスタッフの無効化を検討してください。\n\n'
+            +'誰：'+actor.name+'（'+(actor.role==='owner'?'オーナー':'スタッフ')+'）\n'
+            +'いつ：'+when+'\nサイト：'+'販売サイト'+'（'+((db.settings&&db.settings.shopName)||'')+'）\n'
+            +'端末：'+alert.uaSummary+(valid?'':'（端末IDなし）')+'\n'
+            +'詳細（User-Agent）：'+(ua||'なし')+'\n\n'
+            +'管理画面を開くと上部に未確認通知が表示されます。確認したら「確認しました」で消えます。'});
+        if(alert.emailed) saveDB();
+      }
+    }catch{}
+    return {note:'ログイン（新しい端末・オーナーへ通知）'};
+  }catch{ return {note:'ログイン'}; }
+}
+function adminDeviceAlertsView(){
+  ensureAdminDevices();
+  return db.adminDeviceAlerts.slice(0,50).map(a=>({id:a.id,at:a.at,actorRole:a.actorRole,actorName:a.actorName,
+    uaSummary:a.uaSummary||adminUaSummary(a.ua),deviceIdMissing:!!a.deviceIdMissing,readAt:a.readAt||null,emailed:!!a.emailed}));
+}
+function adminKnownDevicesView(){
+  ensureAdminDevices();
+  return db.adminKnownDevices.slice().sort((a,b)=>String(b.lastSeenAt).localeCompare(String(a.lastSeenAt)))
+    .map(d=>({actorRole:d.actorRole,actorName:d.actorName,uaSummary:adminUaSummary(d.ua),firstSeenAt:d.firstSeenAt,lastSeenAt:d.lastSeenAt}));
 }
 /* スタッフに禁止する操作：設定変更・キー・データ削除・スタッフ管理・リセット類 */
 function staffForbidden(method,path){
@@ -4697,7 +4780,7 @@ function linkAdminView() {
   };
 }
 const LINK_MEMBER_TYPES = ['activity', 'points', 'profile', 'withdrawn', 'member-upsert'];
-const LINK_INVENTORY_TYPES = ['inventory-in', 'inventory-reversal', 'stock-update'];
+const LINK_INVENTORY_TYPES = ['inventory-in', 'inventory-reversal', 'inventory-reduce', 'stock-update'];
 function linkTypeEnabled(type) {
   const L = linkSettings();
   if (LINK_MEMBER_TYPES.includes(type)) return L.memberEnabled;
@@ -5455,6 +5538,23 @@ function handleLinkInventoryEvent(type, payload) {
   const qty = Number(payload.qty);
   if (!linkKey || !Number.isInteger(qty) || qty < 1 || qty > 9999) throw new Error('在庫連携データが不正です');
   let prod = db.products.find((p) => p.linkKey === linkKey);
+  if (type === 'inventory-reduce') {
+    /* 買取管理の連携在庫一覧からの手動減算（§150）。商品・注文・取引記録は消さず、
+       在庫数だけ減らす。在庫不足・商品なしのときは一切変更せずエラーにする */
+    if (!prod) throw new Error('連携商品が見つかりません。在庫は変更されていません');
+    const before = prod.stock;
+    if (qty > before) throw new Error('在庫が足りません（現在 ' + before + ' 点）。在庫は変更されていません');
+    adjustVariantStock(prod, '', -qty);
+    linkPushStock(prod);
+    // 在庫が減って満たせなくなった未払い注文は強制キャンセルする（返送減算と同じ）
+    cancelUnfulfillableUnpaidOrders(null);
+    /* 販売側にも操作ログを残す（買取側で操作した人の名前付き。§150） */
+    logAdminOperation(
+      { role: String(payload.actorRole || 'link').slice(0, 20), id: 'buyback-link', name: String(payload.actorName || '買取サイト').slice(0, 50) },
+      'POST', '/api/link/event', 200,
+      '連携在庫減算（買取管理から）「' + prod.name + '」' + before + '点→' + prod.stock + '点（-' + qty + '）');
+    return { applied: true, productId: prod.id, before, reduced: qty, stock: prod.stock };
+  }
   if (type === 'inventory-reversal') {
     if (!prod) return { applied: false, reason: '連携商品が見つかりません' };
     const before = prod.stock;
@@ -6779,6 +6879,7 @@ route('POST', '/api/admin/orders/:id/additional-charges', async (req, res, p) =>
     return send(res, 400, { ok: false, error: 'この注文には電話番号が無いため、お客様が追加請求を確認できません' });
   }
   const b = await readBody(req);
+  if (order.status === 'キャンセル') return send(res, 409, { ok: false, code: 'conflict', error: 'キャンセルされた注文には追加請求を作成できません' });
   const amount = Number(b.amount);
   if (!Number.isInteger(amount) || amount < ADDITIONAL_CHARGE_MIN || amount > ADDITIONAL_CHARGE_MAX) {
     return send(res, 400, { ok: false, error: `追加請求の金額は${ADDITIONAL_CHARGE_MIN}円〜${ADDITIONAL_CHARGE_MAX.toLocaleString('ja-JP')}円の整数で入力してください` });
@@ -6821,6 +6922,8 @@ route('POST', '/api/admin/additional-charges/:id/cancel', async (req, res, p) =>
   if (charge.status === 'paid') return send(res, 400, { ok: false, error: '支払い済みの追加請求は取り消せません。返金が必要な場合はStripeダッシュボード等でご対応ください' });
   if (charge.status === 'cancelled') return send(res, 400, { ok: false, error: 'この追加請求は既に取り消されています' });
   await expireAdditionalChargeSession(charge);
+  if (charge.status === 'cancelled') return send(res, 409, { ok: false, code: 'conflict', error: 'この追加請求は既に取り消されています' });
+  if (charge.status === 'paid') return send(res, 409, { ok: false, code: 'conflict', error: '支払い済みの追加請求は取り消せません' });
   charge.status = 'cancelled';
   charge.cancelledAt = new Date().toISOString();
   const order = db.orders.find((o) => o.id === charge.orderId);
@@ -6948,6 +7051,7 @@ route('POST', '/api/admin/setup', async (req, res) => {
   const b = await readBody(req);
   if (!b.password || String(b.password).length < 4) return send(res, 400, { ok: false, error: '4文字以上のパスワードを設定してください' });
   db.settings.adminPassHash = hashPassword(b.password); saveDB();
+  checkAdminDeviceLogin(req, { role: 'owner', id: 'owner', name: 'オーナー' }, b.deviceId);
   send(res, 200, { ok: true, token: createSession('admin', 'owner') });
 });
 route('POST', '/api/admin/login', async (req, res) => {
@@ -6960,7 +7064,8 @@ route('POST', '/api/admin/login', async (req, res) => {
     }
     st.lastLoginAt = new Date().toISOString(); saveDB();
     const actor = { role: 'staff', id: st.id, name: st.name };
-    logAdminOperation(actor, 'POST', '/api/admin/login', 200, 'ログイン');
+    const dev = checkAdminDeviceLogin(req, actor, b.deviceId);
+    logAdminOperation(actor, 'POST', '/api/admin/login', 200, dev.note);
     return send(res, 200, { ok: true, token: createSession('admin', st.id), actor });
   }
   if (!verifyPassword(b.password || '', db.settings.adminPassHash)) {
@@ -6968,13 +7073,38 @@ route('POST', '/api/admin/login', async (req, res) => {
     return send(res, 401, { ok: false, error: 'パスワードが違います' });
   }
   const actor = { role: 'owner', id: 'owner', name: 'オーナー' };
-  logAdminOperation(actor, 'POST', '/api/admin/login', 200, 'ログイン');
+  const dev = checkAdminDeviceLogin(req, actor, b.deviceId);
+  logAdminOperation(actor, 'POST', '/api/admin/login', 200, dev.note);
   send(res, 200, { ok: true, token: createSession('admin', 'owner'), actor });
 });
 /* スタッフ管理（オーナーのみ）：追加・有効/無効・パスワード再設定・操作ログ */
 route('GET', '/api/admin/staff', async (req, res) => {
   if (!needOwner(req, res)) return;
-  send(res, 200, { ok: true, staff: ensureStaffAccounts().map(staffView), log: (db.adminOperationLog || []).slice(0, 100) });
+  const q = new URL(req.url, 'http://localhost').searchParams;
+  const logLimit = Math.min(500, Math.max(1, parseInt(q.get('logLimit'), 10) || 100));
+  const log = db.adminOperationLog || [];
+  send(res, 200, { ok: true, staff: ensureStaffAccounts().map(staffView), log: log.slice(0, logLimit), logTotal: log.length, logLimit,
+    deviceAlerts: adminDeviceAlertsView(), knownDevices: adminKnownDevicesView(), deviceNotify: deviceNotifyStatus() });
+});
+/* 新しい端末ログインの未確認通知を確認済みにする／記録済み端末リセット（オーナーのみ、§151） */
+route('POST', '/api/admin/device-alerts/read', async (req, res) => {
+  if (!needOwner(req, res)) return;
+  ensureAdminDevices();
+  const now = new Date().toISOString();
+  let n = 0;
+  for (const a of db.adminDeviceAlerts) if (!a.readAt) { a.readAt = now; n++; }
+  req.adminLogNote = '新しい端末ログイン通知を確認（' + n + '件）';
+  saveDB();
+  send(res, 200, { ok: true, read: n });
+});
+route('DELETE', '/api/admin/known-devices', async (req, res) => {
+  if (!needOwner(req, res)) return;
+  ensureAdminDevices();
+  const n = db.adminKnownDevices.length;
+  db.adminKnownDevices = [];
+  req.adminLogNote = '記録済み端末をリセット（' + n + '件）';
+  saveDB();
+  send(res, 200, { ok: true, cleared: n });
 });
 route('POST', '/api/admin/staff', async (req, res) => {
   if (!needOwner(req, res)) return;
@@ -7010,6 +7140,19 @@ route('POST', '/api/admin/staff/:id', async (req, res, p) => {
   saveDB();
   send(res, 200, { ok: true, staff: staffView(st) });
 });
+/* スタッフ削除（オーナーのみ、§150）：辞めたスタッフ用。アカウントとセッションは即無効になるが、
+   操作ログ（adminOperationLog）は消さず、名前もログに残る。無効化は従来どおり別に残す */
+route('DELETE', '/api/admin/staff/:id', async (req, res, p) => {
+  if (!needOwner(req, res)) return;
+  const st = ensureStaffAccounts().find((x) => x.id === p.id);
+  if (!st) return send(res, 404, { ok: false, error: 'スタッフが見つかりません' });
+  db.staffAccounts = db.staffAccounts.filter((x) => x.id !== st.id);
+  ensureAdminDevices(); db.adminKnownDevices = db.adminKnownDevices.filter((d) => d.actorKey !== st.id);
+  db.sessions = db.sessions.filter((x) => !(x.kind === 'admin' && x.ownerId === st.id));
+  req.adminLogNote = 'スタッフ削除「' + st.name + '」（操作ログは保持）';
+  saveDB();
+  send(res, 200, { ok: true, deleted: { id: st.id, name: st.name } });
+});
 /* パスワード変更：管理ログイン＋現在のパスワード再確認が必須 */
 route('POST', '/api/admin/change-password', async (req, res) => {
   if (!needAdmin(req, res)) return;
@@ -7027,7 +7170,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   const b = await readBody(req);
   if (!verifyPassword(b.currentPassword || '', db.settings.adminPassHash)) return send(res, 401, { ok: false, error: '現在のパスワードが違います' });
   const wipe = b.wipeData === true;
-  db.settings.adminPassHash = null; db.staffAccounts = []; db.adminOperationLog = [];
+  db.settings.adminPassHash = null; db.staffAccounts = []; db.adminOperationLog = []; db.adminKnownDevices = []; db.adminDeviceAlerts = [];
   // Stripe のキーは所有者が変わるため、データ保持モードでも必ず消去する（次の所有者に残さない）
   db.settings.stripeSecretKey = '';
  resetEmailSettings(); // メール通知のAPIキー・設定・送信ログも所有者に紐付くため必ず消去する
@@ -7165,7 +7308,7 @@ route('POST', '/api/admin/clone-reset', async (req, res) => {
     members: inheritMembers ? 0 : db.members.length,
   };
   /* --- 店舗・秘密情報の消去（設定は触らない） --- */
-  s.adminPassHash = null; db.staffAccounts = []; db.adminOperationLog = []; // 次に開いた方が新しい管理パスワードを設定する（譲渡用リセットと同じ）
+  s.adminPassHash = null; db.staffAccounts = []; db.adminOperationLog = []; db.adminKnownDevices = []; db.adminDeviceAlerts = []; // 次に開いた方が新しい管理パスワードを設定する（譲渡用リセットと同じ）
   s.stripeSecretKey = '';
   s.stripeTerminalEnabled = false; s.stripeTerminalReaderId = ''; s.stripeTerminalLocationId = '';
   s.cloudPrnt = defaultCloudPrntSettings();
@@ -8127,6 +8270,8 @@ route('POST', '/api/admin/register/sale/:id/void', async (req, res, p) => {
     o.stripeRefundId = refund.id;
     o.refundedAt = new Date().toISOString();
   }
+  // 返金待ちの間に別のスタッフが取消済みなら、ポイント・在庫を二重に戻さない（§155）
+  if (o.status === 'キャンセル') return send(res, 409, { ok: false, code: 'conflict', error: 'この店頭販売は既に取消済みです' });
   restoreStock(o);
   o.status = 'キャンセル';
   o.voidedAt = new Date().toISOString();
@@ -10725,7 +10870,7 @@ const server = http.createServer(async (req, res) => {
             logAdminOperation(actor, req.method, pathname, 403, 'スタッフ権限外のため拒否');
             return send(res, 403, { ok: false, error: 'スタッフは設定変更・キー・データ削除ができません（オーナーのみ）' });
           }
-          if (actor && req.method !== 'GET') res.on('finish', () => logAdminOperation(actor, req.method, pathname, res.statusCode, ''));
+          if (actor && req.method !== 'GET') res.on('finish', () => logAdminOperation(actor, req.method, pathname, res.statusCode, req.adminLogNote || ''));
         }
         await r.handler(req, res, params); return; }
     }
