@@ -677,6 +677,7 @@ function defaultDB() {
       stripeTerminalLocationId: '', // リーダーの所在地ID（tml_…）
       adminPassHash: null, orderSeq: 0, memberSeq: 0, // 会員番号の連番カウンタ（退会しても戻さない）
       productBarcodeSeq: 0, // 商品バーコードの連番カウンタ（商品を削除しても戻さない）
+      couponBarcodeSeq: 0, // クーポンバーコード（K…）の連番カウンタ（削除しても戻さない・§163）
       /* ポイント：店頭（会員証バーコード）でもオンライン注文でも付与・使用できる。
          付与モデルは「対象額 pointEarnAmount 円ごとに pointEarnPoints ポイント」（端数切り捨て）。
          初期値は有効・300円=1ポイント。オンライン付与・オンライン利用はそれぞれ初期値有効。
@@ -707,6 +708,8 @@ function defaultDB() {
     rankTiers: defaultRankTiers(), // 会員ランク設定（管理画面で変更可。譲渡用リセットで初期値に戻る）
     products: [], orders: [], members: [], sessions: [], auctions: [], lotteries: [], notices: [], pointLedger: [], printJobs: [], cashEntries: [], // レジ現金の記録（店頭現金販売・補充・引き出しの金種。店舗管理のみ・§131）
     purchaseReceipts: [], inquiries: [], additionalCharges: [], // 追加請求（注文への追加分請求。公開APIには出さない） // お問い合わせ・店舗からのメッセージ（サイト内完結・メール送信なし。公開APIには出さない） // レシート保管（仕入／備品。店舗管理のみ。公開API・お客様画面には出さない）
+    coupons: [], couponUsages: [], // クーポン（バーコードK…）と使用履歴（§163。公開APIには出さない）
+    lotteryCampaigns: [], lotteryDraws: [], // 店頭抽選キャンペーンと抽選履歴（§164）
     labelHistory: [], // ラベル印刷記録の変更履歴（「一つ戻る」用・直近20件。店舗管理のみ）
  emailLog: [], // メール通知の送信ログ（直近20件。店舗管理のみ）
  pendingRegistrations: [], // 会員登録の仮登録（認証コード待ち。パスワードはハッシュのみ・30分で失効）
@@ -1318,13 +1321,72 @@ function ensureStaffAccounts(){
   if(!Array.isArray(db.adminOperationLog)) db.adminOperationLog=[];
   return db.staffAccounts;
 }
-function staffView(s){return {id:s.id,name:s.name,enabled:s.enabled!==false,createdAt:s.createdAt||'',lastLoginAt:s.lastLoginAt||null};}
+const STAFF_PERMISSIONS=[
+  {key:'orders',label:'注文対応・追加請求'},
+  {key:'products',label:'商品登録・編集・在庫変更'},
+  {key:'price',label:'価格変更・値下げ'},
+  {key:'register',label:'店頭レジ・現金'},
+  {key:'messages',label:'メッセージ・問い合わせ対応'},
+  {key:'auctions',label:'オークション・抽選'},
+  {key:'receipts',label:'仕入レシート保管'},
+  {key:'records',label:'売上記録・履歴印刷'},
+  {key:'points',label:'会員ポイント付与・調整'},
+  {key:'print',label:'ラベル・プリンター印刷'},
+  {key:'notices',label:'お知らせ編集'},
+  {key:'analytics',label:'売上集計の閲覧'},
+  {key:'linkPublish',label:'連携商品の公開・非公開'},
+  {key:'coupons',label:'クーポン管理'},
+  {key:'storeLottery',label:'店頭抽選管理'},
+];
+/* 既存スタッフ（permissions未設定）は今までの日常業務どおり全部可 */
+const STAFF_DEFAULT_PERMISSIONS=STAFF_PERMISSIONS.map(p=>p.key);
+function staffPermissionsOf(st){
+  if(!st||!Array.isArray(st.permissions)) return STAFF_DEFAULT_PERMISSIONS.slice();
+  const valid=new Set(STAFF_PERMISSIONS.map(p=>p.key));
+  return st.permissions.filter(k=>valid.has(k));
+}
+function actorHasPerm(actor,key){
+  if(!actor) return false;
+  if(actor.role==='owner') return true;
+  return Array.isArray(actor.permissions)&&actor.permissions.includes(key);
+}
+/* 管理API→必要な権限。nullは権限チェックなし（閲覧系・共通操作）。
+   設定変更・キー・削除等のオーナー専用は staffForbidden 側で従来どおり止める */
+function permissionForAdminApi(method,path){
+  if(method==='GET'){
+    if(/^\/api\/admin\/analytics(\/|$)/.test(path)) return 'analytics';
+    if(/^\/api\/admin\/purchase-receipts(\/|$)/.test(path)) return 'receipts';
+    return null;
+  }
+  if(/^\/api\/admin\/link\/products\/[^/]+\/(publish|unpublish)$/.test(path)) return 'linkPublish';
+  if(/^\/api\/admin\/products\/[^/]+\/price$/.test(path)) return 'price';
+  if(/^\/api\/admin\/products\/markdown(\/undo)?$/.test(path)) return 'price';
+  if(/^\/api\/admin\/products(\/|$)/.test(path)) return 'products';
+  if(/^\/api\/admin\/orders\/sales-record-printed$/.test(path)) return 'records';
+  if(/^\/api\/admin\/orders\/[^/]+\/(status|packed|shipping-receipts)$/.test(path)) return 'orders';
+  if(/^\/api\/admin\/orders\/[^/]+\/additional-charges$/.test(path)) return 'orders';
+  if(/^\/api\/admin\/additional-charges\/[^/]+\/(cancel|mark-paid)$/.test(path)) return 'orders';
+  if(/^\/api\/admin\/register(\/|$)/.test(path)) return 'register';
+  if(/^\/api\/admin\/cash-register\/(entries|payout|sale)$/.test(path)) return 'register';
+  if(/^\/api\/admin\/cloudprnt\/open-drawer$/.test(path)) return 'register';
+  if(/^\/api\/admin\/(inquiries|messages)(\/|$)/.test(path)) return 'messages';
+  if(/^\/api\/admin\/(auctions|lotteries)(\/|$)/.test(path)) return 'auctions';
+  if(/^\/api\/admin\/purchase-receipts(\/|$)/.test(path)) return 'receipts';
+  if(/^\/api\/admin\/members\/[^/]+\/points$/.test(path)) return 'points';
+  if(/^\/api\/admin\/notices(\/|$)/.test(path)) return 'notices';
+  if(/^\/api\/admin\/coupons(\/|$)/.test(path)) return 'coupons';
+  if(/^\/api\/admin\/lottery(-campaigns)?(\/|$)/.test(path)) return 'storeLottery';
+  if(/^\/api\/admin\/cloudprnt\/(print-[a-z-]+|jobs\/[^/]+\/(cancel|reprint))$/.test(path)) return 'print';
+  if(/^\/api\/admin\/labels\/(mark-printed|undo)$/.test(path)) return 'print';
+  return null;
+}
+function staffView(s){return {id:s.id,name:s.name,enabled:s.enabled!==false,createdAt:s.createdAt||'',lastLoginAt:s.lastLoginAt||null,permissions:staffPermissionsOf(s)};}
 function adminActorOf(req){
   const s=getSession(req,'admin'); if(!s) return null;
   if(!s.ownerId||s.ownerId==='admin'||s.ownerId==='owner') return {role:'owner',id:'owner',name:'オーナー'};
   const st=ensureStaffAccounts().find(x=>x.id===s.ownerId);
   if(!st||st.enabled===false) return null;
-  return {role:'staff',id:st.id,name:st.name};
+  return {role:'staff',id:st.id,name:st.name,permissions:staffPermissionsOf(st)};
 }
 function logAdminOperation(actor,method,path,status,note){
   try{
@@ -1420,21 +1482,24 @@ function adminKnownDevicesView(){
     .map(d=>({actorRole:d.actorRole,actorName:d.actorName,uaSummary:adminUaSummary(d.ua),firstSeenAt:d.firstSeenAt,lastSeenAt:d.lastSeenAt}));
 }
 /* スタッフに禁止する操作：設定変更・キー・データ削除・スタッフ管理・リセット類 */
-function staffForbidden(method,path){
+function staffForbidden(method,path,actor){
   if(method==='DELETE') return true; /* 削除系はすべてオーナーのみ */
-  if(/^\/api\/admin\/(staff|change-password|transfer-reset|duplicate-reset|clone-reset|selective-delete)(\/|$)/.test(path)) return true;
+  if(/^\/api\/admin\/(staff|change-password|transfer-reset|duplicate-reset|clone-reset|selective-delete|maintenance|security)(\/|$)/.test(path)) return true;
   if(/^\/(api\/admin)\/(settings|rank-tiers|shop-icon)(\/|$)/.test(path)&&method!=='GET') return true;
   if(/^\/api\/admin\/(email|link|stripe|cloudprnt|cash-register)(\/|$)/.test(path)){
     /* 日常業務（印刷・レジ開く・金種記録・連携在庫の公開切替）は可、設定・キーは不可 */
     if(method==='GET') return /^\/api\/admin\/(email|link|stripe)(\/|$)/.test(path);
     if(/^\/api\/admin\/cloudprnt\/(open-drawer|print-[a-z-]+)$/.test(path)) return false;
     if(/^\/api\/admin\/cash-register\/(entries|payout|sale)$/.test(path)) return false;
-    if(/^\/api\/admin\/link\/products\/[^/]+\/(publish|unpublish)$/.test(path)) return false;
+    if(/^\/api\/admin\/link\/products\/[^/]+\/(publish|unpublish)$/.test(path)) return !actorHasPerm(actor,'linkPublish');
     return true;
   }
   if(/^\/api\/admin\/(delivery-methods)(\/|$)/.test(path)&&method!=='GET') return true;
   if(/bulk-delete$/.test(path)) return true;
   if(/^\/api\/admin\/labels\/reset$/.test(path)) return true;
+  /* スタッフごとの権限（§160）：必要な権限が無ければ止める */
+  const needPerm=permissionForAdminApi(method,path);
+  if(needPerm&&!actorHasPerm(actor,needPerm)) return true;
   return false;
 }
 function needOwner(req,res){
@@ -1443,6 +1508,23 @@ function needOwner(req,res){
   if(a.role!=='owner'){send(res,403,{ok:false,error:'この操作はオーナーのみできます'});return null;}
   req.adminActor=a; return a;
 }
+/* ---- メンテナンス停止（§162）：オーナーがすぐサイトを止められる ----
+   止めている間：お客様画面はメンテナンス中表示、申込・注文・登録等の
+   書き込みは503で止める。管理画面はオーナーだけ入れて解除できる
+   （スタッフはログインも管理APIも不可）。データは消えない */
+function maintenanceState(){
+  const m=(db.settings&&db.settings.maintenance)||{};
+  return {enabled:m.enabled===true,message:String(m.message||'ただいまメンテナンス中です。しばらくお待ちください。').slice(0,300),
+    since:m.since||null};
+}
+function setMaintenance(enabled,message){
+  db.settings.maintenance={enabled:!!enabled,
+    message:String(message||'ただいまメンテナンス中です。しばらくお待ちください。').slice(0,300),
+    since:enabled?new Date().toISOString():null};
+  saveDB();
+  return maintenanceState();
+}
+
 
 /* ---- HTTP helpers ---- */
 /* 速度改善（両サイト共通方針・DESIGN.md §42）：HTMLとJSON APIは
@@ -2192,6 +2274,7 @@ function forceCancelUnpaidOrder(order, kind) {
   if (!isUnpaidOnlineOrder(order) || isAuctionOrder(order)) return false;
   restoreStock(order); // 未払いの間は通常減らしていないため、通常は何もしない（二重に戻さない）
   restoreOrderPointsUsed(order, '注文キャンセル'); // 未払い注文で確保していた利用ポイントを返す
+  releaseCouponUsage(order); // クーポンの使用回数も戻す（§163）
   order.status = 'キャンセル';
   order.autoCancelled = true;
   order.cancelledAt = new Date().toISOString();
@@ -3918,6 +4001,7 @@ function formatJstDateTime(iso) {
 function orderPaymentLabel(o) {
   if (o.channel === 'store') return o.paymentMethod || '現金';
   if (o.payMethod === 'points') return 'ポイント払い';
+  if (o.payMethod === 'coupon') return 'クーポン割引で0円';
   return o.payMethod === 'stripe' ? 'クレジットカード払い' : '銀行振込等';
 }
 function orderMemberNumberOf(o) {
@@ -3954,6 +4038,7 @@ function buildOrderReceipt(order, opts) {
   if (yen(o.shippingFee) > 0) b.amount('送料' + (o.deliveryMethodName ? '（' + o.deliveryMethodName + '）' : ''), starYen(o.shippingFee));
   if (deliveryTimeSlotText(o)) b.line(deliveryTimeSlotText(o), { bold: true }); // 送り状作成時の見落とし防止（明細レシートのみ）
   if (yen(o.packingFee) > 0) b.amount('梱包料金', starYen(o.packingFee));
+  if (orderCouponDiscount(o) > 0) b.amount('クーポン割引' + (o.coupon && o.coupon.name ? '（' + o.coupon.name + '）' : ''), '-' + starYen(orderCouponDiscount(o)));
   if (orderPointsUsed(o) > 0) b.amount(`ポイント利用（${orderPointsUsed(o).toLocaleString('ja-JP')}ポイント）`, '-' + starYen(orderPointsUsed(o)));
   // 支払い済みの追加請求（送料差額等）も明細と合計に含める
   const paidChargesR = additionalChargesOfOrder(o.id).filter((c) => c.status === 'paid');
@@ -4013,6 +4098,7 @@ function buildOrderInvoice(order, opts) {
   if (orderPointsOnlyPoints(o) > 0) b.amount('ポイント限定商品（交換）', orderPointsOnlyPoints(o).toLocaleString('ja-JP') + 'ポイント');
   if (yen(o.shippingFee) > 0) b.amount('送料' + (o.deliveryMethodName ? '（' + o.deliveryMethodName + '）' : ''), starYen(o.shippingFee));
   if (yen(o.packingFee) > 0) b.amount('梱包料金', starYen(o.packingFee));
+  if (orderCouponDiscount(o) > 0) b.amount('クーポン割引' + (o.coupon && o.coupon.name ? '（' + o.coupon.name + '）' : ''), '-' + starYen(orderCouponDiscount(o)));
   if (orderPointsUsed(o) > 0) b.amount(`ポイント利用（${orderPointsUsed(o).toLocaleString('ja-JP')}ポイント）`, '-' + starYen(orderPointsUsed(o)));
   // 支払い済みの追加請求（送料差額等）も明細と合計に含める（金額は税込として扱う）
   const paidChargesI = additionalChargesOfOrder(o.id).filter((c) => c.status === 'paid');
@@ -4064,6 +4150,261 @@ function buildCloudPrntTest(role) {
   b.cut();
   return b.build();
 }
+
+/* ---- クーポン（§163）：バーコード（K＋6桁連番＋チェックデジット）で使う割引 ----
+   名刺・チラシに印刷して店頭で見せる／レジでスキャンするのが主で、オンラインは
+   バーコード番号の入力でも使える。割引は対象商品の小計に対して金額または％。
+   計算順序：商品小計 → クーポン割引 → ポイント利用（上限％はクーポン後の小計基準）
+   → 送料・梱包料金（クーポン・ポイントの対象外）→ 消費税（割引後の税別分）。
+   送料無料の判定は従来どおり割引前の商品小計で行う。合計はマイナスにならない。
+   使用は注文確定時に確保し（未払いでも回数を数える）、キャンセル・店頭取消で戻す */
+function ensureCoupons() {
+  if (!Array.isArray(db.coupons)) db.coupons = [];
+  if (!Array.isArray(db.couponUsages)) db.couponUsages = [];
+  if (!Number.isInteger(db.settings.couponBarcodeSeq) || db.settings.couponBarcodeSeq < 0) db.settings.couponBarcodeSeq = 0;
+  return db.coupons;
+}
+function formatCouponBarcode(seq) {
+  const digits = String(seq).padStart(6, '0');
+  return 'K' + digits + memberNumberCheckDigit(digits);
+}
+function isValidCouponBarcode(v) {
+  if (typeof v !== 'string' || !/^K\d{7,}$/.test(v)) return false;
+  return v.slice(-1) === memberNumberCheckDigit(v.slice(1, -1));
+}
+function nextCouponBarcode() {
+  ensureCoupons();
+  let num;
+  do {
+    db.settings.couponBarcodeSeq += 1;
+    num = formatCouponBarcode(db.settings.couponBarcodeSeq);
+  } while (db.coupons.some((c) => c.barcode === num));
+  return num;
+}
+function findCouponByBarcode(raw) {
+  ensureCoupons();
+  const code = normalizeScanCode(raw);
+  if (!code) return null;
+  return db.coupons.find((c) => c.barcode === code) || null;
+}
+function couponUsageCount(couponId, memberId) {
+  ensureCoupons();
+  return db.couponUsages.filter((u) => u.couponId === couponId && u.status === 'used'
+    && (memberId === undefined || u.memberId === memberId)).length;
+}
+function couponDiscountLabel(c) {
+  return c.discountType === 'percent' ? c.discountValue + '%引き' : yen(c.discountValue).toLocaleString('ja-JP') + '円引き';
+}
+function couponAudienceLabel(c) {
+  if (c.audience === 'member') return '会員のみ';
+  if (c.audience === 'rankMin' || c.audience === 'rankOnly') {
+    const t = rankTiersView().find((x) => x.id === c.rankTierId);
+    const name = t ? rankDisplayName(t) : '指定ランク';
+    return c.audience === 'rankMin' ? name + '以上' : name + 'のみ';
+  }
+  return '全員';
+}
+function couponTargetLabel(c) {
+  if (c.targetType === 'category') return 'カテゴリ「' + (c.targetCategory || '') + '」の商品';
+  if (c.targetType === 'product') {
+    const names = (c.targetProductIds || []).map((id) => {
+      const pr = db.products.find((x) => x.id === id);
+      return pr ? pr.name : null;
+    }).filter(Boolean);
+    return names.length ? '対象商品（' + names.join('・') + '）' : '対象商品';
+  }
+  return '全商品';
+}
+function couponAdminView(c) {
+  const usages = ensureCoupons() && db.couponUsages.filter((u) => u.couponId === c.id);
+  return { ...c, usedCount: couponUsageCount(c.id),
+    discountLabel: couponDiscountLabel(c), audienceLabel: couponAudienceLabel(c), targetLabel: couponTargetLabel(c),
+    usages: usages.slice().sort((a, b) => String(b.usedAt).localeCompare(String(a.usedAt))).slice(0, 200) };
+}
+/* クーポン入力の検証・正規化。base があれば部分更新（未指定は既存値） */
+function parseCouponBody(b, base) {
+  const pick = (k, dflt) => (b[k] !== undefined ? b[k] : (base ? base[k] : dflt));
+  const name = String(pick('name', '') || '').trim().slice(0, 60);
+  if (!name) return { error: 'クーポン名を入力してください（例：オープン記念10%引き）' };
+  const discountType = pick('discountType', 'amount') === 'percent' ? 'percent' : 'amount';
+  const discountValue = Number(pick('discountValue', 0));
+  if (!Number.isInteger(discountValue) || discountValue < 1
+    || (discountType === 'percent' && discountValue > 100) || discountValue > 9999999) {
+    return { error: discountType === 'percent' ? '割引率は1〜100%の整数で入力してください' : '割引額は1円以上の整数で入力してください' };
+  }
+  const intOr0 = (k, max) => {
+    const v = pick(k, 0);
+    if (v === '' || v === null || v === undefined) return 0;
+    const n = Number(v);
+    return Number.isInteger(n) && n >= 0 && n <= max ? n : -1;
+  };
+  const maxDiscount = intOr0('maxDiscount', 9999999);
+  const usageLimitTotal = intOr0('usageLimitTotal', 999999);
+  const usageLimitPerMember = intOr0('usageLimitPerMember', 9999);
+  const minSubtotal = intOr0('minSubtotal', 99999999);
+  if (maxDiscount < 0 || usageLimitTotal < 0 || usageLimitPerMember < 0 || minSubtotal < 0) {
+    return { error: '上限・最低購入金額は0以上の整数で入力してください（0＝制限なし）' };
+  }
+  const dateOrEmpty = (k) => {
+    const v = String(pick(k, '') || '').trim();
+    if (!v) return '';
+    return /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v + 'T00:00:00+09:00')) ? v : null;
+  };
+  const startsAt = dateOrEmpty('startsAt'), expiresAt = dateOrEmpty('expiresAt');
+  if (startsAt === null || expiresAt === null) return { error: '有効期間の日付が不正です' };
+  if (startsAt && expiresAt && startsAt > expiresAt) return { error: '有効期間の開始日が終了日より後になっています' };
+  const audience = ['all', 'member', 'rankMin', 'rankOnly'].includes(pick('audience', 'all')) ? pick('audience', 'all') : 'all';
+  let rankTierId = String(pick('rankTierId', '') || '');
+  if (audience === 'rankMin' || audience === 'rankOnly') {
+    if (!rankTiersView().some((t) => t.id === rankTierId)) return { error: '対象ランクを選んでください' };
+  } else rankTierId = '';
+  const targetType = ['all', 'category', 'product'].includes(pick('targetType', 'all')) ? pick('targetType', 'all') : 'all';
+  const targetCategory = targetType === 'category' ? String(pick('targetCategory', '') || '').trim().slice(0, 60) : '';
+  if (targetType === 'category' && !targetCategory) return { error: '対象カテゴリを入力してください' };
+  let targetProductIds = [];
+  if (targetType === 'product') {
+    const raw = pick('targetProductIds', []);
+    if (!Array.isArray(raw) || !raw.length) return { error: '対象商品を選んでください' };
+    targetProductIds = [...new Set(raw.filter((id) => typeof id === 'string' && db.products.some((x) => x.id === id)))].slice(0, 200);
+    if (!targetProductIds.length) return { error: '対象商品が見つかりません' };
+  }
+  const channels = ['both', 'online', 'store'].includes(pick('channels', 'both')) ? pick('channels', 'both') : 'both';
+  /* 配布方法（§163）：紙・画像で配るか、アプリ（マイページ）配信か、どちらか一方だけ。
+     作成後に変更できない（紙で配ったものがアプリにも出て二重に使える形にしない） */
+  const distribution = base ? (['app','prize'].includes(base.distribution) ? base.distribution : 'paper')
+    : (pick('distribution', 'paper') === 'app' ? 'app' : 'paper');
+  return { fields: { name, discountType, discountValue, maxDiscount, startsAt, expiresAt,
+    usageLimitTotal, usageLimitPerMember, minSubtotal, audience, rankTierId,
+    targetType, targetCategory, targetProductIds, channels, distribution,
+    active: pick('active', true) !== false } };
+}
+/* 対象明細の小計（税別／税込の内訳付き）。items は注文明細形式
+   [{productId, qty, unitPrice, taxMode, pointsOnly}]。ポイント限定商品は対象外 */
+function couponEligibleBase(c, items) {
+  let total = 0, excl = 0;
+  for (const it of items || []) {
+    if (it.pointsOnly) continue;
+    if (c.targetType === 'category' || c.targetType === 'product') {
+      const pr = db.products.find((x) => x.id === it.productId);
+      if (!pr) continue;
+      if (c.targetType === 'category' && (pr.category || '') !== c.targetCategory) continue;
+      if (c.targetType === 'product' && !(c.targetProductIds || []).includes(pr.id)) continue;
+    }
+    const amt = yen(it.unitPrice) * (parseInt(it.qty, 10) || 0);
+    total += amt;
+    if (it.taxMode === 'excl') excl += amt;
+  }
+  return { total, excl, incl: total - excl };
+}
+/* クーポンが使えるか判定し、割引額を返す。使えない場合は理由を返す。
+   ctx: {member, channel:'online'|'store', items, excludeOrderId}
+   excludeOrderId はキャンセルから戻す注文など、その注文自身の使用を数えない場合 */
+function evaluateCoupon(c, ctx) {
+  if (!c) return { error: 'このクーポンバーコードは見つかりませんでした' };
+  if (c.active === false) return { error: 'このクーポンは現在使えません（停止中）' };
+  const todayJst = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  if (c.startsAt && todayJst < c.startsAt) return { error: 'このクーポンは ' + c.startsAt + ' から使えます' };
+  if (c.expiresAt && todayJst > c.expiresAt) return { error: 'このクーポンは期限切れです（' + c.expiresAt + ' まで）' };
+  if (c.channels && c.channels !== 'both' && c.channels !== ctx.channel) {
+    return { error: c.channels === 'store' ? 'このクーポンは店頭でのみ使えます' : 'このクーポンはオンライン注文でのみ使えます' };
+  }
+  const member = ctx.member && !ctx.member.withdrawn ? ctx.member : null;
+  if (c.audience === 'member' && !member) {
+    return { error: ctx.channel === 'store' ? 'このクーポンは会員のみ使えます。会員証を読み取ってください' : 'このクーポンは会員のみ使えます。ログインしてからご注文ください' };
+  }
+  if (c.audience === 'rankMin' || c.audience === 'rankOnly') {
+    const tiers = rankTiersView();
+    const needIdx = tiers.findIndex((t) => t.id === c.rankTierId);
+    const needName = needIdx >= 0 ? rankDisplayName(tiers[needIdx]) : '指定ランク';
+    if (!member) {
+      return { error: 'このクーポンは' + needName + (c.audience === 'rankMin' ? '以上' : 'のみ') + '使えます。'
+        + (ctx.channel === 'store' ? '会員証を読み取ってください' : 'ログインしてからご注文ください') };
+    }
+    const level = rankForMember(member.id, ctx.excludeOrderId).level;
+    if (c.audience === 'rankMin' && needIdx >= 0 && level < needIdx) {
+      return { error: 'このクーポンは' + needName + '以上が対象です（現在のランク：' + rankDisplayName(tiers[level]) + '）' };
+    }
+    if (c.audience === 'rankOnly' && level !== needIdx) {
+      return { error: 'このクーポンは' + needName + 'のみが対象です（現在のランク：' + rankDisplayName(tiers[level]) + '）' };
+    }
+  }
+  const usedTotal = db.couponUsages.filter((u) => u.couponId === c.id && u.status === 'used'
+    && u.orderId !== ctx.excludeOrderId).length;
+  if (c.usageLimitTotal > 0 && usedTotal >= c.usageLimitTotal) {
+    return { error: 'このクーポンは使用上限（' + c.usageLimitTotal + '回）に達しています' };
+  }
+  if (c.usageLimitPerMember > 0) {
+    if (!member) {
+      return { error: 'このクーポンはお一人様 ' + c.usageLimitPerMember + ' 回までのため、'
+        + (ctx.channel === 'store' ? '会員証を読み取ってください' : 'ログインしてからご注文ください') };
+    }
+    const mine = db.couponUsages.filter((u) => u.couponId === c.id && u.status === 'used'
+      && u.memberId === member.id && u.orderId !== ctx.excludeOrderId).length;
+    if (mine >= c.usageLimitPerMember) {
+      return { error: 'このクーポンはお一人様 ' + c.usageLimitPerMember + ' 回までです（すでに ' + mine + ' 回使っています）' };
+    }
+  }
+  const base = couponEligibleBase(c, ctx.items);
+  if (base.total <= 0) {
+    return { error: c.targetType === 'all'
+      ? 'クーポンの対象になる商品がありません'
+      : 'このクーポンの対象商品（' + couponTargetLabel(c) + '）が含まれていません' };
+  }
+  if (c.minSubtotal > 0 && base.total < c.minSubtotal) {
+    return { error: 'このクーポンは対象商品 ' + yen(c.minSubtotal).toLocaleString('ja-JP') + '円以上で使えます（現在 '
+      + base.total.toLocaleString('ja-JP') + '円）' };
+  }
+  let discount = c.discountType === 'percent'
+    ? Math.floor(base.total * c.discountValue / 100)
+    : Math.min(yen(c.discountValue), base.total);
+  if (c.maxDiscount > 0) discount = Math.min(discount, c.maxDiscount);
+  discount = Math.max(0, Math.min(discount, base.total));
+  if (discount < 1) return { error: 'このクーポンの割引額が0円になるため使えません' };
+  const discountOnExcl = base.total > 0 ? Math.round(discount * base.excl / base.total) : 0;
+  return { coupon: c, discount, discountOnExcl, eligibleBase: base.total };
+}
+function couponSnapshot(c, discount) {
+  return { id: c.id, barcode: c.barcode, name: c.name, discountType: c.discountType,
+    discountValue: c.discountValue, discount: yen(discount), distribution: c.distribution === 'app' ? 'app' : 'paper' };
+}
+function recordCouponUsage(c, order, member, discount, channel) {
+  ensureCoupons();
+  const u = { id: uid(), couponId: c.id, barcode: c.barcode, couponName: c.name,
+    orderId: order.id, orderNumber: order.number,
+    memberId: member ? member.id : null, memberNumber: member ? (member.memberNumber || '') : '',
+    customerName: (order.customer && order.customer.name) || '',
+    discount: yen(discount), channel, status: 'used', usedAt: new Date().toISOString(), cancelledAt: null };
+  db.couponUsages.push(u);
+  return u;
+}
+/* 注文キャンセル・店頭取消でクーポン使用を戻す（回数を数え直せるようにする） */
+function releaseCouponUsage(order) {
+  ensureCoupons();
+  let n = 0;
+  for (const u of db.couponUsages) {
+    if (u.orderId === order.id && u.status === 'used') {
+      u.status = 'cancelled'; u.cancelledAt = new Date().toISOString(); n++;
+    }
+  }
+  return n;
+}
+/* キャンセルから戻した注文のクーポン使用を再度確保する。上限に達していたら false */
+function reReserveCouponUsage(order) {
+  ensureCoupons();
+  const mine = db.couponUsages.filter((u) => u.orderId === order.id && u.status === 'cancelled');
+  if (!mine.length) return true;
+  for (const u of mine) {
+    const c = db.coupons.find((x) => x.id === u.couponId);
+    if (!c) continue;
+    if (c.usageLimitTotal > 0 && couponUsageCount(c.id) >= c.usageLimitTotal) return false;
+    if (c.usageLimitPerMember > 0 && u.memberId
+      && couponUsageCount(c.id, u.memberId) >= c.usageLimitPerMember) return false;
+  }
+  for (const u of mine) { u.status = 'used'; u.cancelledAt = null; }
+  return true;
+}
+const orderCouponDiscount = (o) => Math.max(0, parseInt(o && o.couponDiscount, 10) || 0);
+
 
 const routes = [];
 function route(method, pattern, handler) {
@@ -5667,7 +6008,7 @@ route('GET', '/api/public', async (req, res) => {
   processLotteries();
   const s = db.settings;
   send(res, 200, {
-    ok: true,
+    ok: true, maintenance: maintenanceState(),
     shop: { name: s.shopName, icon: imageUrlOrEmpty(s.shopIcon), headerDisplay: headerDisplay(), taxMode: taxModeOf(s.taxMode), address: s.address, hours: s.hours, legal: s.legal, shipFrom: s.shipFrom, originPrefecture: s.originPrefecture || '兵庫県', thankYouMessage: thankYouMessage(), packingNotice: packingNotice(), sisterSiteUrl: linkSettings().peerUrl || '', memberLinkEnabled: linkConfigured() && linkSettings().memberEnabled },
     thankYouMessage: thankYouMessage(), // お礼メッセージ（注文完了画面・注文詳細の表示用）
     packingNotice: packingNotice(), // 梱包についてのお知らせ（注文画面・注文詳細・利用規約・商品詳細の表示用）
@@ -5741,6 +6082,38 @@ route('POST', '/api/member/login', async (req, res) => {
   // 連携開始前の会員・相手とパスワードが違う会員は、ログイン成功時に統一する（最後にログインした側が正）
   if (m.linkSyncHash !== m.passHash) linkEnqueueMemberUpsert(m, 'login');
   send(res, 200, { ok: true, token: createSession('member', m.id), member: memberPublic(m) });
+});
+
+/* アプリ配信クーポン（§163）：マイページに出るのは distribution='app' のものだけ。
+   紙・画像で配るクーポンはここに出ない（排他）。対象ランク・期限・残り回数も返す */
+route('GET', '/api/member/coupons', async (req, res) => {
+  const m = needMember(req, res);
+  if (!m) return;
+  ensureCoupons();
+  const todayJst = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const tiers = rankTiersView();
+  const level = rankForMember(m.id).level;
+  const list = db.coupons.filter((c) => c.distribution === 'app').map((c) => {
+    let reason = '';
+    if (c.active === false) reason = '現在使えません（停止中）';
+    else if (c.startsAt && todayJst < c.startsAt) reason = c.startsAt + ' から使えます';
+    else if (c.expiresAt && todayJst > c.expiresAt) reason = '期限切れです（' + c.expiresAt + ' まで）';
+    else if (c.audience === 'rankMin' || c.audience === 'rankOnly') {
+      const needIdx = tiers.findIndex((t) => t.id === c.rankTierId);
+      if (c.audience === 'rankMin' && needIdx >= 0 && level < needIdx) reason = '対象ランクではありません';
+      if (c.audience === 'rankOnly' && level !== needIdx) reason = '対象ランクではありません';
+    }
+    const mine = couponUsageCount(c.id, m.id);
+    if (!reason && c.usageLimitTotal > 0 && couponUsageCount(c.id) >= c.usageLimitTotal) reason = '使用上限に達しています';
+    if (!reason && c.usageLimitPerMember > 0 && mine >= c.usageLimitPerMember) reason = 'お一人様の使用上限に達しています';
+    return { id: c.id, barcode: c.barcode, name: c.name, discountLabel: couponDiscountLabel(c),
+      audienceLabel: couponAudienceLabel(c), targetLabel: couponTargetLabel(c),
+      minSubtotal: c.minSubtotal || 0, startsAt: c.startsAt || '', expiresAt: c.expiresAt || '',
+      channels: c.channels || 'both', myUsedCount: mine,
+      remainingPerMember: c.usageLimitPerMember > 0 ? Math.max(0, c.usageLimitPerMember - mine) : null,
+      usable: !reason, reason };
+  }).filter((c) => c.reason !== '対象ランクではありません');
+  send(res, 200, { ok: true, coupons: list });
 });
 route('GET', '/api/member/me', async (req, res) => {
   const m = needMember(req, res);
@@ -6328,6 +6701,260 @@ function aggregateOrderEntries(mergedItems) {
   }
   return [...byProduct.values()];
 }
+
+/* クーポンの事前確認（お客様用）：バーコード番号とカート明細で割引額・使えない理由を返す。
+   ここでは使用回数を消費しない（確定は注文時）。会員ランク判定はログイン中の会員で行う */
+/* ---- 店頭抽選キャンペーン（§164）：店に貼ったQRから抽選画面へ直接入り、
+   レシート番号（注文番号 POS-…／EC-…）を入れて1回だけ抽選できる。
+   表示方法は作成時に選ぶ：サイト内表示（public）／QRのみの隠し抽選（qr）。
+   QRのみはサイト内一覧・バナーに出さない。金額条件はレジ売上（注文）と照合する */
+function ensureLotteryCampaigns() {
+  if (!Array.isArray(db.lotteryCampaigns)) db.lotteryCampaigns = [];
+  if (!Array.isArray(db.lotteryDraws)) db.lotteryDraws = [];
+  if (!Number.isInteger(db.settings.lotteryPrizeSeq) || db.settings.lotteryPrizeSeq < 0) db.settings.lotteryPrizeSeq = 0;
+  return true;
+}
+function lotteryTodayJst() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+}
+function lotteryDateJst(iso) {
+  if (!iso) return '';
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return '';
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(t));
+}
+function newLotteryCode() {
+  ensureLotteryCampaigns();
+  const chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  for (let i = 0; i < 100; i++) {
+    let code = '';
+    for (let j = 0; j < 6; j++) code += chars[crypto.randomInt(chars.length)];
+    if (!db.lotteryCampaigns.some((c) => c.code === code)) return code;
+  }
+  return uid().slice(0, 6).toUpperCase();
+}
+function parseLotteryCampaignBody(b, base) {
+  const pick = (k, dflt) => (b[k] !== undefined ? b[k] : (base ? base[k] : dflt));
+  const name = String(pick('name', '') || '').trim().slice(0, 60);
+  if (!name) return { error: '抽選名を入力してください（例：オープン記念抽選）' };
+  const prizeName = String(pick('prizeName', '') || '').trim().slice(0, 60);
+  if (!prizeName) return { error: '景品名を入力してください（例：500円引きクーポン）' };
+  const prizeType = ['item', 'couponAmount', 'couponPercent'].includes(pick('prizeType', 'item')) ? pick('prizeType', 'item') : 'item';
+  const prizeValue = Number(pick('prizeValue', 0));
+  if (prizeType !== 'item' && (!Number.isInteger(prizeValue) || prizeValue < 1
+    || (prizeType === 'couponPercent' && prizeValue > 100) || prizeValue > 9999999)) {
+    return { error: prizeType === 'couponPercent' ? 'クーポンの割引率は1〜100%の整数で入力してください' : 'クーポンの割引額は1円以上の整数で入力してください' };
+  }
+  const winPercent = Number(pick('winPercent', 10));
+  if (!Number.isFinite(winPercent) || winPercent < 0 || winPercent > 100) return { error: '当選確率は0〜100%で入力してください' };
+  const intOr0 = (k, max) => {
+    const v = pick(k, 0);
+    if (v === '' || v === null || v === undefined) return 0;
+    const n = Number(v);
+    return Number.isInteger(n) && n >= 0 && n <= max ? n : -1;
+  };
+  const maxWinners = intOr0('maxWinners', 999999);
+  const minPurchase = intOr0('minPurchase', 99999999);
+  const couponValidDays = intOr0('couponValidDays', 3650);
+  if (maxWinners < 0 || minPurchase < 0 || couponValidDays < 0) return { error: '当選数上限・最低購入金額・クーポン有効日数は0以上の整数で入力してください' };
+  const dateOrEmpty = (k) => {
+    const v = String(pick(k, '') || '').trim();
+    if (!v) return '';
+    return /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v + 'T00:00:00+09:00')) ? v : null;
+  };
+  const startsAt = dateOrEmpty('startsAt'), expiresAt = dateOrEmpty('expiresAt');
+  if (startsAt === null || expiresAt === null) return { error: '期間の日付が不正です' };
+  if (startsAt && expiresAt && startsAt > expiresAt) return { error: '開始日が終了日より後になっています' };
+  /* 表示方法は作成時に選ぶ。QRのみ（qr）はサイト内に出さない隠し抽選 */
+  const visibility = pick('visibility', 'qr') === 'public' ? 'public' : 'qr';
+  return { fields: { name, prizeName, prizeType, prizeValue: prizeType === 'item' ? 0 : prizeValue,
+    winPercent, maxWinners, minPurchase, couponValidDays: couponValidDays || 30,
+    startsAt, expiresAt, visibility, active: pick('active', true) !== false } };
+}
+function lotteryCampaignState(c) {
+  const today = lotteryTodayJst();
+  if (c.active === false) return '停止中';
+  if (c.startsAt && today < c.startsAt) return '開始前';
+  if (c.expiresAt && today > c.expiresAt) return '終了';
+  return '開催中';
+}
+function lotteryCampaignAdminView(c) {
+  ensureLotteryCampaigns();
+  const draws = db.lotteryDraws.filter((d) => d.campaignId === c.id);
+  return { ...c, state: lotteryCampaignState(c),
+    drawCount: draws.length, winCount: draws.filter((d) => d.result === 'win').length,
+    draws: draws.slice().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 200) };
+}
+function lotteryCampaignPublicView(c) {
+  return { code: c.code, name: c.name, prizeName: c.prizeName, minPurchase: c.minPurchase || 0,
+    startsAt: c.startsAt || '', expiresAt: c.expiresAt || '', state: lotteryCampaignState(c),
+    shopName: db.settings.shopName || '' };
+}
+function nextPrizeBarcode() {
+  ensureLotteryCampaigns();
+  let num;
+  do {
+    db.settings.lotteryPrizeSeq += 1;
+    const digits = String(db.settings.lotteryPrizeSeq).padStart(6, '0');
+    num = 'W' + digits + memberNumberCheckDigit(digits);
+  } while (db.lotteryDraws.some((d) => d.prizeBarcode === num));
+  return num;
+}
+/* サイト内表示の抽選だけ（QRのみの隠し抽選は出さない） */
+route('GET', '/api/lottery/campaigns', async (req, res) => {
+  ensureLotteryCampaigns();
+  send(res, 200, { ok: true, campaigns: db.lotteryCampaigns
+    .filter((c) => c.visibility === 'public' && lotteryCampaignState(c) === '開催中')
+    .map(lotteryCampaignPublicView) });
+});
+/* QRから直接入る抽選画面用（QRのみ・サイト内表示どちらもコードで開ける） */
+route('GET', '/api/lottery/campaigns/:code', async (req, res, p) => {
+  ensureLotteryCampaigns();
+  const c = db.lotteryCampaigns.find((x) => x.code === String(p.code || '').toUpperCase());
+  if (!c) return send(res, 404, { ok: false, error: 'この抽選は見つかりませんでした' });
+  send(res, 200, { ok: true, campaign: lotteryCampaignPublicView(c) });
+});
+/* 抽選実行：レシート番号（注文番号）を売上と照合し、同じレシートは1回だけ */
+route('POST', '/api/lottery/draw', async (req, res) => {
+  ensureLotteryCampaigns();
+  const b = await readBody(req);
+  const c = db.lotteryCampaigns.find((x) => x.code === String(b.code || '').trim().toUpperCase());
+  if (!c) return send(res, 404, { ok: false, error: 'この抽選は見つかりませんでした' });
+  const state = lotteryCampaignState(c);
+  if (state !== '開催中') return send(res, 400, { ok: false, error: 'この抽選は現在' + state + 'です' });
+  const receiptRaw = String(b.receiptNumber || '').trim().toUpperCase().replace(/[\s　]/g, '');
+  const m = /^(POS|EC)-?(\d{1,6})$/.exec(receiptRaw);
+  if (!m) return send(res, 400, { ok: false, error: 'レシート番号を入力してください（例：POS-000001）' });
+  const orderNumber = m[1] + '-' + m[2].padStart(6, '0');
+  const order = db.orders.find((o) => o.number === orderNumber);
+  if (!order) return send(res, 404, { ok: false, error: 'レシート番号「' + orderNumber + '」の購入が見つかりませんでした。番号をご確認ください' });
+  if (order.status === 'キャンセル' || !order.paid) {
+    return send(res, 400, { ok: false, error: 'このレシートは支払い済みの購入ではないため、抽選できません' });
+  }
+  const total = yen(order.total);
+  if (c.minPurchase > 0 && total < c.minPurchase) {
+    return send(res, 400, { ok: false, error: 'この抽選は' + yen(c.minPurchase).toLocaleString('ja-JP') + '円以上の購入が対象です（このレシートは' + total.toLocaleString('ja-JP') + '円です）' });
+  }
+  const boughtDate = lotteryDateJst(order.paidAt || order.createdAt);
+  if ((c.startsAt && boughtDate < c.startsAt) || (c.expiresAt && boughtDate > c.expiresAt)) {
+    return send(res, 400, { ok: false, error: 'このレシートは抽選期間中の購入ではないため、抽選できません' });
+  }
+  if (db.lotteryDraws.some((d) => d.campaignId === c.id && d.orderId === order.id)) {
+    return send(res, 400, { ok: false, error: 'このレシート番号では既に抽選済みです（1レシート1回まで）' });
+  }
+  const winners = db.lotteryDraws.filter((d) => d.campaignId === c.id && d.result === 'win').length;
+  const win = (c.maxWinners <= 0 || winners < c.maxWinners)
+    && crypto.randomInt(100000) / 1000 < c.winPercent;
+  const draw = { id: uid(), campaignId: c.id, campaignCode: c.code, campaignName: c.name,
+    orderId: order.id, orderNumber, orderTotal: total,
+    memberId: order.memberId || null, result: win ? 'win' : 'lose',
+    prizeName: win ? c.prizeName : '', prizeType: win ? c.prizeType : '',
+    prizeBarcode: '', couponId: '', redeemedAt: null, createdAt: new Date().toISOString() };
+  if (win && c.prizeType === 'item') {
+    draw.prizeBarcode = nextPrizeBarcode();
+  } else if (win) {
+    /* 当選クーポンは1回だけ使えるバーコードをその場で発行する。
+       配布方法 prize はマイページ配信でも紙・画像でもなく、当選画面だけに出る */
+    ensureCoupons();
+    const exp = new Date(Date.now() + (c.couponValidDays || 30) * 86400000);
+    const cpn = { id: uid(), barcode: nextCouponBarcode(),
+      name: c.name + ' 当選クーポン',
+      discountType: c.prizeType === 'couponPercent' ? 'percent' : 'amount',
+      discountValue: c.prizeValue, maxDiscount: 0, startsAt: '',
+      expiresAt: lotteryDateJst(exp.toISOString()),
+      usageLimitTotal: 1, usageLimitPerMember: 0, minSubtotal: 0,
+      audience: 'all', rankTierId: '', targetType: 'all', targetCategory: '',
+      targetProductIds: [], channels: 'both', distribution: 'prize', active: true,
+      createdAt: draw.createdAt, updatedAt: draw.createdAt };
+    db.coupons.push(cpn);
+    draw.prizeBarcode = cpn.barcode;
+    draw.couponId = cpn.id;
+    draw.couponExpiresAt = cpn.expiresAt;
+  }
+  db.lotteryDraws.push(draw);
+  saveDB();
+  send(res, 200, { ok: true, result: draw.result, prizeName: draw.prizeName,
+    prizeType: draw.prizeType, prizeBarcode: draw.prizeBarcode,
+    couponExpiresAt: draw.couponExpiresAt || '', orderNumber, orderTotal: total });
+});
+route('GET', '/api/admin/lottery-campaigns', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  ensureLotteryCampaigns();
+  send(res, 200, { ok: true, campaigns: db.lotteryCampaigns.map(lotteryCampaignAdminView) });
+});
+route('POST', '/api/admin/lottery-campaigns', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  const parsed = parseLotteryCampaignBody(b, null);
+  if (parsed.error) return send(res, 400, { ok: false, error: parsed.error });
+  const now = new Date().toISOString();
+  const c = { id: uid(), code: newLotteryCode(), ...parsed.fields, createdAt: now, updatedAt: now };
+  ensureLotteryCampaigns();
+  db.lotteryCampaigns.push(c);
+  saveDB();
+  send(res, 200, { ok: true, campaign: lotteryCampaignAdminView(c) });
+});
+route('PUT', '/api/admin/lottery-campaigns/:id', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  ensureLotteryCampaigns();
+  const c = db.lotteryCampaigns.find((x) => x.id === p.id);
+  if (!c) return send(res, 404, { ok: false, error: '抽選が見つかりません' });
+  const b = await readBody(req);
+  const parsed = parseLotteryCampaignBody(b, c);
+  if (parsed.error) return send(res, 400, { ok: false, error: parsed.error });
+  Object.assign(c, parsed.fields, { updatedAt: new Date().toISOString() });
+  saveDB();
+  send(res, 200, { ok: true, campaign: lotteryCampaignAdminView(c) });
+});
+route('DELETE', '/api/admin/lottery-campaigns/:id', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  ensureLotteryCampaigns();
+  const idx = db.lotteryCampaigns.findIndex((x) => x.id === p.id);
+  if (idx < 0) return send(res, 404, { ok: false, error: '抽選が見つかりません' });
+  const [removed] = db.lotteryCampaigns.splice(idx, 1);
+  db.lotteryDraws = db.lotteryDraws.filter((d) => d.campaignId !== removed.id);
+  saveDB();
+  send(res, 200, { ok: true });
+});
+/* 景品交換：当選バーコード（W…）を読み取って交換済みにする */
+route('POST', '/api/admin/lottery/redeem', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  ensureLotteryCampaigns();
+  const b = await readBody(req);
+  const code = String(b.barcode || '').trim().toUpperCase().replace(/[\s-]/g, '');
+  const draw = db.lotteryDraws.find((d) => d.prizeBarcode === code && d.result === 'win');
+  if (!draw) return send(res, 404, { ok: false, error: 'この当選バーコードは見つかりませんでした' });
+  if (draw.prizeType !== 'item') {
+    return send(res, 400, { ok: false, error: 'これはクーポンです。レジでクーポンとして読み取ってください' });
+  }
+  if (draw.redeemedAt) return send(res, 400, { ok: false, error: 'この景品は既に交換済みです（' + draw.redeemedAt + '）' });
+  draw.redeemedAt = new Date().toISOString();
+  saveDB();
+  send(res, 200, { ok: true, draw });
+});
+
+route('POST', '/api/coupons/preview', async (req, res) => {
+  const b = await readBody(req);
+  const s = getSession(req, 'member');
+  const m = s ? db.members.find((x) => x.id === s.ownerId) : null;
+  const cpn = findCouponByBarcode(b.couponBarcode || '');
+  if (!cpn) return send(res, 400, { ok: false, error: 'このクーポンバーコードは見つかりませんでした。番号をご確認ください' });
+  const rawItems = Array.isArray(b.items) ? b.items.slice(0, 200) : [];
+  const items = [];
+  for (const it of rawItems) {
+    const pr = db.products.find((x) => x.id === (it && it.productId));
+    if (!pr) continue;
+    const v = findVariant(pr, (it && it.variantId) || '');
+    items.push({ productId: pr.id, qty: Math.max(1, parseInt(it.qty, 10) || 1),
+      unitPrice: pr.pointsOnly ? 0 : variantEffectivePrice(v),
+      taxMode: pr.pointsOnly ? 'incl' : effectiveTaxMode(pr, taxModeOf(db.settings.taxMode)),
+      pointsOnly: !!pr.pointsOnly });
+  }
+  const ev = evaluateCoupon(cpn, { member: m, channel: 'online', items });
+  if (ev.error) return send(res, 400, { ok: false, error: ev.error });
+  send(res, 200, { ok: true, coupon: { barcode: cpn.barcode, name: cpn.name,
+    discountLabel: couponDiscountLabel(cpn), discount: ev.discount, eligibleBase: ev.eligibleBase } });
+});
 route('POST', '/api/orders', async (req, res) => {
   const b = await readBody(req);
   // 抽選当選分の購入期限切れは、繰り上げ処理で専用商品が消える前に理由を返す
@@ -6468,6 +7095,17 @@ route('POST', '/api/orders', async (req, res) => {
   // 送料無料の条件を満たしても梱包料金は請求する。内訳もスナップショット保存する
   const { packingFee, breakdown: packingBreakdown } = packingForOrder(method,
     aggregateOrderEntries(mergedItems));
+  /* クーポン（§163）：バーコード番号で指定。割引は対象商品小計に対して先に引き、
+     ポイント利用の上限％はクーポン後の小計を基準にする。使えない理由はそのまま返す */
+  let couponEval = null;
+  const couponBarcodeIn = String(b.couponBarcode || '').trim();
+  if (couponBarcodeIn) {
+    const cpn = findCouponByBarcode(couponBarcodeIn);
+    if (!cpn) return send(res, 400, { ok: false, error: 'このクーポンバーコードは見つかりませんでした。番号をご確認ください' });
+    couponEval = evaluateCoupon(cpn, { member: m, channel: 'online', items });
+    if (couponEval.error) return send(res, 400, { ok: false, error: couponEval.error });
+  }
+  const couponDiscount = couponEval ? couponEval.discount : 0;
   /* ポイント利用（会員のみ・1ポイント=1円）：商品小計に対する上限%まで。
      送料・梱包料金には使えない。値引きは税別／税込明細へ金額比で按分し、
      税別分だけ課税対象額を減らして消費税を計算し直す。
@@ -6500,9 +7138,9 @@ route('POST', '/api/orders', async (req, res) => {
     if (pointsUsed < pointSettings.redeemMin) {
       return send(res, 400, { ok: false, error: `ポイントは${pointSettings.redeemMin.toLocaleString('ja-JP')}ポイントから使えます` });
     }
-    const maxByPercent = Math.floor(subtotal * pointSettings.redeemMaxPercent / 100);
+    const maxByPercent = Math.floor(Math.max(0, subtotal - couponDiscount) * pointSettings.redeemMaxPercent / 100);
     if (pointsUsed > maxByPercent) {
-      return send(res, 400, { ok: false, error: `この注文で使えるポイントは商品小計の${pointSettings.redeemMaxPercent}%まで（最大 ${maxByPercent.toLocaleString('ja-JP')} ポイント）です` });
+      return send(res, 400, { ok: false, error: `この注文で使えるポイントはクーポン割引後の商品小計の${pointSettings.redeemMaxPercent}%まで（最大 ${maxByPercent.toLocaleString('ja-JP')} ポイント）です` });
     }
     const balance = pointBalanceOf(m.id) - pointsOnlyPoints;
     if (pointsUsed > balance) {
@@ -6511,9 +7149,13 @@ route('POST', '/api/orders', async (req, res) => {
   }
   const exclItemBase = items.reduce((sum, it) => sum + (it.taxMode === 'excl' ? it.unitPrice * it.qty : 0), 0);
   const inclItemBase = subtotal - exclItemBase;
-  const pointsOnExcl = subtotal > 0 ? Math.round(pointsUsed * exclItemBase / subtotal) : 0;
-  const discountedExclBase = Math.max(0, exclItemBase - pointsOnExcl);
-  const discountedInclBase = Math.max(0, inclItemBase - (pointsUsed - pointsOnExcl));
+  const couponOnExcl = couponEval ? couponEval.discountOnExcl : 0;
+  const afterCouponExcl = Math.max(0, exclItemBase - couponOnExcl);
+  const afterCouponIncl = Math.max(0, inclItemBase - (couponDiscount - couponOnExcl));
+  const afterCouponTotal = afterCouponExcl + afterCouponIncl;
+  const pointsOnExcl = afterCouponTotal > 0 ? Math.round(pointsUsed * afterCouponExcl / afterCouponTotal) : 0;
+  const discountedExclBase = Math.max(0, afterCouponExcl - pointsOnExcl);
+  const discountedInclBase = Math.max(0, afterCouponIncl - (pointsUsed - pointsOnExcl));
   // 消費税：ポイント利用後の税別明細＋（全体設定が税別なら送料＋梱包料金）を課税対象として10%（切り捨て）を1回だけ加える。
   // 区分サマリー・課税対象額・税額をスナップショットとして保存し、後から設定を変えても過去の注文は変わらない
   const discountedItems = items.map((it) => ({ ...it }));
@@ -6534,9 +7176,9 @@ route('POST', '/api/orders', async (req, res) => {
      税込明細はそのまま、税別明細は利用後の額＋その分の消費税（切り捨て）。
      送料・梱包料金は対象に含めない */
   const pointsEarnBase = discountedInclBase + discountedExclBase + Math.floor(discountedExclBase / 10);
-  const orderTotal = subtotal - pointsUsed + shippingFee + packingFee + taxAmount;
-  if ((pointsUsed + pointsOnlyPoints) > 0 && stripeEnabled() && orderTotal > 0 && orderTotal < 50) {
-    return send(res, 400, { ok: false, error: 'カード決済は50円からです。使用ポイントを減らして合計を50円以上にするか、ポイントで全額（送料・梱包料金含む）をお支払いください' });
+  const orderTotal = Math.max(0, subtotal - couponDiscount - pointsUsed + shippingFee + packingFee + taxAmount);
+  if ((pointsUsed + pointsOnlyPoints + couponDiscount) > 0 && stripeEnabled() && orderTotal > 0 && orderTotal < 50) {
+    return send(res, 400, { ok: false, error: 'カード決済は50円からです。使用ポイントを減らして合計を50円以上にするか、クーポン・ポイントで全額（送料・梱包料金含む）をお支払いください' });
   }
   db.settings.orderSeq += 1;
   const order = {
@@ -6551,12 +7193,15 @@ route('POST', '/api/orders', async (req, res) => {
     parcelTotalQty: sizeUp.totalQty, parcelSizeUnits: sizeUp.units, parcelSmallQty: sizeUp.smallQty, parcelSmallUnits: sizeUp.smallUnits, effectiveParcelSize: sizeUp.effectiveSize,
     subtotal, shippingFee, packingFee, packingBreakdown, taxMode, taxableBase, taxAmount,
     pointsUsed, pointsDiscount: pointsUsed, pointsOnlyPoints, pointsEarnBase,
+    coupon: couponEval ? couponSnapshot(couponEval.coupon, couponDiscount) : null, couponDiscount,
     onlinePointsEligible: !!m, pointsEarnSnapshot: pointsEarnSnapshot(m),
     pointsGranted: 0, pointEntryId: null, pointsUsedEntryId: null,
     pointsUsedRestoredAt: null, pointsGrantRevokedAt: null,
     total: orderTotal,
     status: '注文受付',
-    payMethod: (orderTotal === 0 && (pointsUsed + pointsOnlyPoints) > 0) ? 'points' : (stripeEnabled() ? 'stripe' : 'order-only'),
+    payMethod: (orderTotal === 0 && (pointsUsed + pointsOnlyPoints) > 0) ? 'points'
+      : (orderTotal === 0 && couponDiscount > 0) ? 'coupon'
+      : (stripeEnabled() ? 'stripe' : 'order-only'),
     paid: false, paidAt: null, stripeSessionId: null, stockDeducted: false,
     cancelReason: '', cancelledAt: null, autoCancelled: false,
     refundRequired: false, refundError: '', refundedAt: null,
@@ -6574,9 +7219,11 @@ route('POST', '/api/orders', async (req, res) => {
     const entry = addPointEntry(m, 'use', -(pointsUsed + pointsOnlyPoints), null, memo, null);
     order.pointsUsedEntryId = entry.id;
   }
-  /* 合計0円（ポイントで商品代金・送料・梱包料金・消費税まで全額支払い）の注文は
+  // クーポン使用は注文確定時に確保する（未払いの間も回数を数え、二重使用を防ぐ）
+  if (couponEval) recordCouponUsage(couponEval.coupon, order, m, couponDiscount, 'online');
+  /* 合計0円（ポイント・クーポンで商品代金・送料・梱包料金・消費税まで全額支払い）の注文は
      Stripeを通さず、その場で支払い済みにして在庫を減らし、ポイントも付与する */
-  const zeroTotalPaid = order.total === 0 && (pointsUsed + pointsOnlyPoints) > 0;
+  const zeroTotalPaid = order.total === 0 && (pointsUsed + pointsOnlyPoints + couponDiscount) > 0;
   if (zeroTotalPaid) {
     order.paid = true;
     order.paidAt = new Date().toISOString();
@@ -7056,6 +7703,9 @@ route('POST', '/api/admin/setup', async (req, res) => {
 });
 route('POST', '/api/admin/login', async (req, res) => {
   const b = await readBody(req);
+  if (b.staffId && maintenanceState().enabled) {
+    return send(res, 503, { ok: false, maintenance: true, error: 'メンテナンス中のため、スタッフはログインできません（オーナーのみ）' });
+  }
   if (b.staffId) {
     const st = ensureStaffAccounts().find((x) => x.id === b.staffId);
     if (!st || st.enabled === false || !verifyPassword(b.password || '', st.passHash)) {
@@ -7063,7 +7713,7 @@ route('POST', '/api/admin/login', async (req, res) => {
       return send(res, 401, { ok: false, error: '名前かパスワードが違います' });
     }
     st.lastLoginAt = new Date().toISOString(); saveDB();
-    const actor = { role: 'staff', id: st.id, name: st.name };
+    const actor = { role: 'staff', id: st.id, name: st.name, permissions: staffPermissionsOf(st) };
     const dev = checkAdminDeviceLogin(req, actor, b.deviceId);
     logAdminOperation(actor, 'POST', '/api/admin/login', 200, dev.note);
     return send(res, 200, { ok: true, token: createSession('admin', st.id), actor });
@@ -7084,7 +7734,7 @@ route('GET', '/api/admin/staff', async (req, res) => {
   const logLimit = Math.min(500, Math.max(1, parseInt(q.get('logLimit'), 10) || 100));
   const log = db.adminOperationLog || [];
   send(res, 200, { ok: true, staff: ensureStaffAccounts().map(staffView), log: log.slice(0, logLimit), logTotal: log.length, logLimit,
-    deviceAlerts: adminDeviceAlertsView(), knownDevices: adminKnownDevicesView(), deviceNotify: deviceNotifyStatus() });
+    deviceAlerts: adminDeviceAlertsView(), knownDevices: adminKnownDevicesView(), deviceNotify: deviceNotifyStatus(), permissionDefs: STAFF_PERMISSIONS });
 });
 /* 新しい端末ログインの未確認通知を確認済みにする／記録済み端末リセット（オーナーのみ、§151） */
 route('POST', '/api/admin/device-alerts/read', async (req, res) => {
@@ -7113,7 +7763,8 @@ route('POST', '/api/admin/staff', async (req, res) => {
   if (!name) return send(res, 400, { ok: false, error: 'スタッフ名を入力してください' });
   if (!b.password || String(b.password).length < 4) return send(res, 400, { ok: false, error: 'パスワードは4文字以上で設定してください' });
   if (ensureStaffAccounts().some((x) => x.name === name)) return send(res, 400, { ok: false, error: '同じ名前のスタッフがいます' });
-  const st = { id: uid(), name, passHash: hashPassword(b.password), enabled: true, createdAt: new Date().toISOString(), lastLoginAt: null };
+  const st = { id: uid(), name, passHash: hashPassword(b.password), enabled: true, createdAt: new Date().toISOString(), lastLoginAt: null,
+    permissions: Array.isArray(b.permissions) ? staffPermissionsOf({ permissions: b.permissions }) : STAFF_DEFAULT_PERMISSIONS.slice() };
   db.staffAccounts.push(st); saveDB();
   send(res, 200, { ok: true, staff: staffView(st) });
 });
@@ -7137,8 +7788,43 @@ route('POST', '/api/admin/staff/:id', async (req, res, p) => {
     if (ensureStaffAccounts().some((x) => x.id !== st.id && x.name === name)) return send(res, 400, { ok: false, error: '同じ名前のスタッフがいます' });
     st.name = name;
   }
+  if (b.permissions !== undefined) {
+    if (!Array.isArray(b.permissions)) return send(res, 400, { ok: false, error: '権限の指定が不正です' });
+    st.permissions = staffPermissionsOf({ permissions: b.permissions });
+    const labels = STAFF_PERMISSIONS.filter((x) => st.permissions.includes(x.key)).map((x) => x.label);
+    req.adminLogNote = 'スタッフ権限変更「' + st.name + '」可：' + (labels.join('、') || 'なし');
+  }
   saveDB();
   send(res, 200, { ok: true, staff: staffView(st) });
+});
+
+/* メンテナンス停止・解除と緊急の強制ログアウト（オーナーのみ、§162） */
+route('GET', '/api/admin/maintenance', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  send(res, 200, { ok: true, maintenance: maintenanceState() });
+});
+route('POST', '/api/admin/maintenance', async (req, res) => {
+  if (!needOwner(req, res)) return;
+  const b = await readBody(req);
+  const st = setMaintenance(b.enabled === true, b.message);
+  req.adminLogNote = st.enabled ? 'サイトをメンテナンス停止（' + st.message.slice(0, 40) + '）' : 'メンテナンス停止を解除';
+  send(res, 200, { ok: true, maintenance: st });
+});
+route('POST', '/api/admin/security/force-logout', async (req, res) => {
+  if (!needOwner(req, res)) return;
+  const b = await readBody(req);
+  const target = ['staff', 'members', 'all'].includes(b.target) ? b.target : null;
+  if (!target) return send(res, 400, { ok: false, error: '対象を指定してください' });
+  const before = db.sessions.length;
+  db.sessions = db.sessions.filter((s) => {
+    if ((target === 'staff' || target === 'all') && s.kind === 'admin' && s.ownerId && s.ownerId !== 'owner' && s.ownerId !== 'admin') return false;
+    if ((target === 'members' || target === 'all') && (s.kind === 'member' || s.kind === 'member-pending')) return false;
+    return true;
+  });
+  const n = before - db.sessions.length;
+  req.adminLogNote = '強制ログアウト（' + (target === 'staff' ? '全スタッフ' : target === 'members' ? '全会員' : 'スタッフ＋会員') + '・' + n + 'セッション）';
+  saveDB();
+  send(res, 200, { ok: true, target, cleared: n });
 });
 /* スタッフ削除（オーナーのみ、§150）：辞めたスタッフ用。アカウントとセッションは即無効になるが、
    操作ログ（adminOperationLog）は消さず、名前もログに残る。無効化は従来どおり別に残す */
@@ -7170,7 +7856,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   const b = await readBody(req);
   if (!verifyPassword(b.currentPassword || '', db.settings.adminPassHash)) return send(res, 401, { ok: false, error: '現在のパスワードが違います' });
   const wipe = b.wipeData === true;
-  db.settings.adminPassHash = null; db.staffAccounts = []; db.adminOperationLog = []; db.adminKnownDevices = []; db.adminDeviceAlerts = [];
+  db.settings.adminPassHash = null; db.staffAccounts = []; if (db.settings) db.settings.maintenance = { enabled: false, message: '', since: null }; db.adminOperationLog = []; db.adminKnownDevices = []; db.adminDeviceAlerts = [];
   // Stripe のキーは所有者が変わるため、データ保持モードでも必ず消去する（次の所有者に残さない）
   db.settings.stripeSecretKey = '';
  resetEmailSettings(); // メール通知のAPIキー・設定・送信ログも所有者に紐付くため必ず消去する
@@ -7229,6 +7915,8 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
     db.inquiries = []; db.settings.inquirySeq = 0; // お問い合わせ・メッセージも全消去（データ保持モードでは店舗の記録として残る）
     db.additionalCharges = []; db.settings.additionalChargeSeq = 0; // 追加請求も全消去（データ保持モードでは店舗の記録として残る）
     db.auctions = []; db.lotteries = []; db.notices = []; // 抽選・応募も全消去（複製先に引き継がない）
+    db.coupons = []; db.couponUsages = []; db.settings.couponBarcodeSeq = 0; // クーポンも全消去（§163）
+    db.lotteryCampaigns = []; db.lotteryDraws = []; db.settings.lotteryPrizeSeq = 0; // 店頭抽選も全消去（§164）
     db.settings.orderSeq = 0;
     db.settings.memberSeq = 0; // 会員を全消去したときだけ連番も初期化（データ保持時は番号・連番とも保持）
     db.settings.productBarcodeSeq = 0; // 商品を全消去したときだけ連番も初期化（データ保持時はバーコード・連番とも保持）
@@ -7308,7 +7996,7 @@ route('POST', '/api/admin/clone-reset', async (req, res) => {
     members: inheritMembers ? 0 : db.members.length,
   };
   /* --- 店舗・秘密情報の消去（設定は触らない） --- */
-  s.adminPassHash = null; db.staffAccounts = []; db.adminOperationLog = []; db.adminKnownDevices = []; db.adminDeviceAlerts = []; // 次に開いた方が新しい管理パスワードを設定する（譲渡用リセットと同じ）
+  s.adminPassHash = null; db.staffAccounts = []; if (db.settings) db.settings.maintenance = { enabled: false, message: '', since: null }; db.adminOperationLog = []; db.adminKnownDevices = []; db.adminDeviceAlerts = []; // 次に開いた方が新しい管理パスワードを設定する（譲渡用リセットと同じ）
   s.stripeSecretKey = '';
   s.stripeTerminalEnabled = false; s.stripeTerminalReaderId = ''; s.stripeTerminalLocationId = '';
   s.cloudPrnt = defaultCloudPrntSettings();
@@ -7334,6 +8022,7 @@ route('POST', '/api/admin/clone-reset', async (req, res) => {
   /* --- 個人・店舗データの消去 --- */
   db.products = []; db.orders = []; db.purchaseReceipts = []; db.inquiries = [];
   db.lotteries = []; db.auctions = []; db.notices = []; db.additionalCharges = [];
+  db.coupons = []; db.couponUsages = []; // クーポンは店舗固有のため複製先に引き継がない（§163）
   db.printJobs = []; db.labelHistory = []; db.markdownHistory = [];
   db.pendingRegistrations = []; db.sessions = []; // 管理・会員セッションとも全て無効化
   if (inheritMembers) {
@@ -7357,7 +8046,8 @@ route('POST', '/api/admin/clone-reset', async (req, res) => {
     db.members = []; db.pointLedger = [];
   }
   /* --- 連番のリセット（会員を引き継ぐときだけ会員番号の連番は戻さない） --- */
-  s.orderSeq = 0; s.productBarcodeSeq = 0; s.inquirySeq = 0;
+  s.orderSeq = 0; s.productBarcodeSeq = 0; s.inquirySeq = 0; s.couponBarcodeSeq = 0; s.lotteryPrizeSeq = 0;
+  db.lotteryCampaigns = []; db.lotteryDraws = [];
   s.additionalChargeSeq = 0; s.printJobSeq = 0;
   if (!inheritMembers) s.memberSeq = 0;
   /* --- 画像ファイル：ランクアイコン以外は全て消す（商品・店舗アイコン・孤立画像含む） --- */
@@ -7783,7 +8473,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
   const adminActor = req.adminActor;
   const s = db.settings;
   send(res, 200, {
-    ok: true, actor: adminActor,
+    ok: true, actor: adminActor, maintenance: maintenanceState(),
     products: (() => { const lm = likeCountsMap(); return db.products.map((p) => adminProduct(p, lm)); })(),
     labelUndo: labelUndoView(),
     markdownUndo: markdownUndoView(),
@@ -7912,7 +8602,18 @@ route('GET', '/api/admin/scan', async (req, res) => {
     if (!m) return send(res, 404, { ok: false, type: 'member', code, error: `会員番号「${code}」の会員は見つかりませんでした` });
     return send(res, 200, { ok: true, type: 'member', code, member: adminMemberView(m) });
   }
-  return send(res, 404, { ok: false, type: 'unknown', code, error: `バーコード「${code}」は商品（P…）でも会員（M…）でもありません` });
+  if (code.startsWith('W')) {
+    ensureLotteryCampaigns();
+    const draw = db.lotteryDraws.find((d) => d.prizeBarcode === code && d.result === 'win');
+    if (!draw) return send(res, 404, { ok: false, type: 'prize', code, error: `当選バーコード「${code}」は見つかりませんでした` });
+    return send(res, 200, { ok: true, type: 'prize', code, draw });
+  }
+  if (code.startsWith('K')) {
+    const cpn = findCouponByBarcode(code);
+    if (!cpn) return send(res, 404, { ok: false, type: 'coupon', code, error: `クーポンバーコード「${code}」のクーポンは見つかりませんでした` });
+    return send(res, 200, { ok: true, type: 'coupon', code, coupon: couponAdminView(cpn) });
+  }
+  return send(res, 404, { ok: false, type: 'unknown', code, error: `バーコード「${code}」は商品（P…）でも会員（M…）でもクーポン（K…）でも当選バーコード（W…）でもありません` });
 });
 /* 店頭レジの支払い方法（現金・カード等は記録のみ。Stripe Terminal は実際に決済する） */
 const STORE_PAYMENT_METHODS = ['現金', 'カード', '電子マネー', 'QRコード決済', 'その他'];
@@ -7979,10 +8680,26 @@ function prepareRegisterSale(b) {
     packSnapshot: packSnapshotOf(prod), // 福袋・オリパの中身明細用（注文時点）
   }));
   const subtotal = items.reduce((sum, it) => sum + it.unitPrice * it.qty, 0);
-  // 消費税はオンライン注文と同じ計算（送料・梱包料金0円。店頭販売に梱包料金は付けない）：
-  // 税別明細の合計に10%（切り捨て）を1回だけ加える
-  const { taxMode, taxableBase, taxAmount } = orderTaxCalc(items, 0, siteTaxMode, 0);
-  return { member, items, subtotal, taxMode, taxableBase, taxAmount, total: subtotal + taxAmount, pointsOnlyPoints };
+  /* クーポン（§163）：レジでバーコードをスキャンして適用する。割引は対象小計から先に引き、
+     消費税は割引後の税別分で計算し直す。使えない理由は会計前に返す */
+  let couponEval = null;
+  const couponBarcodeIn = String(b.couponBarcode || '').trim();
+  if (couponBarcodeIn) {
+    const cpn = findCouponByBarcode(couponBarcodeIn);
+    if (!cpn) return { errorStatus: 404, error: 'このクーポンバーコードは見つかりませんでした' };
+    couponEval = evaluateCoupon(cpn, { member, channel: 'store', items });
+    if (couponEval.error) return { errorStatus: 400, error: couponEval.error };
+  }
+  const couponDiscount = couponEval ? couponEval.discount : 0;
+  const exclBase = items.reduce((sum, it) => sum + (it.taxMode === 'excl' ? it.unitPrice * it.qty : 0), 0);
+  const taxableBase = Math.max(0, exclBase - (couponEval ? couponEval.discountOnExcl : 0));
+  const taxAmount = Math.floor(taxableBase / 10);
+  const hasExcl = items.some((it) => it.taxMode === 'excl');
+  const hasIncl = items.some((it) => it.taxMode !== 'excl');
+  const taxMode = !hasExcl ? 'incl' : (!hasIncl ? 'excl' : 'mixed');
+  return { member, items, subtotal, taxMode, taxableBase, taxAmount,
+    total: Math.max(0, subtotal - couponDiscount + taxAmount), pointsOnlyPoints,
+    coupon: couponEval ? couponEval.coupon : null, couponDiscount };
 }
 /* 店頭販売の確定：注文履歴に店頭販売（channel='store'・ステータス完了）として記録し、
    在庫を減らして、会員が紐付いていれば購入金額（税込合計）に応じてポイントを付与する。
@@ -7997,6 +8714,11 @@ function finalizeRegisterSale(prep, paymentMethod, stripePaymentIntentId) {
     }
   }
   const member = prep.member;
+  // クーポンの使用上限を確定直前にも確認する（Terminal支払い待ちの間に上限へ達した場合）
+  if (prep.coupon) {
+    const ev = evaluateCoupon(prep.coupon, { member, channel: 'store', items: prep.items });
+    if (ev.error) return { error: ev.error };
+  }
   const pointsOnlyPoints = Math.max(0, parseInt(prep.pointsOnlyPoints, 10) || 0);
   if (pointsOnlyPoints > 0 && (!member || pointBalanceOf(member.id) < pointsOnlyPoints)) {
     return { error: 'ポイント残高が不足しているため、ポイント限定商品を交換できません' };
@@ -8020,11 +8742,14 @@ function finalizeRegisterSale(prep, paymentMethod, stripePaymentIntentId) {
     paid: true, paidAt: new Date().toISOString(), stripeSessionId: null,
     stripePaymentIntentId: stripePaymentIntentId || null, stripeRefundId: null, stockDeducted: false,
     pointsGranted: 0, pointEntryId: null, pointsUsed: 0, pointsOnlyPoints,
+    coupon: prep.coupon ? couponSnapshot(prep.coupon, prep.couponDiscount) : null,
+    couponDiscount: Math.max(0, parseInt(prep.couponDiscount, 10) || 0),
     packedAt: null, // 店頭販売は梱包作業の対象外（項目だけ揃える）
     shipMemo: '', trackingNumber: '', trackingCarrier: '', createdAt: new Date().toISOString(),
   };
   deductStock(order);
   db.orders.push(order);
+  if (prep.coupon) recordCouponUsage(prep.coupon, order, member, prep.couponDiscount, 'store');
   // ポイント限定商品の交換分を差し引く（付与はお金で払った分だけ）
   if (pointsOnlyPoints > 0 && member) {
     addPointEntry(member, 'use', -pointsOnlyPoints, null, 'ポイント限定商品と交換（店頭） ' + order.number, null);
@@ -8273,6 +8998,7 @@ route('POST', '/api/admin/register/sale/:id/void', async (req, res, p) => {
   // 返金待ちの間に別のスタッフが取消済みなら、ポイント・在庫を二重に戻さない（§155）
   if (o.status === 'キャンセル') return send(res, 409, { ok: false, code: 'conflict', error: 'この店頭販売は既に取消済みです' });
   restoreStock(o);
+  releaseCouponUsage(o); // クーポンの使用回数も戻す（§163）
   o.status = 'キャンセル';
   o.voidedAt = new Date().toISOString();
   let pointsReversed = 0;
@@ -9052,6 +9778,14 @@ route('POST', '/api/admin/orders/:id/status', async (req, res, p) => {
 const wasCancelled = o.status === 'キャンセル';
 const prevStatus = o.status;
   // キャンセルから戻す場合、返還済みの利用ポイントを再度確保できるか先に確認する
+  if (wasCancelled && b.status !== 'キャンセル' && orderCouponDiscount(o) > 0) {
+    // クーポンの使用上限に達していたらキャンセルから戻せない（§163）
+    const cpn = o.coupon ? db.coupons.find((x) => x.id === o.coupon.id) : null;
+    if (cpn && ((cpn.usageLimitTotal > 0 && couponUsageCount(cpn.id) >= cpn.usageLimitTotal)
+      || (cpn.usageLimitPerMember > 0 && o.memberId && couponUsageCount(cpn.id, o.memberId) >= cpn.usageLimitPerMember))) {
+      return send(res, 400, { ok: false, error: 'クーポンの使用上限に達しているため、この注文をキャンセルから戻せません' });
+    }
+  }
   if (wasCancelled && b.status !== 'キャンセル' && orderTotalPointsDeducted(o) > 0 && o.pointsUsedRestoredAt) {
     const member = orderMember(o);
     if (!member || pointBalanceOf(member.id) < orderTotalPointsDeducted(o)) {
@@ -9064,6 +9798,7 @@ o.status = b.status;
     if (!wasCancelled) {
       restoreOrderPointsUsed(o, '注文キャンセル'); // 利用分を返還
       revokeOnlineOrderPoints(o, '注文キャンセル'); // 付与分を取り消し（マイナス残高も台帳に残す）
+      releaseCouponUsage(o); // クーポンの使用回数も戻す（§163）
     }
     if (!wasCancelled) {
       o.cancelledAt = o.cancelledAt || new Date().toISOString();
@@ -9081,6 +9816,7 @@ o.status = b.status;
     if (wasCancelled) {
       o.cancelledAt = null; o.cancelReason = '';
       redeductOrderPointsUsed(o); // 返還済みの利用ポイントを再度確保する
+      reReserveCouponUsage(o); // クーポン使用も再度確保する（上限は上で確認済み）
     }
     // 在庫を減らすのは支払いが確定している注文だけ（注文のみモードの未払いは減らさない）。
     // キャンセルから支払い済みへ戻した場合もここで引き当てる（deductStock は二重に減らさない）
@@ -9749,6 +10485,51 @@ function noticeFromBody(b, base) {
   if (b.published !== undefined) n.published = !!b.published;
   return n;
 }
+
+/* クーポン管理（§163）：一覧・作成・編集・削除。バーコードは作成時に自動発行し固定。
+   削除はオーナーのみ（削除系の既存ルール）で、使用履歴も一緒に消す。
+   スタッフは coupons 権限がある場合だけ作成・編集できる */
+route('GET', '/api/admin/coupons', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  ensureCoupons();
+  send(res, 200, { ok: true, coupons: db.coupons.map(couponAdminView),
+    categories: [...new Set(db.products.map((x) => x.category).filter(Boolean))],
+    products: db.products.filter((x) => !x.prizeFor).map((x) => ({ id: x.id, name: x.name, category: x.category || '' })),
+    rankTiers: rankTiersView() });
+});
+route('POST', '/api/admin/coupons', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  const parsed = parseCouponBody(b, null);
+  if (parsed.error) return send(res, 400, { ok: false, error: parsed.error });
+  const now = new Date().toISOString();
+  const cpn = { id: uid(), barcode: nextCouponBarcode(), ...parsed.fields, createdAt: now, updatedAt: now };
+  db.coupons.push(cpn);
+  saveDB();
+  send(res, 200, { ok: true, coupon: couponAdminView(cpn) });
+});
+route('PUT', '/api/admin/coupons/:id', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  ensureCoupons();
+  const cpn = db.coupons.find((x) => x.id === p.id);
+  if (!cpn) return send(res, 404, { ok: false, error: 'クーポンが見つかりません' });
+  const b = await readBody(req);
+  const parsed = parseCouponBody(b, cpn);
+  if (parsed.error) return send(res, 400, { ok: false, error: parsed.error });
+  Object.assign(cpn, parsed.fields, { updatedAt: new Date().toISOString() });
+  saveDB();
+  send(res, 200, { ok: true, coupon: couponAdminView(cpn) });
+});
+route('DELETE', '/api/admin/coupons/:id', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  ensureCoupons();
+  const idx = db.coupons.findIndex((x) => x.id === p.id);
+  if (idx < 0) return send(res, 404, { ok: false, error: 'クーポンが見つかりません' });
+  const [removed] = db.coupons.splice(idx, 1);
+  db.couponUsages = db.couponUsages.filter((u) => u.couponId !== removed.id);
+  saveDB();
+  send(res, 200, { ok: true });
+});
 route('GET', '/api/admin/notices', async (req, res) => {
   if (!needAdmin(req, res)) return;
   const list = [...db.notices].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
@@ -10864,11 +11645,23 @@ const server = http.createServer(async (req, res) => {
       if (r.method !== req.method) continue;
       const m = r.re.exec(pathname);
       if (m) { const params = {}; r.keys.forEach((k, i) => { params[k] = m[i + 1]; });
+        /* メンテナンス停止中（§162）：書き込みはオーナーの管理操作だけ通す。
+           スタッフの管理APIは閲覧も含め止める。初回設定（パスワード未設定）は通す */
+        if (maintenanceState().enabled && pathname.startsWith('/api/')) {
+          const mActor = adminActorOf(req);
+          const ownerOk = mActor && mActor.role === 'owner';
+          const loginOk = pathname === '/api/admin/login' || pathname === '/api/admin/state'
+            || (pathname === '/api/admin/setup' && !db.settings.adminPassHash);
+          if (!ownerOk && !loginOk && (req.method !== 'GET' || (mActor && mActor.role === 'staff' && pathname.startsWith('/api/admin/')))) {
+            if (mActor) logAdminOperation(mActor, req.method, pathname, 503, 'メンテナンス停止中のため拒否');
+            return send(res, 503, { ok: false, maintenance: true, error: maintenanceState().message });
+          }
+        }
         if (pathname.startsWith('/api/admin/') && pathname !== '/api/admin/login' && pathname !== '/api/admin/setup' && pathname !== '/api/admin/state') {
           const actor = adminActorOf(req);
-          if (actor && actor.role === 'staff' && staffForbidden(req.method, pathname)) {
+          if (actor && actor.role === 'staff' && staffForbidden(req.method, pathname, actor)) {
             logAdminOperation(actor, req.method, pathname, 403, 'スタッフ権限外のため拒否');
-            return send(res, 403, { ok: false, error: 'スタッフは設定変更・キー・データ削除ができません（オーナーのみ）' });
+            return send(res, 403, { ok: false, error: 'この操作はあなたの権限ではできません（オーナーに確認してください）' });
           }
           if (actor && req.method !== 'GET') res.on('finish', () => logAdminOperation(actor, req.method, pathname, res.statusCode, req.adminLogNote || ''));
         }
