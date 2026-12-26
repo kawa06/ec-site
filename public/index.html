@@ -5761,7 +5761,83 @@ function renderAdminProducts(){
   box.querySelectorAll('.mdSel').forEach(cb=>cb.onchange=()=>{if(cb.checked)markdownSelectedIds.add(cb.dataset.id);else markdownSelectedIds.delete(cb.dataset.id);renderMarkdownPanel();});
   box.querySelectorAll('.bulkDelSel').forEach(cb=>cb.onchange=()=>{if(cb.checked)bulkDeleteSelectedIds.add(cb.dataset.id);else bulkDeleteSelectedIds.delete(cb.dataset.id);renderBulkDeletePanel();});
 }
-/* 印刷の種類を body のクラスで切り替える（領収書／ラベル／店頭レシート。印刷後に戻す） */
+
+/* §157 印刷物は独立した印刷専用ドキュメント（Blob）で開く。
+   同一ページ（管理画面URL）で印刷すると、iOS Safariが用紙余白に
+   管理画面URL（/shop-admin#shop-admin）と日時・ページ数をフッターとして
+   印刷してしまう。売上記録と同じく、@page余白0＋シート側paddingの
+   独立ドキュメントにし、管理入口を印刷物に出さない。
+   既存CSSはそのまま引き継ぎ、用紙ごとの余白だけを印刷エリア側へ移す */
+const standalonePrintBlobUrls=[];
+function openPrintWindow(){
+  try{return window.open('','_blank');}catch(e){return null;}
+}
+function absolutizePrintHtml(html){
+  return String(html||'')
+    .replace(/\b(src|href)=(["'])(\/(?!\/)[^"']*)\2/g,(m,a,q,u)=>a+'='+q+location.origin+u+q)
+    .replace(/\b(src|href)=(["'])((?:uploads|images)\/[^"']*)\2/g,(m,a,q,u)=>a+'='+q+location.origin+'/'+u+q);
+}
+function buildStandalonePrintDocument(o){
+  const title=o.title||'印刷';
+  const css=[...document.querySelectorAll('style')].map(s=>s.textContent).join('\n');
+  const originJson=JSON.stringify(location.origin);
+  const kindJson=JSON.stringify(o.kind||'');
+  const script='<script>\n'+
+  'var ORIGIN='+originJson+',KIND='+kindJson+';\n'+
+  'function spMsg(t){document.getElementById("spMsg").textContent=t||"";}\n'+
+  'function spPrint(){try{window.print();}catch(e){spMsg("印刷画面を開けませんでした。もう一度「印刷する」を押してください。");}}\n'+
+  'document.getElementById("spPrint").onclick=spPrint;\n'+
+  'document.getElementById("spClose").onclick=function(){\n'+
+  '  if(window.opener){window.close();setTimeout(function(){spMsg("閉じられない場合は、このタブを閉じて戻ってください。");},400);}\n'+
+  '  else if(history.length>1){history.back();}\n'+
+  '  else{location.href=ORIGIN+"/";}};\n'+
+  'window.addEventListener("afterprint",function(){\n'+
+  '  spMsg("印刷が終わったら「閉じる（戻る）」で戻ってください。キャンセルした場合も「印刷する」で出し直せます。");\n'+
+  '  if(window.opener)window.opener.postMessage({type:"krx-standalone-print-afterprint",kind:KIND},ORIGIN);});\n'+
+  'window.addEventListener("load",function(){\n'+
+  '  var imgs=[].slice.call(document.images),wait=imgs.map(function(im){return im.complete?Promise.resolve():new Promise(function(res){im.onload=im.onerror=res;});});\n'+
+  '  Promise.race([Promise.all(wait),new Promise(function(res){setTimeout(res,3000);})]).then(function(){setTimeout(spPrint,250);});});\n'+
+  '<\/script>';
+  const override=
+  '@page{size:'+(o.page||'A4 portrait')+';margin:0}\n'+
+  '@page register80{size:80mm auto;margin:0}@page labelA4{size:A4 portrait;margin:0}\n'+
+  '@page labelQL29{size:62mm 29mm;margin:0}@page labelQL100{size:62mm 100mm;margin:0}\n'+
+  '@page labelAone72295{size:A4 portrait;margin:0}\n'+
+  'html,body{margin:0!important;padding:0!important;background:#e8e8e8!important;min-height:0!important}\n'+
+  '.standaloneToolbar{position:sticky;top:0;z-index:10;background:#222;color:#fff;padding:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif}\n'+
+  '.standaloneToolbar .spTitle{font-size:18px;font-weight:800;margin-right:auto}\n'+
+  '.standaloneToolbar button{font-size:20px;font-weight:800;padding:16px 22px;border:0;border-radius:8px;cursor:pointer}\n'+
+  '#spPrint{background:#c8102e;color:#fff;flex:1;min-width:180px}#spClose{background:#fff;color:#222}\n'+
+  '#spMsg{width:100%;font-size:15px}\n'+
+  'body>#receiptPrint.standalonePrintArea,body>#labelPrint.standalonePrintArea,body>#registerReceiptPrint.standalonePrintArea{display:block!important;background:#fff;margin:12px auto!important;max-width:'+(o.previewWidth||'210mm')+';padding:'+(o.padding||'15mm')+'!important;box-sizing:border-box;box-shadow:0 2px 10px rgba(0,0,0,.25)}\n'+
+  '@media print{html,body{background:#fff!important}.standaloneToolbar{display:none!important}'+
+  'body>#receiptPrint.standalonePrintArea,body>#labelPrint.standalonePrintArea,body>#registerReceiptPrint.standalonePrintArea{display:block!important;margin:0!important;max-width:none!important;padding:'+(o.padding||'15mm')+'!important;box-shadow:none}}\n'+
+  (o.extraCss||'');
+  return '<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8">'+
+    '<meta name="viewport" content="width=device-width,initial-scale=1">'+
+    '<title>'+esc(title)+'</title><style>'+css+'\n'+override+'</style></head><body class="'+esc(o.bodyClass||'')+'">'+
+    '<div class="standaloneToolbar"><span class="spTitle">'+esc(title)+'</span>'+
+    '<button type="button" id="spPrint">印刷する</button>'+
+    '<button type="button" id="spClose">閉じる（戻る）</button>'+
+    '<div id="spMsg">印刷画面が出ます。キャンセルしてもこのページは消えません。「印刷する」で何度でも出し直せます。</div></div>'+
+    '<div id="'+(o.areaId||'receiptPrint')+'" class="'+esc(o.cls||'')+' standalonePrintArea">'+absolutizePrintHtml(o.html)+'</div>'+
+    script+'</body></html>';
+}
+function openStandalonePrint(o){
+  const win=o.win!==undefined?o.win:openPrintWindow();
+  try{
+    const url=URL.createObjectURL(new Blob([buildStandalonePrintDocument(o)],{type:'text/html;charset=utf-8'}));
+    standalonePrintBlobUrls.push(url); /* 開いている間は消さない（再印刷で消えない） */
+    if(win&&!win.closed){try{win.location.href=url;return true;}catch(e){}}
+    location.href=url;
+    return true;
+  }catch(e){
+    if(win&&!win.closed){try{win.close();}catch(_){}}
+    msg((o.title||'印刷')+'の印刷ページを作れませんでした。もう一度押してください');
+    return false;
+  }
+}
+/* 印刷の種類を body のクラスで切り替える（領収書／ラベル／店頭レシート） */
 function setPrintMode(mode){
   document.body.classList.remove('print-labels','print-register');
   if(mode)document.body.classList.add(mode);
@@ -5783,6 +5859,11 @@ function askLabelPrinted(){
     .catch(e=>msg('印刷済みの記録に失敗しました：'+e.message));
 }
 window.addEventListener('afterprint',()=>{setPrintMode('');askLabelPrinted();});
+window.addEventListener('message',e=>{
+  if(e.origin!==location.origin)return;
+  const d=e.data||{};
+  if(d.type==='krx-standalone-print-afterprint'&&d.kind==='labels')askLabelPrinted();
+});
 window.addEventListener('focus',()=>{if(pendingLabelPrint&&Date.now()-pendingLabelPrint.startedAt>800){setPrintMode('');askLabelPrinted();}});
 
 /* エーワン72295（A4 95面 5列×19段・1片35×12mm）面付け。
@@ -5854,15 +5935,18 @@ function printLabels(products){
   /* ラベルサイズ（A4 3列／Brother QL 62×29mm／62×100mm／エーワン72295）で用紙とレイアウトを切り替える */
   const sizeEl=$('#aLabelSize');
   const size=sizeEl&&['ql29','ql100','aone72295'].includes(sizeEl.value)?sizeEl.value:'a4';
-  const area=$('#labelPrint');
-  area.className=size==='a4'?'':size;
-  area.innerHTML=size==='aone72295'
+  const html=size==='aone72295'
     ? aone72295SheetHtml(list.map(p=>aoneLabelHtml(p,siteTax)),aone72295Adj())
     : `<div class="labelSheet${size==='a4'?'':' '+size}">${list.map(p=>labelHtml(p,siteTax)).join('')}</div>`;
-  setPrintMode('print-labels');
   /* ここでは記録しない。印刷後に確認（askLabelPrinted）でOKのときだけ記録する */
   pendingLabelPrint={items:list.filter(p=>p.id).map(p=>({id:p.id,variantId:p.variantId||'',price:labelPriceOf(p)})),startedAt:Date.now()};
-  window.print();
+  const labelPage=size==='ql29'?{page:'62mm 29mm',padding:'0',previewWidth:'62mm'}
+    :size==='ql100'?{page:'62mm 100mm',padding:'0',previewWidth:'62mm'}
+    :size==='aone72295'?{page:'A4 portrait',padding:'0',previewWidth:'210mm'}
+    :{page:'A4 portrait',padding:'15mm',previewWidth:'210mm'};
+  msg('ラベル'+list.length+'件の印刷ページを開きました',true);
+  if(!openStandalonePrint({title:'商品バーコードラベル',kind:'labels',areaId:'labelPrint',bodyClass:'print-labels',
+    cls:size==='a4'?'':size,...labelPage,html}))pendingLabelPrint=null;
 }
 bindAone72295Adj('aLabelSize');
 window.printProductLabel=(id,variantId)=>{
@@ -6415,23 +6499,28 @@ window.viewReceiptImage=async (id,index)=>{
   catch(e){msg(e.message);}
 };
 window.printReceiptImage=async id=>{
+  const win=openPrintWindow();
+  if(win&&!win.closed){try{win.document.open();win.document.write('<!DOCTYPE html><meta charset="utf-8"><p style="font-size:18px;padding:20px;font-family:sans-serif">印刷内容を準備しています…</p>');win.document.close();}catch(e){}}
   let r=purchaseReceipts.find(x=>x.id===id);
   if(!r){try{const all=await api('/api/admin/purchase-receipts',{headers:aHead()});r=(all.receipts||[]).find(x=>x.id===id);}catch(e){}}
   try{
     const count=(r&&r.imageCount)||1;
     const urls=[];
     for(let i=0;i<count;i++)urls.push(await receiptImageBlobUrl(id,i));
-    const area=$('#receiptPrint');
-    area.innerHTML=`<div class="receipt"><h1>${receiptCategoryLabel(r)}レシート</h1>
+    const html=`<div class="receipt"><h1>${receiptCategoryLabel(r)}レシート</h1>
       <p>区分：${receiptCategoryLabel(r)}${r&&r.category!=='purchase'&&r.item?' ／ 品目・用途：'+esc(r.item):''} ／ レシート番号：${esc(r&&r.number?r.number:'―')} ／ 購入店名：${esc(r&&r.store?r.store:'―')} ／ 購入日：${esc(r&&r.date?r.date:'―')} ／ 購入金額：${r&&r.amount?yen(r.amount):'―'} ／ 画像：${count}枚</p>
       ${r&&r.category==='purchase'&&r.products&&r.products.length?'<p>紐付け商品：'+r.products.map(p=>esc(p.name)).join('、')+'</p>':''}
       ${r&&r.category==='shipping'&&r.orders&&r.orders.length?'<p>紐付け注文：'+r.orders.map(o=>esc(o.number)).join('、')+'</p>':''}
       ${r&&r.memo?'<p>メモ：'+esc(r.memo)+'</p>':''}
       ${urls.map((url,i)=>`<div class="receiptPrintPage"><p>画像 ${i+1}／${count}</p><img class="receiptPrintImg" src="${url}" alt="レシート画像${i+1}"></div>`).join('')}</div>`;
-    await Promise.all([...area.querySelectorAll('img')].map(img=>new Promise(resolve=>{if(img.complete)resolve();else{img.onload=resolve;img.onerror=resolve;}})));
-    setPrintMode('');
-    window.print();
-  }catch(e){msg(e.message);}
+    urls.forEach(url=>standalonePrintBlobUrls.push(url)); /* 印刷ページを開いている間は消さない */
+    msg('レシート画像の印刷ページを開きました。A4で印刷してください',true);
+    openStandalonePrint({win,title:receiptCategoryLabel(r)+'レシート',areaId:'receiptPrint',padding:'0',
+      extraCss:'.receipt{padding:15mm}',html});
+  }catch(e){
+    if(win&&!win.closed){try{win.close();}catch(_){}}
+    msg(e.message);
+  }
 };
 window.editPurchaseReceipt=id=>{
   const r=purchaseReceipts.find(x=>x.id===id); if(!r)return;
@@ -6756,9 +6845,9 @@ function printRegisterReceipt(order,points){
   const shop={name:s.shopName,icon:s.shopIcon,address:s.address,phone:s.phone,thankYouMessage:s.thankYouMessage!==undefined?s.thankYouMessage:thankYouMessageText()};
   // 店頭レシートの店用控え設定が有効なときだけ2枚（初期値は無効＝1枚。会計時の自動印刷も同じ）
   const copies=s.registerReceiptStoreCopyEnabled===true?['','店用控え']:[''];
-  $('#registerReceiptPrint').innerHTML=copies.map(label=>`<div class="regReceiptCopy">${registerReceiptHtml(order,shop,points||null,label)}</div>`).join('');
-  setPrintMode('print-register');
-  window.print();
+  const html=copies.map(label=>`<div class="regReceiptCopy">${registerReceiptHtml(order,shop,points||null,label)}</div>`).join('');
+  openStandalonePrint({title:'店頭レシート',areaId:'registerReceiptPrint',bodyClass:'print-register',
+    page:'80mm auto',padding:'4mm 0',previewWidth:'80mm',html});
 }
 window.printRegisterReceiptById=id=>{
   const o=adminData?adminData.orders.find(x=>x.id===id):null;
@@ -7135,9 +7224,10 @@ window.printReceipt=id=>{
     </div>
     ${(()=>{const m=String(s.thankYouMessage!==undefined?s.thankYouMessage:thankYouMessageText()).trim();return m?`<p class="r-thanks">${esc(m)}</p>`:'';})()}
   </div></div>`;
-  $('#receiptPrint').innerHTML=receiptCopyHtml('')+(s.receiptStoreCopyEnabled!==false?receiptCopyHtml('店用控え'):'');
-  setPrintMode('');
-  window.print();
+  const html=receiptCopyHtml('')+(s.receiptStoreCopyEnabled!==false?receiptCopyHtml('店用控え'):'');
+  msg('領収書の印刷ページを開きました。A4で印刷してください',true);
+  openStandalonePrint({title:'領収書',areaId:'receiptPrint',padding:'0',
+    extraCss:'.receiptCopy{padding:15mm}',html});
 };
 window.saveOrderStatus=async id=>{
   const newStatus=$('#ost-'+id).value;
@@ -7466,7 +7556,7 @@ function buildSalesRecordDocument(orders,label){
   'document.getElementById("rpClose").onclick=function(){\n'+
   '  if(window.opener){window.close();setTimeout(function(){rpMsg("閉じられない場合は、このタブを閉じて管理画面へ戻ってください。");},400);}\n'+
   '  else if(history.length>1){history.back();}\n'+
-  '  else{location.href=ORIGIN+"/#shop-admin";}};\n'+
+  '  else{location.href=ORIGIN+"/";}};\n'+
   'window.addEventListener("afterprint",function(){document.getElementById("rpConfirm").style.display="block";});\n'+
   'document.getElementById("rpNoMark").onclick=function(){document.getElementById("rpConfirm").style.display="none";rpMsg("印刷済みには記録しませんでした。「印刷する」でもう一度印刷できます。");};\n'+
   'document.getElementById("rpMark").onclick=function(){\n'+
