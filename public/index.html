@@ -606,7 +606,7 @@ tr.memberExact td{background:var(--acc-soft)}
   <!-- 商品リスト -->
   <section id="view-list">
     <div class="stickyBar">
-    <div class="shopHead"><div class="shopNameWrap" id="shopNameWrap"><div class="shopName" id="topShopName" onclick="show(\'list\')">カードショップ</div></div><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
+    <div class="shopHead"><div class="shopNameWrap" id="shopNameWrap"><div class="shopName" id="topShopName" onclick="show('list')">カードショップ</div></div><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
 <div class="siteSwitch hidden" id="siteSwitch"><span class="on">販売サイト</span><a id="sisterSiteLink" href="#">買取サイトへ →</a></div>
       <div class="searchWrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg><input id="q" placeholder="商品名で検索" aria-label="商品名で検索"></div>
       <div class="chipRow" id="catChips"></div>
@@ -723,6 +723,7 @@ tr.memberExact td{background:var(--acc-soft)}
         <p class="mut" style="margin:4px 0 0">ご希望に添えない場合があります。確実にその時間帯にお届けできるものではありません。</p>
       </div>
       <label>備考</label><textarea id="zNote" rows="2"></textarea>
+      <div id="prizeCouponArea"></div>
       <div id="prizePointsArea"></div>
       <div id="prizeSummary"></div>
       <p class="mut" id="prizePayNote"></p>
@@ -943,7 +944,7 @@ tr.memberExact td{background:var(--acc-soft)}
       <h3>特定商取引法に基づく表示</h3>
       <p>販売業者：<span class="lgName">未設定（設定後に表示されます）</span><br>所在地：<span class="lgAddr">未設定（設定後に表示されます）</span><br>営業時間：<span class="lgHours">未設定（設定後に表示されます）</span><br>発送元住所：<span class="lgShip">未設定（設定後に表示されます）</span></p>
       <p class="lgLegal"></p>
-      <p><button class="btn" onclick="show(\'list\')">商品リストに戻る</button></p>
+      <p><button class="btn" onclick="show('list')">商品リストに戻る</button></p>
     </div>
   </section>
 
@@ -990,7 +991,7 @@ tr.memberExact td{background:var(--acc-soft)}
       <p>本サイトは、ログイン状態の保持やカートの保存等、サイトの基本的な動作のために、お客様のブラウザのローカルストレージ等に情報を保存します。広告配信を目的とした第三者によるトラッキング（追跡）は行っておりません。アクセス解析ツールを導入する場合は、本ポリシーを改定のうえ、その旨と利用するツールの名称をお知らせします。</p>
       <h3>7. 本ポリシーの変更</h3>
       <p>当店は、法令の改正やサービス内容の変更等に応じて、本ポリシーを変更することがあります。重要な変更を行う場合は、本サイト上でお知らせします。変更後のポリシーは、本サイトに表示した時点から効力を生じます。</p>
-      <p><button class="btn" onclick="show(\'list\')">商品リストに戻る</button></p>
+      <p><button class="btn" onclick="show('list')">商品リストに戻る</button></p>
     </div>
   </section>
 
@@ -1415,7 +1416,7 @@ tr.memberExact td{background:var(--acc-soft)}
         </div>
       </div>
 
-      <div id="aSecCoupons">
+      <div id="aSecCoupons" class="hidden">
         <h3>クーポンを作る</h3>
         <div class="card">
           <p class="mut">クーポンはバーコード（K…）で使います。<b>配り方は「紙・画像で配る」か「アプリ（マイページ）に配信する」か、どちらか一方だけ</b>です（作成後は変更できません。二重に使える形にしないためです）。紙・画像のものはマイページに出ず、アプリ配信のものは画像コピー・印刷ができません。<b>画像をコピー・印刷しただけでは使用済みになりません。</b>使用として数えるのは、実際に購入へ適用されたときだけです。読み取った後は60秒のカウントダウンが進み、「使った」を2回押すと確定します。60秒を過ぎるとその読み込みは消えて、もう一度読み取りからやり直しです。</p>
@@ -1462,7 +1463,7 @@ tr.memberExact td{background:var(--acc-soft)}
       <div id="aSecStoreLottery" class="hidden">
         <h3>店頭抽選を作る</h3>
         <div class="card">
-          <p class="mut">店にQRポスターを貼り、お客様が読み込むとその抽選画面に直接入ります。レシート番号（POS-…）を入れると、購入金額をレジ売上と照合して1回だけ抽選できます。当選したらその場で景品交換／クーポンのバーコードが出ます。</p>
+          <p class="mut">店にQRポスターを貼り、お客様が読み込むとその抽選画面に直接入ります。応募方法はレシート番号／レシートなし／ランダム発行番号から選べます。結果はその場か、発表日に確認できる形にできます。</p>
           <label>抽選名 *</label><input id="ltName" placeholder="例：オープン記念抽選">
           <label>景品名 *</label><input id="ltPrizeName" placeholder="例：500円引きクーポン／オリパ1口">
           <div class="row" style="flex-wrap:wrap">
@@ -1475,9 +1476,22 @@ tr.memberExact td{background:var(--acc-soft)}
             <span><label>当選上限（人・0＝なし）</label><input id="ltMaxWinners" type="number" min="0" step="1" placeholder="0＝制限なし" style="width:150px"></span>
             <span><label>何円以上の購入で1回</label><input id="ltMinPurchase" type="number" min="0" step="1" placeholder="例：3000" style="width:150px"></span>
           </div>
+          <label>応募方法</label>
           <div class="row" style="flex-wrap:wrap">
-            <span><label>いつから</label><input id="ltStartsAt" type="date"></span>
-            <span><label>いつまで</label><input id="ltExpiresAt" type="date"></span>
+            <label style="margin:0"><input type="radio" name="ltEntryMethod" value="receipt" checked style="width:auto"> レシート番号で応募</label>
+            <label style="margin:0"><input type="radio" name="ltEntryMethod" value="none" style="width:auto"> レシートなしで応募（1人1回）</label>
+            <label style="margin:0"><input type="radio" name="ltEntryMethod" value="random" style="width:auto"> ランダム発行番号で応募（店で配る）</label>
+          </div>
+          <div class="row" style="flex-wrap:wrap">
+            <span><label>応募期間（何日から）</label><input id="ltStartsAt" type="date"></span>
+            <span><label>応募期間（何日まで）</label><input id="ltExpiresAt" type="date"></span>
+          </div>
+          <p class="mut" style="margin:4px 0">レシート番号で応募する抽選は、応募期間内の購入レシートだけ有効です（期間外のレシートは使えません）。</p>
+          <label>結果発表</label>
+          <div class="row" style="flex-wrap:wrap;align-items:flex-end">
+            <label style="margin:0"><input type="radio" name="ltResultMode" value="instant" checked style="width:auto"> その場で当落</label>
+            <label style="margin:0"><input type="radio" name="ltResultMode" value="announce" style="width:auto"> 発表日に確認</label>
+            <span><label>発表日</label><input id="ltAnnounceDate" type="date"></span>
           </div>
           <label>表示方法（作成時に選択）</label>
           <div class="row" style="flex-wrap:wrap">
@@ -1782,7 +1796,7 @@ tr.memberExact td{background:var(--acc-soft)}
 <!-- 下部ナビ（お客様画面の主要導線。店舗管理への入口はここにも出さない） -->
 <nav class="bottomNav" aria-label="主要メニュー">
   <div class="bottomNavInner">
-    <button data-bn="list" onclick="show(\'list\')"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7"/><rect x="13" y="4" width="7" height="7"/><rect x="4" y="13" width="7" height="7"/><rect x="13" y="13" width="7" height="7"/></svg><span>商品リスト</span></button>
+    <button data-bn="list" onclick="show('list')"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7"/><rect x="13" y="4" width="7" height="7"/><rect x="4" y="13" width="7" height="7"/><rect x="13" y="13" width="7" height="7"/></svg><span>商品リスト</span></button>
     <button data-bn="auctions" onclick="show('auctions')"><svg viewBox="0 0 24 24"><path d="M13 4l7 7M10.5 6.5l7 7M12 3l3-1 7 7-1 3M9 8l7 7-2.5 2.5a2.1 2.1 0 0 1-3 0L6 13a2.1 2.1 0 0 1 0-3zM3 21h9"/></svg><span>オークション</span></button>
     <button data-bn="cart" onclick="show('cart')"><span class="bnCircle"><svg viewBox="0 0 24 24"><path d="M3 4h2l2.4 12.2a1.6 1.6 0 0 0 1.6 1.3h8.9a1.6 1.6 0 0 0 1.6-1.3L21 8H6"/><circle cx="10" cy="21" r=".8" fill="currentColor"/><circle cx="18" cy="21" r=".8" fill="currentColor"/></svg><span class="bnCount hidden" id="bnCartCount"></span></span><span>カート</span></button>
     <button data-bn="mypage" onclick="show('mypage')"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c1.4-3.4 4.2-5 7.5-5s6.1 1.6 7.5 5"/></svg><span class="bnCount bnMsgCount hidden" id="bnMsgCount"></span><span>マイページ</span></button>
@@ -2362,6 +2376,8 @@ function myPointsHtml(points){
 }
 
 function show(view){
+  /* §170 バグ点検：存在しない画面名でも全画面を隠して真っ白にしない */
+  if(!document.getElementById('view-'+view))view='list';
   document.documentElement.classList.remove('shop-admin-boot');
   document.querySelectorAll('main>section').forEach(s=>s.classList.add('hidden'));
   $('#view-'+view).classList.remove('hidden'); msg('');
@@ -3145,6 +3161,7 @@ function auctionStatusBadge(a){
   if(a.status==='開催前')return '<span class="badge">開催前</span>';
   if(a.status==='落札')return '<span class="badge sale">落札</span>';
   if(a.status==='手続き完了')return '<span class="badge sale">手続き完了</span>';
+  if(a.status==='期限切れ')return '<span class="badge stop">期限切れ</span>';
   return '<span class="badge stop">終了</span>';
 }
 async function loadAuctions(){
@@ -3214,7 +3231,7 @@ async function refreshAuctionDetail(){
       }else if(mine&&mine.winner&&mine.orderNumber){
         actionHtml=`<p><b>このオークションは終了しました。</b><br>落札・購入手続き完了（注文番号：${esc(mine.orderNumber)}）</p>`;
       }else if(mine&&mine.winner&&expired){
-        actionHtml=`<p><b>このオークションは終了しました。</b><br>購入期限（${fmtDate(mine.prizeExpiresAt)}）を過ぎています。店舗へお問い合わせください。</p>`;
+        actionHtml=`<p><b>このオークションは終了しました。</b><br>購入期限（${fmtDate(mine.prizeExpiresAt)}）を過ぎたため、この落札は無効になりました。オークション一覧からは消えています。</p>`;
       }else if(a.winner&&!memberToken){
         actionHtml=`<div class="card" style="background:#faf8f3"><p style="margin:0"><b>このオークションは終了しました。</b><br>落札者：${esc(a.winner)} 様 ／ 落札額：${yen(a.currentPrice)}<br>落札された方は、落札した会員でログインすると購入手続きができます。</p><p style="margin:8px 0 0"><button class="btn primary" onclick="show('auth')">会員登録／ログインへ</button></p></div>`;
       }else{
@@ -3268,8 +3285,43 @@ setInterval(()=>{
 
 /* ---- オークション落札分の購入手続き（通常の注文フローをそのまま使う専用画面） ---- */
 let prizeEntry=null;
+let appliedPrizeCoupon=null; /* 落札分・当選分の購入手続き用クーポン（§167） */
+function bindPrizeCouponArea(){
+  const area=$('#prizeCouponArea'); if(!area)return;
+  if(appliedPrizeCoupon){
+    area.innerHTML=`<label>クーポン</label><div class="ok" style="margin:4px 0">クーポン「${esc(appliedPrizeCoupon.name)}」（${esc(appliedPrizeCoupon.barcode)}）適用中：−${yen(appliedPrizeCoupon.discount)} <button type="button" class="btn" id="prizeCouponClear">外す</button></div>`;
+    const clear=$('#prizeCouponClear');
+    if(clear)clear.onclick=()=>{appliedPrizeCoupon=null;bindPrizeCouponArea();updatePrizeSummary();};
+    return;
+  }
+  area.innerHTML=`<label>クーポンバーコード番号（お持ちの方）</label>
+    <div class="row" style="align-items:center"><input id="zCouponBarcode" placeholder="例：K0000019" autocomplete="off" style="width:180px;margin:0">
+    <button type="button" class="btn" id="prizeCouponApply">クーポンを適用</button></div>
+    <p class="mut" style="margin:4px 0 0" id="prizeCouponNote">名刺やチラシのバーコードの下の番号を入れてください。60秒カウントダウンの間に「使った」を2回押すと適用されます。</p>`;
+  const apply=$('#prizeCouponApply');
+  if(apply)apply.onclick=async()=>{
+    const code=$('#zCouponBarcode').value.trim();
+    if(!code){msg('クーポンバーコード番号を入力してください');return;}
+    if(!prizeEntry||!prizeEntry.prizeProductId){msg('購入手続きの商品が見つかりません');return;}
+    try{
+      const r=await api('/api/coupons/preview',{method:'POST',headers:memberToken?mHead():{},body:JSON.stringify({couponBarcode:code,items:[{productId:prizeEntry.prizeProductId,qty:1}]})});
+      openCouponConfirm({coupon:r.coupon,note:'「使った」を2回押すとこの注文に適用されます（60秒以内）',
+        onConfirm:()=>{
+          appliedPrizeCoupon=r.coupon;
+          msg('クーポンを適用しました（−'+yen(r.coupon.discount)+'）。注文が確定した時点で使用として数えます',1);
+          bindPrizeCouponArea();updatePrizeSummary();
+        },
+        onExpire:()=>{msg('60秒を過ぎたため、クーポン表示は消えました。もう一度適用からやり直してください（使用回数は減っていません）');},
+        onCancel:()=>{msg('クーポンの適用をやめました（使用回数は減っていません）',1);}});
+    }catch(e){
+      const note=$('#prizeCouponNote'); if(note){note.textContent=e.message;note.className='err';}
+      msg(e.message);
+    }
+  };
+}
 function openPrizeCheckout(entry){
   prizeEntry=entry;
+  appliedPrizeCoupon=null;
   $('#prizeInfo').innerHTML=`<div class="card">
     ${entry.image?`<img class="thumb" src="${entry.image}" alt="">`:''}
     <div class="cname"><b>${esc(entry.prizeName||entry.title)}</b></div>
@@ -3287,7 +3339,8 @@ function openPrizeCheckout(entry){
     ? 'お支払いは、ご注文の確定後にそのままクレジットカード決済（Stripe）のページへ進みます。'
     : 'この店舗ではオンライン決済を行っていません。ご注文後、お支払い方法は店舗からの案内をお待ちください。')
     +'落札分は落札者専用の在庫です。購入期限（落札確定から7日間）までにお支払いください。';
-  bindPointsArea('prizePointsArea','zPointsUsed',()=>prizeEntry?Number(prizeEntry.prizePrice||0):0,updatePrizeSummary);
+  bindPointsArea('prizePointsArea','zPointsUsed',()=>prizeEntry?Math.max(0,Number(prizeEntry.prizePrice||0)-(appliedPrizeCoupon?Number(appliedPrizeCoupon.discount||0):0)):0,updatePrizeSummary);
+  bindPrizeCouponArea();
   renderPrizeMethods();
   show('prize');
 }
@@ -3332,13 +3385,14 @@ function updatePrizeSummary(){
   const prizeExcl=itemTaxExcl({taxMode:prizeEntry.prizeTaxMode});
   const packing=clientPackingFee(method,[{product:{packingFeeMode:prizeEntry.prizePackingFeeMode,packingFee:prizeEntry.prizePackingFee},qty:1}]);
   const used=readPointsUsed('zPointsUsed');
-  const discountedExcl=prizeExcl?Math.max(0,subtotal-used):0;
-  const discountedIncl=prizeExcl?0:Math.max(0,subtotal-used);
+  const couponDisc=appliedPrizeCoupon?Math.min(Number(appliedPrizeCoupon.discount||0),subtotal):0;
+  const discountedExcl=prizeExcl?Math.max(0,subtotal-couponDisc-used):0;
+  const discountedIncl=prizeExcl?0:Math.max(0,subtotal-couponDisc-used);
   const taxKnown=ship!==null||!taxExcl();
   const tax=taxAmountForBase(discountedExcl+(taxExcl()?(ship!==null?ship:0)+packing:0));
   const earnBase=discountedIncl+discountedExcl+Math.floor(discountedExcl/10);
   const forecast=onlineEarnForecast(earnBase);
-  box.innerHTML=`<div class="card" style="background:#faf8f3">落札額：${yen(subtotal)}${prizeExcl?'（税別）':''}<br>${couponDisc>0?`クーポン割引（${esc(appliedCoupon.name)}）：−${yen(couponDisc)}<br>`:''}${used>0?`ポイント利用（${used.toLocaleString('ja-JP')}ポイント）：−${yen(used)}<br>`:''}送料${method?'（'+esc(deliveryMethodDisplayName(method,prizeSize))+'）':''}：${shipText}${taxExcl()&&ship!==null&&ship>0?'（税別）':''}${compensationWarningHtml(method,subtotal)}<br>梱包料金：${yen(packing)}${taxExcl()&&packing>0?'（税別）':''}<br>${taxKnown&&tax>0?`消費税（10%）：${yen(tax)}<br>`:''}<b>総合計：${ship===null?'―':yen(Math.max(0,subtotal-couponDisc-used+ship+packing+tax))}</b>${forecast!=null?`<br><span class="mut">獲得予定ポイント：${forecast.toLocaleString('ja-JP')}ポイント（お支払い確定時に付与）</span>`:''}</div>`;
+  box.innerHTML=`<div class="card" style="background:#faf8f3">落札額：${yen(subtotal)}${prizeExcl?'（税別）':''}<br>${couponDisc>0?`クーポン割引（${esc(appliedPrizeCoupon.name)}）：−${yen(couponDisc)}<br>`:''}${used>0?`ポイント利用（${used.toLocaleString('ja-JP')}ポイント）：−${yen(used)}<br>`:''}送料${method?'（'+esc(deliveryMethodDisplayName(method,prizeSize))+'）':''}：${shipText}${taxExcl()&&ship!==null&&ship>0?'（税別）':''}${compensationWarningHtml(method,subtotal)}<br>梱包料金：${yen(packing)}${taxExcl()&&packing>0?'（税別）':''}<br>${taxKnown&&tax>0?`消費税（10%）：${yen(tax)}<br>`:''}<b>総合計：${ship===null?'―':yen(Math.max(0,subtotal-couponDisc-used+ship+packing+tax))}</b>${forecast!=null?`<br><span class="mut">獲得予定ポイント：${forecast.toLocaleString('ja-JP')}ポイント（お支払い確定時に付与）</span>`:''}</div>`;
 }
 $('#zPrefecture').addEventListener('change',updatePrizeSummary);
 attachZipFill('zPostal','zPrefecture','zAddress');
@@ -3352,8 +3406,9 @@ $('#prizeSubmit').onclick=async()=>{
   if(!method){msg('配送方法を選択してください');return;}
   const btn=$('#prizeSubmit'); btn.disabled=true;
   try{
-    const r=await api('/api/orders',{method:'POST',headers:mHead(),body:JSON.stringify({items:[{productId:prizeEntry.prizeProductId,qty:1}],customer,deliveryMethodId:method.id,deliveryTimeSlot:selectedDeliverySlot('z',method),pointsUsed:readPointsUsed('zPointsUsed')})});
+    const r=await api('/api/orders',{method:'POST',headers:mHead(),body:JSON.stringify({items:[{productId:prizeEntry.prizeProductId,qty:1}],customer,deliveryMethodId:method.id,deliveryTimeSlot:selectedDeliverySlot('z',method),pointsUsed:readPointsUsed('zPointsUsed'),couponBarcode:appliedPrizeCoupon?appliedPrizeCoupon.barcode:''})});
     const o=r.order;
+    appliedPrizeCoupon=null;
     myMember=null; loadPublic();
     if(r.checkoutUrl){
       $('#prizeResult').innerHTML=`<div class="ok">ご注文を受け付けました。注文番号：<b>${o.number}</b><br>そのままカード決済のページへ移動します…</div>`;
@@ -4528,6 +4583,7 @@ async function loadMyAuctions(){
       const d=document.createElement('div'); d.className='card'; d.style.marginBottom='8px';
       let state='';
       if(e.winner&&e.orderNumber)state=`<span class="badge sale">落札・購入手続き完了</span> 注文番号：${esc(e.orderNumber)}`;
+      else if(e.winner&&e.expired)state='<span class="badge stop">期限切れ（購入できません）</span>';
       else if(e.winner)state='<span class="badge sale">落札しました</span>';
       else if(e.status==='開催中'&&e.leading)state='<span class="badge newb">リード中（最高額）</span>';
       else if(e.status==='開催中')state='<span class="badge">入札中（上回られました）</span>';
@@ -4537,7 +4593,8 @@ async function loadMyAuctions(){
         ${state}<br>
         現在価格：${yen(e.currentPrice)} ／ あなたの最高入札額：${e.myMaxBid!=null?yen(e.myMaxBid):'―'} ／ 入札 ${e.bidCount} 件<br>
         <span class="mut">終了：${fmtDate(e.endsAt)}</span>
-        ${e.winner&&!e.orderNumber?`<div class="row" style="margin-top:6px"><button class="btn primary" data-prize="${e.id}">購入手続きへ（落札額 ${yen(e.prizePrice||e.currentPrice)}${itemTaxExcl({taxMode:e.prizeTaxMode})?'（税別）':''}）</button></div>${e.prizeExpiresAt?`<p class="mut" style="margin:4px 0 0">購入期限：${fmtDate(e.prizeExpiresAt)}</p>`:''}`:''}
+        ${e.winner&&!e.orderNumber&&!e.expired?`<div class="row" style="margin-top:6px"><button class="btn primary" data-prize="${e.id}">購入手続きへ（落札額 ${yen(e.prizePrice||e.currentPrice)}${itemTaxExcl({taxMode:e.prizeTaxMode})?'（税別）':''}）</button></div>${e.prizeExpiresAt?`<p class="mut" style="margin:4px 0 0">購入期限：${fmtDate(e.prizeExpiresAt)}</p>`:''}`:''}
+        ${e.winner&&e.expired?`<p class="mut" style="margin:4px 0 0">購入期限（${fmtDate(e.prizeExpiresAt)}）を過ぎたため、この落札は無効になりました。オークション一覧からは消えています（履歴としてここに残ります）。</p>`:''}
         <div class="row" style="margin-top:6px"><button class="btn" data-goto="${e.id}">出品ページを見る</button></div>`;
       const pb=d.querySelector('[data-prize]');
       if(pb)pb.onclick=()=>openPrizeCheckout(e);
@@ -5230,6 +5287,8 @@ async function reloadAdminKeepingPlace(anchorId){
 }
 let currentAdminSec='aSecProducts';
 function showAdminSec(id){
+  /* §170 バグ点検：存在しない管理セクションでも全セクションを隠して真っ白にしない */
+  if(!document.getElementById(id))id='aSecProducts';
   currentAdminSec=id;
   /* 統一スキャン欄は使う画面（店頭レジ・お客様一覧）だけに表示する。
      他の画面では隠す（全ての欄の上に出て邪魔になるため）。読み取り自体は
@@ -5246,11 +5305,12 @@ function showAdminSec(id){
   if(id==='aSecReceipts'&&adminToken)loadPurchaseReceipts();
   if(id==='aSecAnalytics'&&adminToken)loadSalesAnalytics();
   if(id==='aSecInquiries'&&adminToken)loadAdminInquiries();
-  if(id==='aSecCoupons'&&adminToken)loadCoupons();
+  /* §168 クーポン等が開かない対策：読み込みでエラーが出ても画面自体は開いたままにし、理由を表示する */
+  if(id==='aSecCoupons'&&adminToken){try{loadCoupons();}catch(e){msg('クーポンを読み込めませんでした：'+esc(e&&e.message||e));}}
   if(id==='aSecStoreLottery'&&adminToken)loadLotteryCampaigns();
   if(id==='aSecSecurity'&&adminToken)loadSelectiveDeleteCounts();
 }
-document.querySelectorAll('#adminNav button[data-t]').forEach(b=>b.onclick=()=>{showAdminSec(b.dataset.t);closeAdminDrawer();window.scrollTo(0,0);});
+document.querySelectorAll('#adminNav button[data-t]').forEach(b=>b.onclick=()=>{closeAdminDrawer();try{showAdminSec(b.dataset.t);}catch(e){msg('画面を開けませんでした：'+esc(e&&e.message||e));}window.scrollTo(0,0);});
 $('#adminBack').onclick=()=>{closeAdminDrawer();show('list');};
 function doAdminLogout(){adminToken='';localStorage.removeItem('adminToken');location.hash='';closeAdminDrawer();$('#adminMenuBtn').classList.add('hidden');['#adminRefreshBtn','#adminDrawerBtn'].forEach(q=>{const b=$(q);if(b)b.classList.add('hidden');});show('list');}
 $('#adminLogout2').onclick=doAdminLogout;
@@ -6892,6 +6952,7 @@ function couponCondText(c){
 }
 async function loadCoupons(){
   const box=$('#aCoupons'); if(!box||!adminToken)return;
+  box.innerHTML='<p class="mut">クーポンを読み込んでいます…</p>';
   try{
     const r=await api('/api/admin/coupons',{headers:aHead()});
     adminCoupons=r.coupons||[]; couponMeta={categories:r.categories||[],products:r.products||[],rankTiers:r.rankTiers||[]};
@@ -6902,7 +6963,7 @@ async function loadCoupons(){
     if(ps){const sel=new Set([...ps.selectedOptions].map(o=>o.value));
       ps.innerHTML=couponMeta.products.map(pr=>`<option value="${escAttr(pr.id)}" ${sel.has(pr.id)?'selected':''}>${esc(pr.name)}${pr.category?'（'+esc(pr.category)+'）':''}</option>`).join('');}
     renderCoupons();
-  }catch(e){box.innerHTML='<div class="err">'+esc(e.message)+'</div>';}
+  }catch(e){box.innerHTML='<div class="err">クーポンを読み込めませんでした：'+esc(e.message)+'</div><button type="button" class="btn" onclick="loadCoupons()">もう一度読み込む</button>';}
 }
 function renderCoupons(){
   const box=$('#aCoupons'); if(!box)return;
@@ -6974,6 +7035,9 @@ window.deleteCoupon=async id=>{
     msg('クーポンを削除しました',1);if(couponEditId===id)resetCouponForm();loadCoupons();
   }catch(e){msg(e.message);}
 };
+/* §170 バグ点検：販売側だけ couponShopName が無く、クーポン確認画面・画像・印刷が
+   ReferenceError で開かなかった（買取側と同じ関数を追加） */
+function couponShopName(){return (adminData&&adminData.settings&&adminData.settings.shopName)||(typeof pub!=='undefined'&&pub&&pub.shop&&pub.shop.name)||'カードショップ';}
 let couponConfirmTimer=null;
 function openCouponConfirm(opts){
   closeCouponConfirm();
@@ -7039,64 +7103,160 @@ function couponById(id){return (adminCoupons||[]).find(c=>c.id===id);}
 /* A4に名刺サイズ10枚（2列×5行・切り取り線付き）。独立印刷ドキュメントで管理URLを出さない。
    印刷しただけでは使用済みにならない */
 window.printCouponSheet=id=>{
-  const c=couponById(id); if(!c)return;
+  const c=couponById(id);
+  if(!c){msg('クーポンが見つかりません。一覧を更新してからもう一度押してください');return;}
   if(c.distribution==='app'){msg('アプリ配信クーポンは印刷できません（マイページ配信のみです）');return;}
   const cards=Array.from({length:10},()=>couponCardHtml(c,true)).join('');
-  openStandalonePrint({title:'クーポンシート',areaId:'receiptPrint',padding:'0',previewWidth:'210mm',
+  const openedSheet=openStandalonePrint({title:'クーポンシート',areaId:'receiptPrint',padding:'0',previewWidth:'210mm',
     extraCss:'.cpnSheet{width:210mm;height:297mm;padding:11mm 14mm;box-sizing:border-box;display:grid;grid-template-columns:91mm 91mm;grid-template-rows:repeat(5,55mm);background:#fff}@media print{.cpnSheet{page-break-after:avoid}}',
     html:`<div class="cpnSheet">${cards}</div>`});
-  msg('A4クーポンシート（名刺サイズ10枚・切り取り線付き）の印刷ページを開きました。印刷しただけでは使用済みになりません',1);
+  if(openedSheet)msg('A4クーポンシート（名刺サイズ10枚・切り取り線付き）の印刷ページを開きました。印刷しただけでは使用済みになりません',1);
 };
 window.printCouponOne=id=>{
-  const c=couponById(id); if(!c)return;
+  const c=couponById(id);
+  if(!c){msg('クーポンが見つかりません。一覧を更新してからもう一度押してください');return;}
   if(c.distribution==='app'){msg('アプリ配信クーポンは印刷できません（マイページ配信のみです）');return;}
-  openStandalonePrint({title:'クーポン',areaId:'receiptPrint',padding:'10mm',html:couponCardHtml(c,false)});
+  if(!openStandalonePrint({title:'クーポン',areaId:'receiptPrint',padding:'10mm',html:couponCardHtml(c,false)}))msg('クーポンの印刷ページを開けませんでした。もう一度押してください');
 };
-/* クーポン画像（PNG）を作る：SVGにカードを描いてcanvasへ。コピー／保存用。
+/* クーポン画像（PNG）を作る（§166）：SVG画像を読み込まずcanvasへ直接描く。
+   旧方式（SVG→Image→canvas＋await後にClipboardItemへBlobを渡す）はiPhone Safariで
+   画像読み込み失敗・ユーザー操作の有効期限切れ（NotAllowedError）で作れないことがあった。
    画像をコピー・保存しただけでは使用済みにならない */
+function couponFitFont(ctx,text,weight,size,maxWidth){
+  let s=size;
+  const set=()=>{ctx.font=weight+' '+s+'px -apple-system,BlinkMacSystemFont,"Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif';};
+  set();
+  while(s>18&&ctx.measureText(text).width>maxWidth){s-=2;set();}
+  return s;
+}
 async function couponPngBlob(c){
   const W=1075,H=650; /* 91×55mm ≒ 300dpi */
   const expiry=c.expiresAt?c.expiresAt.replace(/-/g,'/')+'まで':'期限なし';
-  const escX=s=>esc(s);
-  const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
-  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#160b0d"/><stop offset=".6" stop-color="#c8102e"/><stop offset="1" stop-color="#5c0a16"/></linearGradient></defs>
-  <rect width="${W}" height="${H}" rx="36" fill="url(#g)"/>
-  <text x="48" y="72" font-family="sans-serif" font-size="44" font-weight="900" fill="#ffb3ba">${escX(couponShopName())}</text>
-  <text x="${W-48}" y="72" text-anchor="end" font-family="sans-serif" font-size="30" letter-spacing="6" fill="#fff">COUPON</text>
-  <text x="48" y="140" font-family="sans-serif" font-size="42" font-weight="800" fill="#fff">${escX(c.name)}</text>
-  <text x="48" y="238" font-family="sans-serif" font-size="92" font-weight="900" fill="#fff">${escX(c.discountLabel||'')}</text>
-  <text x="48" y="292" font-family="sans-serif" font-size="30" fill="#dbe7f5">${escX(c.audienceLabel||'')} ｜ ${escX(c.targetLabel||'')}${c.minSubtotal>0?' ｜ 対象購入金額'+yen(c.minSubtotal)+'以上':''}</text>
-  <text x="48" y="336" font-family="sans-serif" font-size="30" fill="#dbe7f5">有効期限：${escX(expiry)} ｜ ${c.usageLimitPerMember>0?'お一人様'+c.usageLimitPerMember+'回まで':'回数制限なし'}</text>
-  <rect x="48" y="372" width="${W-96}" height="230" rx="16" fill="#fff"/>
-  <g transform="translate(88,392) scale(${(W-176)/220},2.2)">${code128Svg(c.barcode).replace(/^<svg[^>]*>/,'').replace(/<\/svg>$/,'')}</g>
-  <text x="${W/2}" y="588" text-anchor="middle" font-family="sans-serif" font-size="40" font-weight="800" letter-spacing="6" fill="#111">${escX(c.barcode)}</text>
-  </svg>`;
-  const img=new Image();
-  const url=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml;charset=utf-8'}));
-  try{
-    await new Promise((res,rej)=>{img.onload=res;img.onerror=rej;img.src=url;});
-    const canvas=document.createElement('canvas'); canvas.width=W; canvas.height=H;
-    canvas.getContext('2d').drawImage(img,0,0,W,H);
-    return await new Promise(res=>canvas.toBlob(res,'image/png'));
-  }finally{URL.revokeObjectURL(url);}
-}
-window.copyCouponImage=async id=>{
-  const c=couponById(id); if(!c)return;
-  if(c.distribution==='app'){msg('アプリ配信クーポンは画像コピーできません（マイページ配信のみです）');return;}
-  try{
-    const blob=await couponPngBlob(c);
-    if(!blob)throw new Error('画像を作れませんでした');
-    if(navigator.clipboard&&window.ClipboardItem){
-      await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]);
-      msg('クーポン画像をコピーしました。コピーしただけでは使用済みになりません',1);
-    }else{
-      downloadCouponBlob(blob,c);
-      msg('この端末では画像コピーに対応していないため、PNG画像を保存しました。保存しただけでは使用済みになりません',1);
+  const canvas=document.createElement('canvas'); canvas.width=W; canvas.height=H;
+  const ctx=canvas.getContext('2d');
+  if(!ctx)throw new Error('この端末では画像を作れません（canvas非対応）');
+  const rr=(x,y,w,h,r)=>{ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();};
+  const grad=ctx.createLinearGradient(0,0,W,H);
+  grad.addColorStop(0,'#160b0d'); grad.addColorStop(.6,'#c8102e'); grad.addColorStop(1,'#5c0a16');
+  rr(0,0,W,H,36); ctx.fillStyle=grad; ctx.fill();
+  ctx.textBaseline='alphabetic';
+  ctx.fillStyle='#ffb3ba'; ctx.textAlign='left';
+  couponFitFont(ctx,couponShopName(),'900',44,W-360);
+  ctx.fillText(couponShopName(),48,78);
+  ctx.fillStyle='#fff'; ctx.textAlign='right';
+  ctx.font='700 30px -apple-system,sans-serif';
+  try{ctx.letterSpacing='6px';}catch(e){}
+  ctx.fillText('COUPON',W-48,78);
+  try{ctx.letterSpacing='0px';}catch(e){}
+  ctx.textAlign='left'; ctx.fillStyle='#fff';
+  couponFitFont(ctx,c.name||'','800',42,W-96);
+  ctx.fillText(c.name||'',48,146);
+  couponFitFont(ctx,c.discountLabel||'','900',92,W-96);
+  ctx.fillText(c.discountLabel||'',48,246);
+  ctx.fillStyle='#dbe7f5';
+  const line1=(c.audienceLabel||'')+' ｜ '+(c.targetLabel||'')+(c.minSubtotal>0?' ｜ 対象購入金額'+yen(c.minSubtotal)+'以上':'');
+  couponFitFont(ctx,line1,'400',30,W-96); ctx.fillText(line1,48,298);
+  const line2='有効期限：'+expiry+' ｜ '+(c.usageLimitPerMember>0?'お一人様'+c.usageLimitPerMember+'回まで':'回数制限なし');
+  couponFitFont(ctx,line2,'400',30,W-96); ctx.fillText(line2,48,342);
+  rr(48,372,W-96,230,16); ctx.fillStyle='#fff'; ctx.fill();
+  /* バーコードを直接描く（code128Svgと同じ値・パターン） */
+  const values=code128Values(c.barcode);
+  if(!values)throw new Error('バーコード「'+c.barcode+'」を描けませんでした');
+  let modules=20; /* 左右クワイエットゾーン各10 */
+  for(const v of values)for(const ch of CODE128_PATTERNS[v])modules+=Number(ch);
+  const bx=88,bw=W-176,by=392,bh=124,unit=bw/modules;
+  ctx.fillStyle='#000';
+  let x=bx+10*unit;
+  for(const v of values){
+    const pat=CODE128_PATTERNS[v];
+    for(let i=0;i<pat.length;i++){
+      const w=Number(pat[i])*unit;
+      if(i%2===0)ctx.fillRect(x,by,Math.max(w,1),bh);
+      x+=w;
     }
-  }catch(e){
-    try{const blob=await couponPngBlob(c); if(blob){downloadCouponBlob(blob,c); msg('画像コピーができなかったため、PNG画像を保存しました',1); return;}}catch(_){}
-    msg('クーポン画像を作れませんでした：'+e.message);
   }
+  ctx.fillStyle='#111'; ctx.textAlign='center';
+  ctx.font='800 40px -apple-system,sans-serif';
+  try{ctx.letterSpacing='6px';}catch(e){}
+  ctx.fillText(c.barcode,W/2,572);
+  try{ctx.letterSpacing='0px';}catch(e){}
+  const blob=await new Promise(res=>canvas.toBlob(res,'image/png'));
+  if(!blob)throw new Error('PNG画像への変換に失敗しました');
+  return blob;
+}
+/* 画像プレビュー（§166）：コピーできない端末でも必ず画像が見える。
+   長押しで写真に保存／共有ボタン／保存リンクから保存できる */
+function showCouponImagePreview(c,blob,note){
+  closeCouponImagePreview();
+  const url=URL.createObjectURL(blob);
+  const wrap=document.createElement('div');
+  wrap.id='couponImageOverlay';
+  wrap.style.cssText='position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.78);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;overflow:auto';
+  wrap.innerHTML='<div style="background:#fff;border-radius:16px;max-width:460px;width:100%;padding:18px;text-align:center;box-sizing:border-box">'
+    +'<div style="font-weight:900;font-size:18px;margin-bottom:8px">クーポン画像</div>'
+    +(note?'<div id="cpnImgNote" style="font-size:14px;color:#555;margin-bottom:10px">'+esc(note)+'</div>':'<div id="cpnImgNote" style="font-size:14px;color:#555;margin-bottom:10px"></div>')
+    +'<img src="'+url+'" alt="クーポン画像" style="width:100%;height:auto;border-radius:10px;display:block">'
+    +'<div style="font-size:14px;color:#555;margin:10px 0">画像を長押しすると「写真に保存」できます。保存・コピーしただけでは使用済みになりません。</div>'
+    +'<button type="button" id="cpnImgShare" class="btn primary" style="width:100%;padding:14px;font-size:17px;font-weight:800">共有・保存する</button>'
+    +'<button type="button" id="cpnImgCopy" class="btn" style="width:100%;padding:12px;margin-top:8px">画像をコピー</button>'
+    +'<a id="cpnImgDl" class="btn" style="display:block;width:100%;padding:12px;margin-top:8px;box-sizing:border-box;text-decoration:none" href="'+url+'" download="coupon-'+escAttr(c.barcode)+'.png">PNGファイルを保存</a>'
+    +'<button type="button" id="cpnImgClose" class="btn" style="width:100%;padding:12px;margin-top:8px">閉じる</button>'
+    +'</div>';
+  document.body.appendChild(wrap);
+  const setNote=t=>{const el=document.getElementById('cpnImgNote');if(el)el.textContent=t;};
+  document.getElementById('cpnImgClose').onclick=()=>{URL.revokeObjectURL(url);closeCouponImagePreview();};
+  document.getElementById('cpnImgCopy').onclick=()=>{
+    copyCouponBlobToClipboard(blob)
+      .then(()=>setNote('クーポン画像をコピーしました。'))
+      .catch(e=>setNote('この端末では画像コピーができませんでした（'+couponErrText(e)+'）。長押し保存か「共有・保存する」を使ってください。'));
+  };
+  document.getElementById('cpnImgShare').onclick=async()=>{
+    try{
+      const file=new File([blob],'coupon-'+c.barcode+'.png',{type:'image/png'});
+      if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:c.name});return;}
+      throw new Error('この端末では共有保存に対応していません');
+    }catch(e){
+      if(e&&e.name==='AbortError')return;
+      setNote('共有・保存ができませんでした（'+couponErrText(e)+'）。画像を長押しして保存してください。');
+    }
+  };
+}
+function closeCouponImagePreview(){
+  const el=document.getElementById('couponImageOverlay'); if(el)el.remove();
+}
+function couponErrText(e){
+  if(!e)return '不明なエラー';
+  return (e.name?e.name+'：':'')+(e.message||String(e));
+}
+/* ClipboardItemへPromiseを渡す（iPhone Safariは非同期生成した画像をこの形でしか受け付けない） */
+function copyCouponBlobToClipboard(blobOrPromise){
+  if(!navigator.clipboard||!window.ClipboardItem)
+    return Promise.reject(new Error('この端末は画像コピーに対応していません'));
+  try{
+    return navigator.clipboard.write([new ClipboardItem({'image/png':blobOrPromise})]);
+  }catch(e){
+    /* Promise形式を受け付けない端末向けにBlob形式で再試行 */
+    return Promise.resolve(blobOrPromise).then(blob=>
+      navigator.clipboard.write([new ClipboardItem({'image/png':blob})]));
+  }
+}
+window.copyCouponImage=id=>{
+  const c=couponById(id);
+  if(!c){msg('クーポンが見つかりません。一覧を更新してからもう一度押してください');return;}
+  if(c.distribution==='app'){msg('アプリ配信クーポンは画像コピーできません（マイページ配信のみです）');return;}
+  if(c.distribution==='prize'){msg('店頭抽選の当選クーポンは画像コピーできません');return;}
+  /* タップ直後にコピーを開始する（awaitを挟むとiPhone Safariで操作期限切れになる） */
+  const blobPromise=couponPngBlob(c);
+  copyCouponBlobToClipboard(blobPromise)
+    .then(()=>msg('クーポン画像をコピーしました。コピーしただけでは使用済みになりません',1))
+    .catch(async e=>{
+      try{
+        const blob=await blobPromise;
+        showCouponImagePreview(c,blob,'画像コピーができなかったため、画像を表示しました（'+couponErrText(e)+'）。長押し保存か「共有・保存する」を使ってください。');
+      }catch(e2){
+        msg('クーポン画像を作れませんでした：'+couponErrText(e2));
+      }
+    });
 };
 function downloadCouponBlob(blob,c){
   const a=document.createElement('a');
@@ -7105,11 +7265,15 @@ function downloadCouponBlob(blob,c){
   setTimeout(()=>URL.revokeObjectURL(a.href),4000);
 }
 window.saveCouponImage=async id=>{
-  const c=couponById(id); if(!c)return;
+  const c=couponById(id);
+  if(!c){msg('クーポンが見つかりません。一覧を更新してからもう一度押してください');return;}
   if(c.distribution==='app'){msg('アプリ配信クーポンは画像保存できません（マイページ配信のみです）');return;}
-  try{const blob=await couponPngBlob(c); if(!blob)throw new Error('画像を作れませんでした');
-    downloadCouponBlob(blob,c); msg('クーポン画像（PNG）を保存しました。保存しただけでは使用済みになりません',1);
-  }catch(e){msg('クーポン画像を作れませんでした：'+e.message);}
+  if(c.distribution==='prize'){msg('店頭抽選の当選クーポンは画像保存できません');return;}
+  msg('クーポン画像を作っています…',1);
+  try{
+    const blob=await couponPngBlob(c);
+    showCouponImagePreview(c,blob,'クーポン画像ができました。長押し保存か「共有・保存する」で保存してください。');
+  }catch(e){msg('クーポン画像を作れませんでした：'+couponErrText(e));}
 };
 /* マイページ：アプリ配信クーポンだけ表示。開くとバーコード＋60秒カウントダウンで、
    過ぎたら消える（スクショ使い回し防止）。使用は店頭で読み取って「使った」2回押し確定時 */
@@ -7130,7 +7294,8 @@ async function loadMyCoupons(){
   }catch(e){el.innerHTML='<p class="mut">クーポンを読み込めませんでした</p>';}
 }
 window.showMyCoupon=barcode=>{
-  const c=(window._myCoupons||[]).find(x=>x.barcode===barcode); if(!c)return;
+  const c=(window._myCoupons||[]).find(x=>x.barcode===barcode);
+  if(!c){msg('クーポンが見つかりません。マイページを更新してからもう一度開いてください');return;}
   /* 表示だけの確認画面：2回押しでもここでは使用にならない（店頭で読み取って確定したときだけ） */
   openCouponConfirm({coupon:c,note:'店員にこのバーコードを読み取ってもらってください。60秒で消えます（開き直せます）',
     onConfirm:()=>{msg('クーポンを閉じました。使用として数えるのは、店頭レジで読み取って確定したとき／オンライン注文が確定したときだけです',1);},
@@ -9540,6 +9705,7 @@ function renderAdminAuctions(){
         開始：${fmtDate(a.startsAt)} ／ 終了：${fmtDate(a.endsAt)}${a.finalizedAt?`<br>確定：${fmtDate(a.finalizedAt)}${a.winnerName?` ／ 落札者：${esc(a.winnerName)}${a.winnerNickname?`（${esc(a.winnerNickname)}）`:''} 様（${yen(a.currentPrice)}）`:' ／ 落札者なし（不落札）'}${a.orderNumber?` ／ 落札分注文：${esc(a.orderNumber)}`:''}`:''}</span></div>
         <div class="row">
           <button class="btn" onclick="editAuction('${a.id}')" ${a.finalizedAt?'disabled':''}>編集</button>
+          ${a.finalizedAt&&!a.orderNumber?`<button class="btn" onclick="relistAuction('${a.id}')">再出品</button>`:''}
           <button class="btn" onclick="delAuction('${a.id}')">削除</button>
         </div>
       </div>
@@ -9606,6 +9772,11 @@ window.editAuction=id=>{
   };
   $('#eauCancel').onclick=()=>$('#aAuctionEdit').classList.add('hidden');
   window.scrollTo(0,document.body.scrollHeight);
+};
+window.relistAuction=async id=>{
+  const a=adminAuctions.find(x=>x.id===id);
+  if(!confirm(`出品「${a?a.title:''}」を再出品しますか？\n同じタイトル・価格・画像で、開始＝今・終了＝3日後の新しい出品を作ります（元の出品は履歴に残ります）。`))return;
+  try{await api('/api/admin/auctions/'+id+'/relist',{method:'POST',headers:aHead(),body:JSON.stringify({})});msg('再出品しました（終了は3日後。編集で変更できます）',1);auctionTab='active';loadAdminAuctions();}catch(e){msg(e.message);}
 };
 window.delAuction=async id=>{
   const a=adminAuctions.find(x=>x.id===id);
@@ -10093,19 +10264,27 @@ function qrSvg(text, sizeMm){
   return `<svg viewBox="0 0 ${total} ${total}"${dim} role="img" aria-label="QRコード" style="background:#fff;display:block;max-width:100%;height:auto"><rect width="${total}" height="${total}" fill="#fff"/><g fill="#000">${rects}</g></svg>`;
 }
 
-/* ===== 店頭抽選キャンペーン（§164） =====
-   店に貼ったQRを読むとその抽選画面に直接入り、レシート番号で1回だけ抽選。
+/* ===== 店頭抽選キャンペーン（§164・§165） =====
+   店に貼ったQRを読むとその抽選画面に直接入り、レシート番号／レシートなし／
+   ランダム発行番号で1回だけ応募。結果はその場か発表日に確認。
    表示方法は作成時に選択：サイト内表示／QRのみの隠し抽選（サイト内に出さない） */
 let adminLotteryCampaigns=[], lotteryEditId=null, currentLotteryCode='';
 function lotteryUrl(code){return location.origin+'/?lottery='+encodeURIComponent(code);}
+function lotteryMethodLabel(c){
+  return c.entryMethod==='none'?'レシートなし（1人1回）'
+    :c.entryMethod==='random'?'ランダム発行番号':'レシート番号';
+}
 function lotteryCondText(c){
   const parts=['景品：'+c.prizeName];
   if(c.prizeType==='couponAmount')parts.push(yen(c.prizeValue)+'引きクーポン');
   if(c.prizeType==='couponPercent')parts.push(c.prizeValue+'%引きクーポン');
   parts.push('当選確率'+c.winPercent+'%');
   if(c.maxWinners>0)parts.push('当選上限'+c.maxWinners+'人');
-  parts.push(c.minPurchase>0?yen(c.minPurchase)+'以上の購入で1回':'購入で1回');
-  parts.push((c.startsAt||'')+'〜'+(c.expiresAt||'期限なし'));
+  parts.push('応募：'+lotteryMethodLabel(c));
+  if(c.entryMethod==='receipt'||!c.entryMethod)
+    parts.push(c.minPurchase>0?yen(c.minPurchase)+'以上の購入で1回':'購入で1回');
+  parts.push('応募期間 '+(c.startsAt||'')+'〜'+(c.expiresAt||'期限なし'));
+  parts.push(c.resultMode==='announce'?'発表日 '+(c.announceDate||''):'その場で当落');
   parts.push(c.visibility==='public'?'サイト内表示':'QRのみ（隠し抽選）');
   return parts.join('／');
 }
@@ -10122,8 +10301,10 @@ function renderLotteryCampaigns(){
   if(!adminLotteryCampaigns.length){box.innerHTML='<p class="mut">店頭抽選はまだありません。上の欄で作るとQRポスターを印刷できます。</p>';return;}
   box.innerHTML=adminLotteryCampaigns.map(c=>`<div class="card" style="margin-bottom:10px">
     <b>${esc(c.name)}</b> <span class="badge">${esc(c.state)}</span>
-    <span class="badge">${c.visibility==='public'?'サイト内表示':'QRのみ（隠し）'}</span><br>
-    <span class="mut">${esc(lotteryCondText(c))}<br>抽選 ${c.drawCount}回／当選 ${c.winCount}人 ｜ QRコード：${esc(c.code)}</span>
+    <span class="badge">${c.visibility==='public'?'サイト内表示':'QRのみ（隠し）'}</span>
+    <span class="badge">${esc(lotteryMethodLabel(c))}</span>
+    ${c.resultMode==='announce'?`<span class="badge">発表日 ${esc(c.announceDate||'')}</span>`:''}<br>
+    <span class="mut">${esc(lotteryCondText(c))}<br>応募 ${c.drawCount}件／当選 ${c.winCount===null||c.winCount===undefined?'発表前':c.winCount+'人'} ｜ QRコード：${esc(c.code)}${c.entryMethod==='random'?` ｜ 発行番号 ${c.ticketCount||0}件（未使用 ${c.ticketUnusedCount||0}件）`:''}</span>
     <div style="max-width:180px;margin:8px 0">${qrSvg(lotteryUrl(c.code))}</div>
     <div class="row" style="flex-wrap:wrap">
       <button type="button" class="btn primary" onclick="printLotteryPoster('${c.id}')">QRポスターを印刷（A4）</button>
@@ -10131,47 +10312,102 @@ function renderLotteryCampaigns(){
       <button type="button" class="btn" onclick="toggleLotteryCampaign('${c.id}')">${c.active?'停止する':'開催する'}</button>
       <button type="button" class="btn danger" onclick="deleteLotteryCampaign('${c.id}')">削除</button>
     </div>
-    ${(c.draws&&c.draws.length)?`<details style="margin-top:8px"><summary>抽選履歴（${c.draws.length}件）</summary>
-      <table><tr><th>日時</th><th>レシート</th><th>購入金額</th><th>結果</th><th>景品バーコード</th><th>交換</th></tr>
-      ${c.draws.map(d=>`<tr><td>${fmtDate(d.createdAt)}</td><td>${esc(d.orderNumber)}</td><td>${yen(d.orderTotal)}</td>
-        <td>${d.result==='win'?'<b>当選</b>':'はずれ'}</td><td>${esc(d.prizeBarcode||'')}</td>
+    ${c.entryMethod==='random'?`<div class="row" style="flex-wrap:wrap;margin-top:8px;align-items:flex-end">
+      <span><label>ランダム番号を発行（店で配る）</label>
+      <input id="ltTicketCount_${c.id}" type="number" min="1" max="500" step="1" value="50" style="width:110px"></span>
+      <button type="button" class="btn" onclick="issueLotteryTickets('${c.id}')">番号を発行する</button>
+      <button type="button" class="btn" onclick="printLotteryTickets('${c.id}')">未使用の番号を印刷（A4）</button>
+    </div>
+    ${(c.tickets&&c.tickets.length)?`<details style="margin-top:8px"><summary>発行した番号（${c.tickets.length}件・未使用 ${c.ticketUnusedCount||0}件）</summary>
+      <p class="mut" style="word-break:break-all">${c.tickets.map(t=>esc(t.number)+(t.usedAt?'（使用済み）':'')).join('　')}</p></details>`:''}`:''}
+    ${(c.draws&&c.draws.length)?`<details style="margin-top:8px"><summary>応募・抽選履歴（${c.draws.length}件）</summary>
+      <table><tr><th>日時</th><th>応募受付番号</th><th>レシート／抽選番号</th><th>購入金額</th><th>結果</th><th>景品バーコード</th><th>交換</th></tr>
+      ${c.draws.map(d=>`<tr><td>${fmtDate(d.createdAt)}</td><td>${esc(d.entryNumber||'')}</td>
+        <td>${esc(d.orderNumber||d.ticketNumber||'レシートなし')}</td><td>${d.orderTotal?yen(d.orderTotal):''}</td>
+        <td>${d.result==='pending'?'発表前':d.result==='win'?'<b>当選</b>':'はずれ'}</td><td>${esc(d.prizeBarcode||'')}</td>
         <td>${d.result!=='win'?'':d.prizeType!=='item'?'クーポン使用で消えます':d.redeemedAt?'交換済み':'未交換'}</td></tr>`).join('')}
-      </table></details>`:'<p class="mut" style="margin:6px 0 0">抽選履歴はまだありません。</p>'}
+      </table></details>`:'<p class="mut" style="margin:6px 0 0">応募はまだありません。</p>'}
   </div>`).join('');
 }
+window.issueLotteryTickets=async id=>{
+  const el=document.getElementById('ltTicketCount_'+id);
+  const count=Number(el?el.value:0);
+  if(!Number.isInteger(count)||count<1||count>500){msg('発行する数は1〜500で入力してください');return;}
+  if(!confirm('ランダム抽選番号を'+count+'件発行しますか？\n発行した番号は店でお客様に配ってください。'))return;
+  try{
+    const r=await api('/api/admin/lottery-campaigns/'+encodeURIComponent(id)+'/tickets',
+      {method:'POST',headers:aHead(),body:JSON.stringify({count})});
+    msg('抽選番号を'+(r.tickets||[]).length+'件発行しました。「未使用の番号を印刷」で紙にできます',1);
+    loadLotteryCampaigns();
+  }catch(e){msg(e.message);}
+};
+/* 未使用のランダム番号をA4に並べて印刷（切り取って配る用） */
+window.printLotteryTickets=id=>{
+  const c=adminLotteryCampaigns.find(x=>x.id===id); if(!c)return;
+  const unused=(c.tickets||[]).filter(t=>!t.usedAt);
+  if(!unused.length){msg('未使用の番号がありません。先に番号を発行してください');return;}
+  const shop=(adminData&&adminData.settings&&adminData.settings.shopName)||'';
+  const cells=unused.map(t=>`<div style="border:1px dashed #999;padding:5mm 3mm;text-align:center;break-inside:avoid">
+    <div style="font-size:10pt;font-weight:800">${esc(shop)} ${esc(c.name)}</div>
+    <div style="font-size:8.5pt">景品：${esc(c.prizeName)}${c.resultMode==='announce'?'／発表日 '+esc(c.announceDate||''):''}</div>
+    <div style="font-size:15pt;font-weight:900;letter-spacing:1px;margin:2mm 0">${esc(t.number)}</div>
+    <div style="font-size:8pt">店のQRコードを読み取り、この番号を入力してください（1番号1回）</div>
+  </div>`).join('');
+  const html=`<div style="width:190mm;margin:0 auto;font-family:-apple-system,BlinkMacSystemFont,'Hiragino Kaku Gothic ProN','Yu Gothic',sans-serif;color:#111">
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:4mm">${cells}</div></div>`;
+  openStandalonePrint({title:'店頭抽選 抽選番号',areaId:'receiptPrint',padding:'10mm',html});
+  msg('未使用の抽選番号（'+unused.length+'件）の印刷ページを開きました',1);
+};
 /* A4 QRポスター：店名・抽選内容・QR大きく。独立印刷ドキュメントで管理URLを出さない */
 window.printLotteryPoster=id=>{
   const c=adminLotteryCampaigns.find(x=>x.id===id); if(!c)return;
   const shop=(adminData&&adminData.settings&&adminData.settings.shopName)||'';
+  const how=c.entryMethod==='none'?'レシートなしで1回抽選できます！（1人1回）'
+    :c.entryMethod==='random'?'お渡しした抽選番号で1回抽選できます！'
+    :(c.minPurchase>0?yen(c.minPurchase)+'以上お買い上げの方、':'')+'レシート番号で1回抽選できます！';
+  const note=c.entryMethod==='none'?'※1人1回まで'
+    :c.entryMethod==='random'?'※抽選番号1つにつき1回まで。番号を入力してください'
+    :'※1レシートにつき1回まで。レシート番号（POS-…）を入力してください';
+  const resultNote=c.resultMode==='announce'
+    ?'応募受付番号が出ます。結果は'+esc(c.announceDate||'')+'にこの画面で確認できます'
+    :'その場で当落が分かります';
   const html=`<div style="width:190mm;margin:0 auto;text-align:center;font-family:-apple-system,BlinkMacSystemFont,'Hiragino Kaku Gothic ProN','Yu Gothic',sans-serif;color:#111">
     ${shop?`<div style="font-size:20pt;font-weight:900;color:#c8102e">${esc(shop)}</div>`:''}
     <div style="font-size:36pt;font-weight:900;line-height:1.2;margin:6mm 0 2mm">${esc(c.name)}</div>
     <div style="font-size:20pt;font-weight:800">景品：${esc(c.prizeName)}</div>
-    <div style="font-size:15pt;margin:3mm 0">${c.minPurchase>0?yen(c.minPurchase)+'以上お買い上げの方、':''}レシート番号で1回抽選できます！</div>
+    <div style="font-size:15pt;margin:3mm 0">${how}</div>
     <div style="width:120mm;margin:6mm auto">${qrSvg(lotteryUrl(c.code),120)}</div>
     <div style="font-size:16pt;font-weight:800">スマホでQRコードを読み取ってください</div>
-    <div style="font-size:12pt;margin-top:3mm">レシート番号（POS-…）を入力すると、その場で当落が分かります<br>
-    ${c.startsAt||c.expiresAt?`期間：${esc(c.startsAt||'')}〜${esc(c.expiresAt||'期限なし')}<br>`:''}
-    ※1レシートにつき1回まで</div>
+    <div style="font-size:12pt;margin-top:3mm">${resultNote}<br>
+    ${c.startsAt||c.expiresAt?`応募期間：${esc(c.startsAt||'')}〜${esc(c.expiresAt||'期限なし')}<br>`:''}
+    ${c.entryMethod==='receipt'&&c.startsAt?'※応募期間内の購入レシートだけ有効です<br>':''}
+    ${c.resultMode==='announce'?'発表日：'+esc(c.announceDate||'')+'<br>':''}
+    ${note}</div>
   </div>`;
   openStandalonePrint({title:'店頭抽選QRポスター',areaId:'receiptPrint',padding:'10mm',html});
   msg('QRポスター（A4）の印刷ページを開きました。店に貼ってください',1);
 };
 function lotteryFormBody(){
   const vis=document.querySelector('input[name="ltVisibility"]:checked');
+  const method=document.querySelector('input[name="ltEntryMethod"]:checked');
+  const mode=document.querySelector('input[name="ltResultMode"]:checked');
   return {name:$('#ltName').value.trim(),prizeName:$('#ltPrizeName').value.trim(),
     prizeType:$('#ltPrizeType').value,prizeValue:Number($('#ltPrizeValue').value||0),
     winPercent:Number($('#ltWinPercent').value||0),maxWinners:Number($('#ltMaxWinners').value||0),
     minPurchase:Number($('#ltMinPurchase').value||0),couponValidDays:Number($('#ltCouponDays').value||30),
     startsAt:$('#ltStartsAt').value,expiresAt:$('#ltExpiresAt').value,
+    entryMethod:method?method.value:'receipt',
+    resultMode:mode?mode.value:'instant',announceDate:$('#ltAnnounceDate').value,
     visibility:vis?vis.value:'qr',active:$('#ltActive').checked};
 }
 function resetLotteryForm(){
   lotteryEditId=null;
-  ['ltName','ltPrizeName','ltPrizeValue','ltStartsAt','ltExpiresAt'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
+  ['ltName','ltPrizeName','ltPrizeValue','ltStartsAt','ltExpiresAt','ltAnnounceDate'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
   $('#ltPrizeType').value='item';$('#ltWinPercent').value='10';$('#ltMaxWinners').value='';
   $('#ltMinPurchase').value='';$('#ltCouponDays').value='30';$('#ltActive').checked=true;
   document.querySelectorAll('input[name="ltVisibility"]').forEach(r=>r.checked=r.value==='qr');
+  document.querySelectorAll('input[name="ltEntryMethod"]').forEach(r=>r.checked=r.value==='receipt');
+  document.querySelectorAll('input[name="ltResultMode"]').forEach(r=>r.checked=r.value==='instant');
   $('#ltSave').textContent='抽選を作る（QR発行）';
   $('#ltCancelEdit').classList.add('hidden');
 }
@@ -10182,8 +10418,11 @@ window.editLotteryCampaign=id=>{
   $('#ltPrizeValue').value=c.prizeValue||'';$('#ltWinPercent').value=c.winPercent;
   $('#ltMaxWinners').value=c.maxWinners||'';$('#ltMinPurchase').value=c.minPurchase||'';
   $('#ltCouponDays').value=c.couponValidDays||30;$('#ltStartsAt').value=c.startsAt||'';
-  $('#ltExpiresAt').value=c.expiresAt||'';$('#ltActive').checked=c.active!==false;
+  $('#ltExpiresAt').value=c.expiresAt||'';$('#ltAnnounceDate').value=c.announceDate||'';
+  $('#ltActive').checked=c.active!==false;
   document.querySelectorAll('input[name="ltVisibility"]').forEach(r=>r.checked=r.value===(c.visibility==='public'?'public':'qr'));
+  document.querySelectorAll('input[name="ltEntryMethod"]').forEach(r=>r.checked=r.value===(c.entryMethod||'receipt'));
+  document.querySelectorAll('input[name="ltResultMode"]').forEach(r=>r.checked=r.value===(c.resultMode||'instant'));
   $('#ltSave').textContent='変更を保存（QRは変わりません）';
   $('#ltCancelEdit').classList.remove('hidden');
   window.scrollTo(0,0);
@@ -10197,7 +10436,7 @@ window.toggleLotteryCampaign=async id=>{
 };
 window.deleteLotteryCampaign=async id=>{
   const c=adminLotteryCampaigns.find(x=>x.id===id); if(!c)return;
-  if(!confirm('店頭抽選「'+c.name+'」を削除しますか？\n貼ったQRは使えなくなり、抽選履歴も消えます。'))return;
+  if(!confirm('店頭抽選「'+c.name+'」を削除しますか？\n貼ったQRは使えなくなり、応募履歴・発行番号も消えます。'))return;
   try{await api('/api/admin/lottery-campaigns/'+encodeURIComponent(id),{method:'DELETE',headers:aHead()});
     msg('店頭抽選を削除しました',1);if(lotteryEditId===id)resetLotteryForm();loadLotteryCampaigns();
   }catch(e){msg(e.message);}
@@ -10212,6 +10451,44 @@ window.redeemLotteryPrize=async()=>{
   }catch(e){msg(e.message);}
 };
 /* お客様画面：QRから直接この抽選画面へ */
+let currentLotteryCampaign=null;
+function lotteryEntryKey(code){
+  const k='lotteryEntryKey:'+code;
+  let v=localStorage.getItem(k)||'';
+  if(v.length<16){
+    v=(window.crypto&&crypto.randomUUID)?crypto.randomUUID()
+      :('k'+Date.now().toString(36)+Math.random().toString(36).slice(2)+Math.random().toString(36).slice(2));
+    try{localStorage.setItem(k,v);}catch(e){}
+  }
+  return v;
+}
+function lotteryResultHtml(r){
+  if(r.result==='pending'){
+    return `<div style="background:#fff7e6;border:3px solid #f5c542;border-radius:14px;padding:18px">
+      <div style="font-size:28px;font-weight:900">応募を受け付けました</div>
+      <p>結果は<b>${esc(r.announceDate||'')}</b>に発表します。<br>
+      発表日にこの画面を開いて、下の応募受付番号で結果を確認してください。</p>
+      <div style="font-size:26px;font-weight:900;letter-spacing:2px;background:#fff;border-radius:8px;padding:12px;margin:10px 0">${esc(r.entryNumber||'')}</div>
+      <p class="mut">この画面をスクリーンショットしておくと安心です。</p></div>`;
+  }
+  if(r.result==='win'){
+    return `<div style="background:#fff7e6;border:3px solid #f5c542;border-radius:14px;padding:18px">
+      <div style="font-size:34px;font-weight:900;color:#c8102e">🎉 当選！</div>
+      <div style="font-size:22px;font-weight:800;margin:8px 0">${esc(r.prizeName)}</div>
+      <div style="max-width:320px;margin:10px auto;background:#fff;padding:10px;border-radius:8px">
+        ${code128Svg(r.prizeBarcode)}
+        <div style="font-weight:800;letter-spacing:2px;font-size:18px">${esc(r.prizeBarcode)}</div>
+      </div>
+      <p>${r.prizeType==='item'
+        ?'この画面を店員に見せてください。バーコードを読み取って景品と交換します。'
+        :'次回のお買い物で使えるクーポンです。店頭ではこのバーコードを見せ、オンライン注文では番号を入力してください。'+(r.couponExpiresAt?'有効期限：'+esc(r.couponExpiresAt)+'まで。':'')}
+      <br><span class="mut">この画面を閉じる前に、バーコードをスクリーンショットしておくと安心です。</span></p>
+    </div>`;
+  }
+  return `<div style="background:#f4f4f4;border-radius:14px;padding:18px">
+    <div style="font-size:28px;font-weight:900">はずれ</div>
+    <p class="mut">残念！またのご来店をお待ちしています。</p></div>`;
+}
 async function openStoreLottery(code){
   currentLotteryCode=String(code||'').toUpperCase();
   show('storelottery');
@@ -10219,59 +10496,82 @@ async function openStoreLottery(code){
   box.innerHTML='<p class="mut">読み込み中…</p>';
   try{
     const r=await api('/api/lottery/campaigns/'+encodeURIComponent(currentLotteryCode));
-    const c=r.campaign;
+    const c=r.campaign; currentLotteryCampaign=c;
+    const how=c.entryMethod==='none'?'レシートなしで1回抽選できます（1人1回まで）。'
+      :c.entryMethod==='random'?'お渡しした抽選番号を入力すると1回抽選できます（1番号1回まで）。'
+      :(c.minPurchase>0?yen(c.minPurchase)+'以上お買い上げの方が対象です。':'')
+        +'レシート番号を入力すると1回抽選できます（1レシート1回まで）。'
+        +(c.startsAt?'応募期間内の購入レシートだけ有効です。':'');
+    const entryForm=c.entryMethod==='none'
+      ?`<button type="button" class="btn primary" id="ltDrawBtn" style="width:100%;font-size:24px;padding:18px;margin-top:12px">応募する</button>`
+      :`<label style="text-align:left">${c.entryMethod==='random'?'抽選番号':'レシート番号'}</label>
+        <input id="ltReceiptNumber" placeholder="${c.entryMethod==='random'?'例：LT-ABCD-2345':'例：POS-000001'}" autocomplete="off" style="font-size:22px;text-align:center;text-transform:uppercase">
+        <button type="button" class="btn primary" id="ltDrawBtn" style="width:100%;font-size:24px;padding:18px;margin-top:12px">${c.resultMode==='announce'?'応募する':'抽選する'}</button>`;
     box.innerHTML=`<div class="card" style="text-align:center;padding:24px 16px">
       ${c.shopName?`<div style="font-weight:900;color:#c8102e;font-size:18px">${esc(c.shopName)}</div>`:''}
       <h2 style="font-size:30px;margin:8px 0">${esc(c.name)}</h2>
       <div style="font-size:20px;font-weight:800">景品：${esc(c.prizeName)}</div>
-      <p class="mut">${c.minPurchase>0?yen(c.minPurchase)+'以上お買い上げの方が対象です。':''}
-      レシート番号を入力すると1回抽選できます（1レシート1回まで）。<br>
-      ${c.startsAt||c.expiresAt?'期間：'+esc(c.startsAt||'')+'〜'+esc(c.expiresAt||'期限なし'):''}</p>
-      ${c.state!=='開催中'?`<div class="err">この抽選は現在${esc(c.state)}です</div>`:`
-      <label style="text-align:left">レシート番号</label>
-      <input id="ltReceiptNumber" placeholder="例：POS-000001" autocomplete="off" style="font-size:22px;text-align:center;text-transform:uppercase">
-      <button type="button" class="btn primary" id="ltDrawBtn" style="width:100%;font-size:24px;padding:18px;margin-top:12px">抽選する</button>
-      <div id="ltDrawResult" style="margin-top:14px"></div>`}
+      <p class="mut">${esc(how)}<br>
+      ${c.startsAt||c.expiresAt?'応募期間：'+esc(c.startsAt||'')+'〜'+esc(c.expiresAt||'期限なし')+'<br>':''}
+      ${c.resultMode==='announce'?'結果発表：'+esc(c.announceDate||''):'結果はその場で分かります'}</p>
+      ${c.entryOpen?entryForm
+        :`<div class="err">この抽選は現在${esc(c.state)}です${c.state==='発表待ち'&&c.announceDate?'。結果は'+esc(c.announceDate)+'に発表します':''}</div>`}
+      <div id="ltDrawResult" style="margin-top:14px"></div>
+      <hr style="margin:22px 0">
+      <div style="text-align:left">
+        <b>結果を確認する</b>
+        <p class="mut" style="margin:4px 0">応募受付番号（EN-…）${c.entryMethod==='receipt'?'かレシート番号':c.entryMethod==='random'?'か抽選番号':''}を入力してください。</p>
+        <input id="ltResultNumber" placeholder="例：EN-ABCD2345" autocomplete="off" style="font-size:20px;text-align:center;text-transform:uppercase">
+        <button type="button" class="btn" id="ltResultBtn" style="width:100%;font-size:18px;padding:14px;margin-top:10px">結果を見る</button>
+        <div id="ltResultArea" style="margin-top:14px"></div>
+      </div>
     </div>`;
     const btn=$('#ltDrawBtn');
     if(btn)btn.onclick=drawStoreLottery;
+    const rbtn=$('#ltResultBtn');
+    if(rbtn)rbtn.onclick=checkStoreLotteryResult;
   }catch(e){
     box.innerHTML='<div class="card"><div class="err">'+esc(e.message)+'</div><p><button class="btn" onclick="show(\'list\')">商品リストへ</button></p></div>';
   }
 }
 async function drawStoreLottery(){
   const btn=$('#ltDrawBtn'), result=$('#ltDrawResult');
-  const receipt=$('#ltReceiptNumber').value.trim();
-  if(!receipt){result.innerHTML='<div class="err">レシート番号を入力してください</div>';return;}
-  btn.disabled=true; btn.textContent='抽選中…';
+  const c=currentLotteryCampaign||{};
+  const body={code:currentLotteryCode};
+  if(c.entryMethod==='none'){
+    body.entryKey=lotteryEntryKey(currentLotteryCode);
+  }else{
+    const num=$('#ltReceiptNumber').value.trim();
+    if(!num){result.innerHTML='<div class="err">'+(c.entryMethod==='random'?'抽選番号':'レシート番号')+'を入力してください</div>';return;}
+    if(c.entryMethod==='random')body.ticketNumber=num; else body.receiptNumber=num;
+  }
+  btn.disabled=true; btn.textContent=c.resultMode==='announce'?'応募中…':'抽選中…';
   result.innerHTML='<div style="font-size:40px">🎰</div>';
   try{
-    const r=await api('/api/lottery/draw',{method:'POST',
-      body:JSON.stringify({code:currentLotteryCode,receiptNumber:receipt})});
+    const headers=memberToken?mHead():undefined;
+    const r=await api('/api/lottery/draw',{method:'POST',headers,body:JSON.stringify(body)});
     await new Promise(res=>setTimeout(res,900));
-    if(r.result==='win'){
-      result.innerHTML=`<div style="background:#fff7e6;border:3px solid #f5c542;border-radius:14px;padding:18px">
-        <div style="font-size:34px;font-weight:900;color:#c8102e">🎉 当選！</div>
-        <div style="font-size:22px;font-weight:800;margin:8px 0">${esc(r.prizeName)}</div>
-        <div style="max-width:320px;margin:10px auto;background:#fff;padding:10px;border-radius:8px">
-          ${code128Svg(r.prizeBarcode)}
-          <div style="font-weight:800;letter-spacing:2px;font-size:18px">${esc(r.prizeBarcode)}</div>
-        </div>
-        <p>${r.prizeType==='item'
-          ?'この画面を店員に見せてください。バーコードを読み取って景品と交換します。'
-          :'次回のお買い物で使えるクーポンです。店頭ではこのバーコードを見せ、オンライン注文では番号を入力してください。'+(r.couponExpiresAt?'有効期限：'+esc(r.couponExpiresAt)+'まで。':'')}
-        <br><span class="mut">この画面を閉じる前に、バーコードをスクリーンショットしておくと安心です。</span></p>
-      </div>`;
-    }else{
-      result.innerHTML=`<div style="background:#f4f4f4;border-radius:14px;padding:18px">
-        <div style="font-size:28px;font-weight:900">はずれ</div>
-        <p class="mut">残念！またのご来店をお待ちしています。</p></div>`;
-    }
-    btn.textContent='抽選済み';
+    result.innerHTML=lotteryResultHtml(r);
+    btn.textContent='応募済み';
+    const rn=$('#ltResultNumber'); if(rn&&r.entryNumber)rn.value=r.entryNumber;
   }catch(e){
     result.innerHTML='<div class="err">'+esc(e.message)+'</div>';
-    btn.disabled=false; btn.textContent='抽選する';
+    btn.disabled=false; btn.textContent=c.resultMode==='announce'?'応募する':'抽選する';
   }
+}
+async function checkStoreLotteryResult(){
+  const btn=$('#ltResultBtn'), area=$('#ltResultArea');
+  const num=$('#ltResultNumber').value.trim();
+  if(!num){area.innerHTML='<div class="err">応募受付番号を入力してください</div>';return;}
+  btn.disabled=true; btn.textContent='確認中…';
+  try{
+    const r=await api('/api/lottery/result',{method:'POST',
+      body:JSON.stringify({code:currentLotteryCode,entryNumber:num})});
+    area.innerHTML=lotteryResultHtml(r);
+  }catch(e){
+    area.innerHTML='<div class="err">'+esc(e.message)+'</div>';
+  }
+  btn.disabled=false; btn.textContent='結果を見る';
 }
 /* サイト内表示の抽選だけトップに出す（QRのみの隠し抽選は出さない） */
 async function loadPublicLotteryBanners(){
@@ -10280,7 +10580,7 @@ async function loadPublicLotteryBanners(){
     const r=await api('/api/lottery/campaigns');
     area.innerHTML=(r.campaigns||[]).map(c=>`<p style="margin:8px 0 0">
       <button type="button" class="btn primary" style="width:100%;font-size:17px;padding:14px"
-        onclick="openStoreLottery('${escAttr(c.code)}')">🎰 ${esc(c.name)}（景品：${esc(c.prizeName)}）</button></p>`).join('');
+        onclick="openStoreLottery('${escAttr(c.code)}')">🎰 ${esc(c.name)}（景品：${esc(c.prizeName)}）${c.state==='発表中'?' 結果発表中':''}</button></p>`).join('');
   }catch(e){area.innerHTML='';}
 }
 document.addEventListener('DOMContentLoaded',()=>{
