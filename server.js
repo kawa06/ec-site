@@ -667,7 +667,7 @@ function defaultDB() {
     settings: {
       shopName: 'カードショップ', shopIcon: '', shopIconSquare: '', shopIconSquareAdmin: '', headerDisplay: 'logo', /* ヘッダー表示 logo/logoName/name、初期値ロゴのみ */ taxMode: 'incl', address: '', hours: '',
       phone: '',           // 電話番号（領収書の発行者情報に使う。任意）
-      invoiceNumber: '',   // インボイス登録番号（適格請求書発行事業者・任意。設定時のみ領収書に表示）
+      invoiceNumber: '',   // インボイス登録番号（適格請求書発行事業者・任意。§182 設定時のみレシート・領収書に表示）
       legal: '',           // 特定商取引法に基づく表示に使う情報（販売業者名・責任者・連絡先など）
       shipFrom: '兵庫県',   // 発送元住所（初期値は発送元都道府県のみ）
       originPrefecture: '兵庫県', // 発送元都道府県（送料初期値の計算と表示に使う）
@@ -4116,6 +4116,7 @@ function buildOrderReceipt(order, opts) {
   b.line(s.shopName || 'カードショップ', { align: 'center', bold: true });
   if (s.address) b.line(s.address, { align: 'center' });
   if (s.phone) b.line('電話番号：' + s.phone, { align: 'center' });
+  if (s.invoiceNumber) b.line('登録番号：' + s.invoiceNumber, { align: 'center' }); // §182
   b.line('レシート', { align: 'center', bold: true });
   if (opts && opts.copyLabel) b.line('（' + opts.copyLabel + '）', { align: 'center', bold: true });
   b.line(formatJstDateTime(o.createdAt));
@@ -10595,12 +10596,27 @@ route('DELETE', '/api/admin/shop-icon', async (req, res) => {
   saveDB();
   send(res, 200, { ok: true, url: '' });
 });
+/* §182 店舗のインボイス登録番号：空欄＝未登録（印字しない）。
+   入力は T＋13桁（13桁だけでも受け付けて T を補う。空白・ハイフンは除く） */
+function normalizeShopInvoiceNumber(v) {
+  const raw = String(v == null ? '' : v).replace(/[\s\-ー]/g, '').toUpperCase();
+  if (!raw) return '';
+  if (/^\d{13}$/.test(raw)) return 'T' + raw;
+  if (/^T\d{13}$/.test(raw)) return raw;
+  return null;
+}
 route('PUT', '/api/admin/settings', async (req, res) => {
   if (!needAdmin(req, res)) return;
   const b = await readBody(req);
+  let invoiceNumberNorm;
+  if (b.invoiceNumber !== undefined) {
+    invoiceNumberNorm = normalizeShopInvoiceNumber(b.invoiceNumber);
+    if (invoiceNumberNorm === null) return send(res, 400, { ok: false, error: 'インボイス登録番号は T＋13桁の数字で入力してください（未登録の場合は空欄）' });
+  }
   if (b.headerDisplay !== undefined && !['logo', 'logoName', 'name'].includes(b.headerDisplay)) return send(res, 400, { ok: false, error: 'ヘッダー表示の設定が不正です' });
   if (b.headerDisplay !== undefined) db.settings.headerDisplay = b.headerDisplay;
-  for (const k of ['shopName', 'address', 'hours', 'phone', 'invoiceNumber', 'legal', 'shipFrom']) if (b[k] !== undefined) db.settings[k] = b[k];
+  for (const k of ['shopName', 'address', 'hours', 'phone', 'legal', 'shipFrom']) if (b[k] !== undefined) db.settings[k] = b[k];
+  if (b.invoiceNumber !== undefined) db.settings.invoiceNumber = invoiceNumberNorm;
   if (typeof db.settings.shopName === 'string') db.settings.shopName = db.settings.shopName.trim();
   if (b.originPrefecture !== undefined) {
     if (!PREFECTURES.includes(b.originPrefecture)) return send(res, 400, { ok: false, error: '発送元都道府県が不正です' });
