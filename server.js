@@ -867,6 +867,7 @@ function loadDB() {
         productIds: ['supplies','shipping'].includes(r.category) ? [] : (Array.isArray(r.productIds) ? [...new Set(r.productIds.filter((id) => productIds.has(id)))] : []),
         // 送料レシートだけ注文に紐付けられる（存在しない注文・店頭販売への紐付けは取り除く）
         orderIds: r.category === 'shipping' && Array.isArray(r.orderIds) ? [...new Set(r.orderIds.filter((id) => orderIds.has(id)))] : [],
+        recordPrintedAt: typeof r.recordPrintedAt === 'string' ? r.recordPrintedAt : null, // §178 仕入記録の印刷済み管理
         createdAt: typeof r.createdAt === 'string' ? r.createdAt : new Date(0).toISOString(),
         updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : (typeof r.createdAt === 'string' ? r.createdAt : new Date(0).toISOString()),
       }));
@@ -2743,6 +2744,8 @@ function receiptProductSummary(p) {
   return {
     id: p.id, name: p.name, stock: p.stock, active: !!p.active,
     linkDraft: !!p.linkDraft, priceSet: p.priceSet !== false, barcode: p.barcode || '',
+    category: p.category || '', condition: p.condition || '', rarity: p.rarity || '',
+    productCode: p.productCode || '', series: p.series || '', linkSource: p.linkSource || '',
   };
 }
 const RECEIPT_CATEGORIES = { purchase: '仕入', supplies: '備品', shipping: '送料' };
@@ -2789,6 +2792,7 @@ function purchaseReceiptView(r) {
     images: receiptImageFiles(r).map((f, i) => ({ index: i, url: '/api/admin/purchase-receipts/' + r.id + '/images/' + i })),
     productIds: products.map((p) => p.id), products,
     orderIds: orders.map((o) => o.id), orders,
+    recordPrintedAt: r.recordPrintedAt || null, // §178
     createdAt: r.createdAt, updatedAt: r.updatedAt,
   };
 }
@@ -6149,6 +6153,50 @@ route('POST', '/api/member/login', async (req, res) => {
   // 連携開始前の会員・相手とパスワードが違う会員は、ログイン成功時に統一する（最後にログインした側が正）
   if (m.linkSyncHash !== m.passHash) linkEnqueueMemberUpsert(m, 'login');
   send(res, 200, { ok: true, token: createSession('member', m.id), member: memberPublic(m) });
+});
+
+/* §177 クーポンが無いお客様には入口・欄を出さないための表示可否。
+   アプリ配信で使えるもの、または紙・画像で配布中（有効期間内・停止中でない・
+   使用上限に達していない）のものがあるときだけ true。ログイン中は対象ランク・
+   1人回数も本人基準で判定し、未ログインはログイン後に使える可能性で判定する。
+   店頭抽選の当選クーポン（prize）は入口の表示理由にはしないが、持っている人が
+   カートで入力できなくならないよう入力欄の表示理由（inputHasCoupon）にだけ入れる。
+   バーコード・クーポン名は返さない */
+function couponAvailabilityFor(member) {
+  ensureCoupons();
+  const todayJst = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const tiers = rankTiersView();
+  const level = member ? rankForMember(member.id).level : -1;
+  const potentiallyUsable = (c, channel) => {
+    if (c.active === false) return false;
+    if (c.startsAt && todayJst < c.startsAt) return false;
+    if (c.expiresAt && todayJst > c.expiresAt) return false;
+    if (channel && c.channels && c.channels !== 'both' && c.channels !== channel) return false;
+    if (c.usageLimitTotal > 0 && couponUsageCount(c.id) >= c.usageLimitTotal) return false;
+    if (member) {
+      if (c.audience === 'rankMin' || c.audience === 'rankOnly') {
+        const needIdx = tiers.findIndex((t) => t.id === c.rankTierId);
+        if (c.audience === 'rankMin' && needIdx >= 0 && level < needIdx) return false;
+        if (c.audience === 'rankOnly' && level !== needIdx) return false;
+      }
+      if (c.usageLimitPerMember > 0 && couponUsageCount(c.id, member.id) >= c.usageLimitPerMember) return false;
+    }
+    return true;
+  };
+  const summarize = (channel) => {
+    const app = db.coupons.filter((c) => c.distribution === 'app' && potentiallyUsable(c, channel));
+    const paper = db.coupons.filter((c) => c.distribution === 'paper' && potentiallyUsable(c, channel));
+    const prize = db.coupons.filter((c) => c.distribution === 'prize' && potentiallyUsable(c, channel));
+    return { hasCoupon: app.length > 0 || paper.length > 0,
+      inputHasCoupon: app.length > 0 || paper.length > 0 || prize.length > 0,
+      appUsableCount: member ? app.length : 0, paperActive: paper.length > 0 };
+  };
+  return { ...summarize(null), channels: { store: summarize('store'), online: summarize('online') } };
+}
+route('GET', '/api/coupons/availability', async (req, res) => {
+  const s = getSession(req, 'member');
+  const m = s ? db.members.find((x) => x.id === s.ownerId && !x.withdrawn) : null;
+  send(res, 200, { ok: true, ...couponAvailabilityFor(m || null) });
 });
 
 /* アプリ配信クーポン（§163）：マイページに出るのは distribution='app' のものだけ。
@@ -9814,6 +9862,24 @@ route('GET', '/api/admin/purchase-receipts/export.csv', async (req, res) => {
   });
   res.end(csv);
 });
+/* §178 仕入記録（レシート保管）を印刷済みとして記録する（店舗管理のみ・最大100件）。
+   買取の取引記録・販売の売上記録と同じく、印刷ページで確認したときだけ呼ばれる */
+route('POST', '/api/admin/purchase-receipts/record-printed', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  if (!Array.isArray(b.ids) || !b.ids.length) return send(res, 400, { ok: false, error: '印刷したレシートを指定してください' });
+  if (b.ids.length > 100) return send(res, 400, { ok: false, error: '一度に記録できるのは100件までです' });
+  const now = new Date().toISOString();
+  let count = 0;
+  for (const id of b.ids) {
+    const r = ensurePurchaseReceipts().find((x) => x.id === id);
+    if (!r) return send(res, 404, { ok: false, error: 'レシートが見つかりません' });
+    r.recordPrintedAt = now;
+    count += 1;
+  }
+  saveDB();
+  send(res, 200, { ok: true, count, recordPrintedAt: now });
+});
 route('POST', '/api/admin/purchase-receipts', async (req, res) => {
   if (!needAdmin(req, res)) return;
   const b = await readBody(req);
@@ -10089,6 +10155,11 @@ const prevStatus = o.status;
     }
   }
 o.status = b.status;
+  // §178 古物台帳の取引年月日（引渡し）用に発送・完了の日時を記録する
+  if (b.status === '発送済み' && prevStatus !== '発送済み') o.shippedAt = new Date().toISOString();
+  if (b.status === '支払い済み' || b.status === '注文受付') o.shippedAt = null;
+  if (b.status === '完了' && prevStatus !== '完了') o.completedAt = new Date().toISOString();
+  if (b.status !== '完了') o.completedAt = null;
   if (b.status === 'キャンセル') {
     restoreStock(o); // 在庫を減らしていた注文（支払い済み）だけキャンセルで戻す
     if (!wasCancelled) {
