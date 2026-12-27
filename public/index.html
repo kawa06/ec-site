@@ -285,6 +285,10 @@ img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px
 .regReceipt .rrTotal{font-size:18px;font-weight:800;text-align:right}
 .regReceipt .rrNote{font-size:11px;text-align:center;margin-top:3mm}
 .regReceipt .rrCopyLabel{text-align:center;font-weight:800}
+.regReceipt .rrBarcode{margin-top:3mm;text-align:center}
+.regReceipt .rrBarcode svg{display:block;width:100%;height:14mm;shape-rendering:crispEdges}
+.regReceipt .rrBarcodeNum{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;font-weight:800;letter-spacing:.18em;margin-top:1mm}
+.regReceipt .rrBarcodeNote{font-size:10px;margin-top:1mm}
 .regReceiptCopy{page-break-after:always;break-after:page}
 .regReceiptCopy:last-child{page-break-after:auto;break-after:auto}
 h2{margin:18px 0 8px}h3{margin:14px 0 6px}
@@ -1579,6 +1583,9 @@ tr.memberExact td{background:var(--acc-soft)}
             <label style="margin:0"><input type="radio" name="ltResultMode" value="announce" style="width:auto"> 発表日に確認</label>
             <span><label>発表日</label><input id="ltAnnounceDate" type="date"></span>
           </div>
+          <label>当選番号を指定（任意・1行に1つ）</label>
+          <textarea id="ltManualWinNumbers" rows="3" placeholder="例：POS-000001&#10;LT-ABCD-2345" style="text-transform:uppercase"></textarea>
+          <p class="mut" style="margin:4px 0">何も入力しなければランダムで当選が決まります。番号を指定すると、その番号（レシート番号・抽選番号）だけが当選し、それ以外ははずれになります。応募が始まった後でも指定でき、一致する応募は当選になります。下の応募履歴から「当選にする」で選ぶこともできます。</p>
           <label>表示方法（作成時に選択）</label>
           <div class="row" style="flex-wrap:wrap">
             <label style="margin:0"><input type="radio" name="ltVisibility" value="qr" checked style="width:auto"> QRのみ（隠し抽選・サイト内に出さない）</label>
@@ -1589,9 +1596,10 @@ tr.memberExact td{background:var(--acc-soft)}
         </div>
         <div class="card">
           <h4 style="margin:0 0 6px">景品交換</h4>
-          <p class="mut">当選バーコード（W…）を読み取るか入力して、景品と交換済みにします。クーポン当選はレジでクーポンとして読み取ってください。</p>
-          <div class="row"><input id="ltRedeemCode" placeholder="当選バーコード（W…）" autocomplete="off" style="flex:1;text-transform:uppercase" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();redeemLotteryPrize();}">
-          <button type="button" class="btn" onclick="redeemLotteryPrize()">交換済みにする</button></div>
+          <p class="mut">レシートのバーコード（POS-…）を読み取ると、レシートの内容と抽選の当選状況が表示されます。景品を渡したら「交換した」ボタンを押してください。当選バーコード（W…）でも表示できます。クーポン当選はレジでクーポンとして読み取ってください。</p>
+          <div class="row"><input id="ltRedeemCode" placeholder="レシート番号（POS-…）／当選バーコード（W…）" autocomplete="off" style="flex:1;text-transform:uppercase" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();lookupLotteryReceipt();}">
+          <button type="button" class="btn primary" onclick="lookupLotteryReceipt()">表示する</button></div>
+          <div id="ltReceiptResult" style="margin-top:10px"></div>
         </div>
         <h3>店頭抽選一覧</h3>
         <div id="aLotteryCampaigns"></div>
@@ -2363,9 +2371,12 @@ function memberCardHtml(member){
 const normalizeScanCode=q=>String(q||'').replace(/[\s-]/g,'').toUpperCase();
 function scanRoute(code){
   const c=normalizeScanCode(code);
+  /* §181 レシート番号（POS…／EC…）は商品（P…）より先に判定する */
+  if(/^(POS|EC)\d+$/.test(c))return 'receipt';
   if(c.startsWith('P'))return 'product';
   if(c.startsWith('M'))return 'member';
   if(c.startsWith('K'))return 'coupon';
+  if(c.startsWith('W'))return 'prize';
   return 'unknown';
 }
 /* SCAN_ROUTE_END */
@@ -2485,6 +2496,7 @@ function registerReceiptHtml(order,shop,points,copyLabel){
     <div>支払い方法：${esc(o.paymentMethod||'現金')}</div>
     ${memberLines}
     ${(()=>{const m=s.thankYouMessage===undefined?'ありがとうございました':String(s.thankYouMessage||'').trim();return m?`<p class="rrNote">${esc(m)}</p>`:'';})()}
+    ${o.number?`<div class="rrSep"></div><div class="rrBarcode"><div>レシート番号</div>${code128Svg(o.number)}<div class="rrBarcodeNum">${esc(o.number)}</div><div class="rrBarcodeNote">抽選・景品交換のときにこのバーコードをご提示ください</div></div>`:''}
   </div>`;
 }
 /* REGISTER_RECEIPT_END */
@@ -7997,7 +8009,7 @@ async function handleScan(raw){
   if(!code)return;
   const route=scanRoute(code);
   if(route==='unknown'){
-    scanNote('バーコード「'+code+'」は商品（P…）でも会員（M…）でもクーポン（K…）でも当選バーコード（W…）でもありません');
+    scanNote('バーコード「'+code+'」は商品（P…）でも会員（M…）でもクーポン（K…）でも当選バーコード（W…）でもレシート番号（POS…）でもありません');
     if(currentAdminSec==='aSecRegister')focusRegisterInput();else focusScanInput();
     return;
   }
@@ -8010,12 +8022,25 @@ async function handleScan(raw){
       renderRegister();
       scanNote('「'+line.name+'」を追加しました（'+line.qty+'点・合計 '+yen(registerTotals(registerLines).total)+'）'+(line.qty>line.stock?' ※在庫（'+line.stock+'点）を超えています。会計前に数量か在庫を直してください':'')+((Number(r.product.maxQtyPerOrder||0)>0||Number(r.product.maxQtyPerMember||0)>0||r.product.minRank)?' ※個数・ランク制限のある商品です（店頭レジでは制限を適用しません）':''));
       focusRegisterInput();
+    }else if(r.type==='receipt'){
+      /* §181 レシートを読み取ったら店頭抽選画面にレシート内容と当選状況を表示する。
+         交換は景品を渡してから「交換した」ボタンで確定する */
+      showAdminSec('aSecStoreLottery');
+      const input=$('#ltRedeemCode'); if(input)input.value=r.code;
+      renderReceiptLottery(r);
+      const win=(r.draws||[]).find(d=>d.exchangeable);
+      const done=(r.draws||[]).find(d=>d.result==='win'&&d.redeemedAt);
+      scanNote(win?'レシート「'+r.code+'」は当選しています（景品：'+win.prizeName+'）。景品を渡したら「交換した」を押してください'
+        :done?'レシート「'+r.code+'」の景品は交換済みです（'+done.prizeName+'）'
+        :'レシート「'+r.code+'」を表示しました');
+      msg('レシート '+r.code+'・合計 '+yen(r.order.total)+(win?'・当選（未交換）':''),1);
     }else if(r.type==='prize'){
       showAdminSec('aSecStoreLottery');
       const input=$('#ltRedeemCode'); if(input)input.value=r.code;
+      renderPrizeLottery(r.draw,r.code);
       scanNote(r.draw.redeemedAt
         ? '当選バーコード「'+r.code+'」は交換済みです（景品：'+r.draw.prizeName+'）'
-        : '当選バーコード「'+r.code+'」（景品：'+r.draw.prizeName+'）。景品を渡したら「交換済みにする」を押してください');
+        : '当選バーコード「'+r.code+'」（景品：'+r.draw.prizeName+'）。景品を渡したら「交換した」を押してください');
       msg('景品交換：'+r.draw.prizeName+(r.draw.redeemedAt?'（交換済み）':'（未交換）'),!r.draw.redeemedAt);
     }else if(r.type==='coupon'){
       showAdminSec('aSecRegister');
@@ -11029,6 +11054,7 @@ function lotteryCondText(c){
     parts.push(c.minPurchase>0?yen(c.minPurchase)+'以上の購入で1回':'購入で1回');
   parts.push('応募期間 '+(c.startsAt||'')+'〜'+(c.expiresAt||'期限なし'));
   parts.push(c.resultMode==='announce'?'発表日 '+(c.announceDate||''):'その場で当落');
+  parts.push((c.manualWinNumbers&&c.manualWinNumbers.length)?'当選番号指定 '+c.manualWinNumbers.length+'件':'当選はランダム');
   parts.push(c.visibility==='public'?'サイト内表示':'QRのみ（隠し抽選）');
   return parts.join('／');
 }
@@ -11065,12 +11091,16 @@ function renderLotteryCampaigns(){
     ${(c.tickets&&c.tickets.length)?`<details style="margin-top:8px"><summary>発行した番号（${c.tickets.length}件・未使用 ${c.ticketUnusedCount||0}件）</summary>
       <p class="mut" style="word-break:break-all">${c.tickets.map(t=>esc(t.number)+(t.usedAt?'（使用済み）':'')).join('　')}</p></details>`:''}`:''}
     ${(c.draws&&c.draws.length)?`<details style="margin-top:8px"><summary>応募・抽選履歴（${c.draws.length}件）</summary>
-      <table><tr><th>日時</th><th>応募受付番号</th><th>レシート／抽選番号</th><th>購入金額</th><th>結果</th><th>景品バーコード</th><th>交換</th></tr>
+      <table><tr><th>日時</th><th>応募受付番号</th><th>レシート／抽選番号</th><th>購入金額</th><th>結果</th><th>景品バーコード</th><th>交換</th><th>当選を選ぶ</th></tr>
       ${c.draws.map(d=>`<tr><td>${fmtDate(d.createdAt)}</td><td>${esc(d.entryNumber||'')}</td>
         <td>${esc(d.orderNumber||d.ticketNumber||'レシートなし')}</td><td>${d.orderTotal?yen(d.orderTotal):''}</td>
         <td>${d.result==='pending'?'発表前':d.result==='win'?'<b>当選</b>':'はずれ'}</td><td>${esc(d.prizeBarcode||'')}</td>
-        <td>${d.result!=='win'?'':d.prizeType!=='item'?'クーポン使用で消えます':d.redeemedAt?'交換済み':'未交換'}</td></tr>`).join('')}
-      </table></details>`:'<p class="mut" style="margin:6px 0 0">応募はまだありません。</p>'}
+        <td>${d.result!=='win'?'':d.prizeType!=='item'?(d.couponUsed?'クーポン使用済み':'クーポン未使用'):d.redeemedAt?'交換済み':'未交換'}</td>
+        <td>${d.redeemedAt||d.couponUsed?'':d.result==='win'
+          ?`<button type="button" class="btn" onclick="setLotteryDrawResult('${c.id}','${d.id}','lose')">はずれに戻す</button>`
+          :`<button type="button" class="btn" onclick="setLotteryDrawResult('${c.id}','${d.id}','win')">当選にする</button>`}</td></tr>`).join('')}
+      </table>
+      <p class="mut" style="margin:6px 0 0">「当選にする」で応募の中から当選を選べます。何も選ばなければ、当選番号の指定が無い抽選はランダムで決まります。</p></details>`:'<p class="mut" style="margin:6px 0 0">応募はまだありません。</p>'}
   </div>`).join('');
 }
 window.issueLotteryTickets=async id=>{
@@ -11142,11 +11172,12 @@ function lotteryFormBody(){
     startsAt:$('#ltStartsAt').value,expiresAt:$('#ltExpiresAt').value,
     entryMethod:method?method.value:'receipt',
     resultMode:mode?mode.value:'instant',announceDate:$('#ltAnnounceDate').value,
+    manualWinNumbers:$('#ltManualWinNumbers')?$('#ltManualWinNumbers').value:'',
     visibility:vis?vis.value:'qr',active:$('#ltActive').checked};
 }
 function resetLotteryForm(){
   lotteryEditId=null;
-  ['ltName','ltPrizeName','ltPrizeValue','ltStartsAt','ltExpiresAt','ltAnnounceDate'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
+  ['ltName','ltPrizeName','ltPrizeValue','ltStartsAt','ltExpiresAt','ltAnnounceDate','ltManualWinNumbers'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
   $('#ltPrizeType').value='item';$('#ltWinPercent').value='10';$('#ltMaxWinners').value='';
   $('#ltMinPurchase').value='';$('#ltCouponDays').value='30';$('#ltActive').checked=true;
   document.querySelectorAll('input[name="ltVisibility"]').forEach(r=>r.checked=r.value==='qr');
@@ -11162,6 +11193,7 @@ window.editLotteryCampaign=id=>{
   $('#ltPrizeValue').value=c.prizeValue||'';$('#ltWinPercent').value=c.winPercent;
   $('#ltMaxWinners').value=c.maxWinners||'';$('#ltMinPurchase').value=c.minPurchase||'';
   $('#ltCouponDays').value=c.couponValidDays||30;$('#ltStartsAt').value=c.startsAt||'';
+  if($('#ltManualWinNumbers'))$('#ltManualWinNumbers').value=(c.manualWinNumbers||[]).join('\n');
   $('#ltExpiresAt').value=c.expiresAt||'';$('#ltAnnounceDate').value=c.announceDate||'';
   $('#ltActive').checked=c.active!==false;
   document.querySelectorAll('input[name="ltVisibility"]').forEach(r=>r.checked=r.value===(c.visibility==='public'?'public':'qr'));
@@ -11185,14 +11217,112 @@ window.deleteLotteryCampaign=async id=>{
     msg('店頭抽選を削除しました',1);if(lotteryEditId===id)resetLotteryForm();loadLotteryCampaigns();
   }catch(e){msg(e.message);}
 };
-window.redeemLotteryPrize=async()=>{
-  const code=$('#ltRedeemCode').value.trim();
-  if(!code){msg('当選バーコード（W…）を読み取るか入力してください');return;}
+/* §181 応募の中から当選を選ぶ／はずれに戻す */
+window.setLotteryDrawResult=async(campaignId,drawId,result)=>{
+  const c=adminLotteryCampaigns.find(x=>x.id===campaignId);
+  const d=c&&(c.draws||[]).find(x=>x.id===drawId);
+  const label=d?(d.orderNumber||d.ticketNumber||d.entryNumber||'この応募'):'この応募';
+  if(!confirm(label+' を'+(result==='win'?'当選にしますか？':'はずれに戻しますか？')))return;
+  try{
+    await api('/api/admin/lottery-campaigns/'+encodeURIComponent(campaignId)+'/draws/'+encodeURIComponent(drawId)+'/result',
+      {method:'POST',headers:aHead(),body:JSON.stringify({result})});
+    msg(label+' を'+(result==='win'?'当選にしました':'はずれに戻しました'),1);
+    loadLotteryCampaigns();
+  }catch(e){msg(e.message);}
+};
+/* §181 レシート読み取り→表示→景品を渡したら「交換した」で確定。
+   表示だけでは交換にならず、二重交換はサーバーでも拒否する */
+let receiptLotteryState=null;
+function lotteryDrawStatusHtml(d){
+  if(d.result==='pending')return `<span class="badge">発表前</span> 結果は${esc(d.announceDate||'発表日')}に分かります`;
+  if(d.result!=='win')return `<span class="badge">はずれ</span>`;
+  if(d.prizeType!=='item')return `<span class="badge" style="background:#ffe9a8">当選</span> <b>${esc(d.prizeName)}</b>（クーポン ${esc(d.prizeBarcode||'')}）`
+    +(d.couponUsed?' 使用済み':' レジでクーポンとして読み取ってください'+(d.couponExpiresAt?'（有効期限 '+esc(d.couponExpiresAt)+'）':''));
+  if(d.redeemedAt)return `<span class="badge" style="background:#ffe9a8">当選</span> <b>${esc(d.prizeName)}</b> 交換済み（${esc(fmtDate(d.redeemedAt))}${d.redeemedBy?'・'+esc(d.redeemedBy):''}）`;
+  return `<span class="badge" style="background:#ffe9a8">当選</span> <b>${esc(d.prizeName)}</b> 未交換`;
+}
+function renderReceiptLottery(r){
+  receiptLotteryState=r;
+  const box=$('#ltReceiptResult'); if(!box)return;
+  const o=r.order||{}; const draws=r.draws||[];
+  const items=(o.items||[]).map(it=>`<tr><td>${esc(it.name)}${it.pointsOnly?'（ポイント限定）':''}</td><td style="text-align:right">${it.pointsOnly?Number(it.requiredPoints||0).toLocaleString('ja-JP')+'ポイント':yen(it.unitPrice)} × ${it.qty}</td></tr>`).join('');
+  box.innerHTML=`<div style="border:2px solid var(--line);border-radius:12px;padding:12px">
+    <div style="font-size:19px;font-weight:900">レシート ${esc(o.number||'')}</div>
+    <div class="mut">${esc(fmtDate(o.createdAt))}／${o.channel==='store'?'店頭販売':'オンライン注文'}／${esc(o.status||'')}${o.paid?'・支払い済み':'・未払い'}${o.customerName?'／'+esc(o.customerName)+' 様':''}${o.memberNumber?'／会員 '+esc(o.memberNumber):''}</div>
+    ${o.status==='キャンセル'||!o.paid?'<div class="err" style="margin:6px 0">この購入は取消済み／未払いのため、景品は交換できません。</div>':''}
+    <table style="margin:8px 0">${items||'<tr><td>明細なし</td></tr>'}</table>
+    <div style="font-size:18px;font-weight:900;text-align:right">合計 ${yen(o.total||0)}</div>
+    <div class="mut" style="text-align:right">支払い方法：${esc(o.paymentMethod||'')}</div>
+    <h4 style="margin:12px 0 6px">抽選の当選状況</h4>
+    ${draws.length?draws.map(d=>`<div style="border-top:1px dashed var(--line);padding:10px 0">
+      <b>${esc(d.campaignName||'店頭抽選')}</b> <span class="mut">応募 ${esc(fmtDate(d.createdAt))}${d.entryNumber?'／受付 '+esc(d.entryNumber):''}</span><br>
+      ${lotteryDrawStatusHtml(d)}
+      ${d.exchangeable?`<div style="margin-top:10px"><button type="button" class="btn primary" style="font-size:19px;font-weight:900;padding:14px 28px;width:100%" onclick="exchangeReceiptPrize('${d.id}',this)">交換した</button>
+      <div class="mut" style="margin-top:4px">景品「${esc(d.prizeName)}」を渡してから押してください。押すと交換済みになり、二重には交換できません。</div></div>`:''}
+    </div>`).join(''):'<p class="mut">このレシートではまだ抽選に応募していません。</p>'}
+  </div>`;
+  box.scrollIntoView({behavior:'smooth',block:'nearest'});
+}
+function renderPrizeLottery(draw,code){
+  const box=$('#ltReceiptResult'); if(!box)return;
+  receiptLotteryState=null;
+  const d={...draw,result:'win'};
+  box.innerHTML=`<div style="border:2px solid var(--line);border-radius:12px;padding:12px">
+    <div style="font-size:19px;font-weight:900">当選バーコード ${esc(code||draw.prizeBarcode||'')}</div>
+    <div style="margin:8px 0">${lotteryDrawStatusHtml(d)}</div>
+    ${draw.orderNumber?`<div class="mut">レシート番号：${esc(draw.orderNumber)}</div>`:''}
+    ${draw.prizeType==='item'&&!draw.redeemedAt?`<div style="margin-top:10px"><button type="button" class="btn primary" style="font-size:19px;font-weight:900;padding:14px 28px;width:100%" onclick="exchangePrizeBarcode('${esc(draw.prizeBarcode||'')}',this)">交換した</button>
+    <div class="mut" style="margin-top:4px">景品を渡してから押してください。押すと交換済みになり、二重には交換できません。</div></div>`:''}
+  </div>`;
+  box.scrollIntoView({behavior:'smooth',block:'nearest'});
+}
+window.lookupLotteryReceipt=async()=>{
+  const raw=$('#ltRedeemCode').value.trim();
+  if(!raw){msg('レシートのバーコード（POS-…）か当選バーコード（W…）を読み取るか入力してください');return;}
+  const code=normalizeScanCode(raw);
+  try{
+    if(scanRoute(code)==='prize'){
+      const r=await api('/api/admin/scan?q='+encodeURIComponent(code),{headers:aHead()});
+      renderPrizeLottery(r.draw,r.code);
+      msg('景品交換：'+r.draw.prizeName+(r.draw.redeemedAt?'（交換済み）':'（未交換）'),!r.draw.redeemedAt);
+      return;
+    }
+    const r=await api('/api/admin/lottery/receipt?number='+encodeURIComponent(raw),{headers:aHead()});
+    $('#ltRedeemCode').value=r.order.number;
+    renderReceiptLottery(r);
+    const win=(r.draws||[]).find(d=>d.exchangeable);
+    msg(win?'当選しています。景品を渡したら「交換した」を押してください':'レシートを表示しました',1);
+  }catch(e){
+    const box=$('#ltReceiptResult'); if(box)box.innerHTML='<div class="err">'+esc(e.message)+'</div>';
+    msg(e.message);
+  }
+};
+window.exchangeReceiptPrize=async(drawId,btn)=>{
+  if(!receiptLotteryState||!receiptLotteryState.order)return;
+  if(btn)btn.disabled=true;
+  try{
+    const r=await api('/api/admin/lottery/receipt-redeem',{method:'POST',headers:aHead(),
+      body:JSON.stringify({receiptNumber:receiptLotteryState.order.number,drawId})});
+    renderReceiptLottery(r);
+    msg('景品「'+r.draw.prizeName+'」を交換済みにしました',1);
+    loadLotteryCampaigns();
+  }catch(e){
+    msg(e.message);
+    /* 二重交換などで状態が変わっていたら表示を取り直す */
+    try{
+      const r=await api('/api/admin/lottery/receipt?number='+encodeURIComponent(receiptLotteryState.order.number),{headers:aHead()});
+      renderReceiptLottery(r);
+    }catch(_){if(btn)btn.disabled=false;}
+  }
+};
+window.exchangePrizeBarcode=async(code,btn)=>{
+  if(btn)btn.disabled=true;
   try{
     const r=await api('/api/admin/lottery/redeem',{method:'POST',headers:aHead(),body:JSON.stringify({barcode:code})});
+    renderPrizeLottery(r.draw,code);
     msg('景品「'+r.draw.prizeName+'」を交換済みにしました',1);
-    $('#ltRedeemCode').value='';loadLotteryCampaigns();
-  }catch(e){msg(e.message);}
+    loadLotteryCampaigns();
+  }catch(e){msg(e.message);if(btn)btn.disabled=false;}
 };
 /* お客様画面：QRから直接この抽選画面へ */
 let currentLotteryCampaign=null;
