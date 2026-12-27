@@ -1402,6 +1402,7 @@ function permissionForAdminApi(method,path){
   if(method==='GET'){
     if(/^\/api\/admin\/analytics(\/|$)/.test(path)) return 'analytics';
     if(/^\/api\/admin\/purchase-receipts(\/|$)/.test(path)) return 'receipts';
+    if(/^\/api\/admin\/lottery(-campaigns)?(\/|$)/.test(path)) return 'storeLottery'; /* §181 レシート照会も店頭抽選権限 */
     return null;
   }
   if(/^\/api\/admin\/link\/products\/[^/]+\/(publish|unpublish)$/.test(path)) return 'linkPublish';
@@ -4172,6 +4173,13 @@ function buildOrderReceipt(order, opts) {
     b.blank(1);
     for (const line of thanks.split('\n')) b.line(line, { align: 'center' });
   }
+  /* §181 店頭レシートにレシート番号のバーコード（読み取ると抽選の当選・交換画面が出る）。
+     バー下に番号も印字される。オンライン注文の明細レシートには付けない */
+  if (o.channel === 'store' && o.number) {
+    b.rule();
+    b.line('レシート番号', { align: 'center' });
+    b.barcode(o.number);
+  }
   b.cut();
   return b.build();
 }
@@ -6924,6 +6932,15 @@ function normalizeLotteryEntryNumber(raw) {
   const m = /^EN([A-Z0-9]{8})$/.exec(s);
   return m ? 'EN-' + m[1] : '';
 }
+/* §181 当選番号の指定：レシート番号（POS-…／EC-…）・抽選番号（LT-…）・
+   応募受付番号（EN-…）のどれでも指定できる。何も指定しなければランダム */
+function normalizeManualWinNumber(raw) {
+  return normalizeReceiptNumber(raw) || normalizeLotteryTicketNumber(raw)
+    || normalizeLotteryEntryNumber(raw) || '';
+}
+function manualWinNumbersOf(c) {
+  return Array.isArray(c && c.manualWinNumbers) ? c.manualWinNumbers : [];
+}
 function lotteryEntryMethod(c) {
   return ['receipt', 'none', 'random'].includes(c.entryMethod) ? c.entryMethod : 'receipt';
 }
@@ -6980,6 +6997,19 @@ function parseLotteryCampaignBody(b, base) {
     }
     if (startsAt && announceDate < startsAt) return { error: '発表日が応募開始日より前になっています' };
   }
+  /* §181 当選番号の指定（任意・複数可）。空欄ならランダム抽選。
+     指定した番号だけが当選し、それ以外ははずれになる */
+  const manualRaw = pick('manualWinNumbers', []);
+  const manualList = Array.isArray(manualRaw) ? manualRaw
+    : String(manualRaw || '').split(/[\n,、\s　]+/);
+  const manualWinNumbers = [];
+  for (const rawNum of manualList) {
+    if (!String(rawNum || '').trim()) continue;
+    const num = normalizeManualWinNumber(rawNum);
+    if (!num) return { error: '当選番号「' + String(rawNum).trim().slice(0, 30) + '」の形が正しくありません（例：POS-000001／LT-ABCD-2345）' };
+    if (!manualWinNumbers.includes(num)) manualWinNumbers.push(num);
+  }
+  if (manualWinNumbers.length > 1000) return { error: '指定できる当選番号は1,000件までです' };
   /* 表示方法は作成時に選ぶ。QRのみ（qr）はサイト内に出さない隠し抽選 */
   const visibility = pick('visibility', 'qr') === 'public' ? 'public' : 'qr';
   return { fields: { name, prizeName, prizeType, prizeValue: prizeType === 'item' ? 0 : prizeValue,
@@ -6989,6 +7019,7 @@ function parseLotteryCampaignBody(b, base) {
     couponValidDays: couponValidDays || 30,
     startsAt, expiresAt, entryMethod, resultMode,
     announceDate: resultMode === 'announce' ? announceDate : '',
+    manualWinNumbers,
     visibility, active: pick('active', true) !== false } };
 }
 function lotteryCampaignState(c) {
@@ -7010,10 +7041,13 @@ function lotteryCampaignAdminView(c) {
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 200)
     .map((d) => {
       const { entryKeyHash, ...rest } = d;
+      rest.couponUsed = d.couponId
+        ? (Array.isArray(db.couponUsages) && db.couponUsages.some((u) => u.couponId === d.couponId && u.status === 'used'))
+        : false;
       if (reveal) return rest;
       return { ...rest, result: 'pending', prizeName: '', prizeType: '', prizeBarcode: '', couponId: '' };
     });
-  return { ...c, entryMethod: lotteryEntryMethod(c), resultMode: lotteryResultMode(c),
+  return { ...c, manualWinNumbers: manualWinNumbersOf(c), entryMethod: lotteryEntryMethod(c), resultMode: lotteryResultMode(c),
     announceDate: c.announceDate || '', state: lotteryCampaignState(c),
     drawCount: draws.length,
     winCount: reveal ? draws.filter((d) => d.result === 'win').length : null,
@@ -7071,6 +7105,41 @@ function issueLotteryPrize(c, draw) {
   }
   draw.revealedAt = new Date().toISOString();
 }
+/* §181 当選を取り消すとき景品を無効にする（交換済み・クーポン使用済みは呼び出し側で止める） */
+function clearLotteryPrize(draw) {
+  if (draw.couponId && Array.isArray(db.coupons)) {
+    const cpn = db.coupons.find((x) => x.id === draw.couponId);
+    if (cpn) cpn.active = false;
+  }
+  draw.prizeName = ''; draw.prizeType = ''; draw.prizeBarcode = '';
+  draw.couponId = ''; draw.couponExpiresAt = ''; draw.revealedAt = null;
+}
+function lotteryDrawIdentifiers(d) {
+  return [d.orderNumber, d.ticketNumber, d.entryNumber].filter(Boolean);
+}
+/* §181 指定した当選番号を既存の応募にも反映する（応募後に番号を指定した場合）。
+   一致する応募は当選にする。発表前で指定外の当選ははずれに戻すが、
+   既に結果が見えている当選は取り消さない。交換済み・クーポン使用済みは変えない */
+function applyManualWinNumbers(c) {
+  const manual = manualWinNumbersOf(c);
+  if (!manual.length) return;
+  const reveal = lotteryResultOpen(c);
+  for (const d of db.lotteryDraws.filter((x) => x.campaignId === c.id)) {
+    if (d.redeemedAt) continue;
+    if (d.couponId && Array.isArray(db.couponUsages)
+      && db.couponUsages.some((u) => u.couponId === d.couponId && u.status === 'used')) continue;
+    const match = lotteryDrawIdentifiers(d).some((num) => manual.includes(num));
+    if (match && d.result !== 'win') {
+      d.result = 'win';
+      if (reveal) issueLotteryPrize(c, d);
+    } else if (match && reveal && !d.prizeBarcode) {
+      issueLotteryPrize(c, d);
+    } else if (!match && d.result === 'win' && !reveal) {
+      d.result = 'lose';
+      clearLotteryPrize(d);
+    }
+  }
+}
 function lotteryDrawPublicResult(c, draw) {
   if (!lotteryResultOpen(c)) {
     return { ok: true, result: 'pending', announceDate: c.announceDate || '',
@@ -7085,6 +7154,58 @@ function lotteryDrawPublicResult(c, draw) {
     entryNumber: draw.entryNumber || '', orderNumber: draw.orderNumber || '',
     orderTotal: draw.orderTotal || 0, ticketNumber: draw.ticketNumber || '',
     announceDate: c.announceDate || '' };
+}
+/* §181 レシート番号の正規化：バーコードは POS-000001 の形で印字し、
+   読み取り時はハイフン除去で POS000001 になる。どちらでも同じ番号にそろえる */
+function normalizeReceiptNumber(raw) {
+  const s = String(raw || '').trim().toUpperCase().replace(/[\s　-]/g, '');
+  const m = /^(POS|EC)(\d{1,9})$/.exec(s);
+  return m ? m[1] + '-' + m[2].padStart(6, '0') : '';
+}
+/* §181 レシートを読み取ったときの表示用：レシート内容＋そのレシートでの抽選結果。
+   発表日前は当落を伏せる。結果が見られる当選は景品を発行してから出す
+   （クーポンの有効日数は発行日から。お客様が結果確認する前に店員が読み取っても同じ） */
+function receiptLotteryView(order) {
+  ensureLotteryCampaigns();
+  let issued = false;
+  const draws = db.lotteryDraws.filter((d) => d.orderId === order.id)
+    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))
+    .map((d) => {
+      const c = db.lotteryCampaigns.find((x) => x.id === d.campaignId);
+      const reveal = c ? lotteryResultOpen(c) : true;
+      if (reveal && d.result === 'win' && !d.prizeBarcode && c) { issueLotteryPrize(c, d); issued = true; }
+      const couponUsed = d.couponId
+        ? (Array.isArray(db.couponUsages) && db.couponUsages.some((u) => u.couponId === d.couponId && u.status === 'used'))
+        : false;
+      if (!reveal) {
+        return { id: d.id, campaignName: d.campaignName || (c ? c.name : ''), entryNumber: d.entryNumber || '',
+          createdAt: d.createdAt, result: 'pending', announceDate: c ? (c.announceDate || '') : '',
+          prizeName: '', prizeType: '', prizeBarcode: '', redeemedAt: null, redeemedBy: '',
+          couponExpiresAt: '', couponUsed: false, exchangeable: false };
+      }
+      return { id: d.id, campaignName: d.campaignName || (c ? c.name : ''), entryNumber: d.entryNumber || '',
+        createdAt: d.createdAt, result: d.result,
+        prizeName: d.result === 'win' ? (d.prizeName || '') : '',
+        prizeType: d.result === 'win' ? (d.prizeType || '') : '',
+        prizeBarcode: d.result === 'win' ? (d.prizeBarcode || '') : '',
+        redeemedAt: d.redeemedAt || null, redeemedBy: d.redeemedBy || '',
+        couponExpiresAt: d.couponExpiresAt || '', couponUsed,
+        exchangeable: d.result === 'win' && d.prizeType === 'item' && !d.redeemedAt
+          && order.status !== 'キャンセル' && !!order.paid };
+    });
+  if (issued) saveDB();
+  return {
+    order: { id: order.id, number: order.number || '', channel: order.channel || '',
+      status: order.status || '', paid: !!order.paid,
+      createdAt: order.createdAt || '', paidAt: order.paidAt || '',
+      total: yen(order.total), paymentMethod: orderPaymentLabel(order),
+      memberNumber: orderMemberNumberOf(order),
+      customerName: (order.customer && order.customer.name) || '',
+      items: (order.items || []).map((it) => ({ name: it.name || '', qty: yen(it.qty) || 1,
+        unitPrice: yen(it.unitPrice), pointsOnly: !!it.pointsOnly,
+        requiredPoints: yen(it.requiredPoints) })) },
+    draws,
+  };
 }
 /* サイト内表示の抽選だけ（QRのみの隠し抽選は出さない）。
    応募受付中と、発表日から30日以内の結果確認を出す */
@@ -7134,7 +7255,7 @@ route('POST', '/api/lottery/draw', async (req, res) => {
   let order = null, orderNumber = '', total = 0, ticket = null, entryKeyHash = '';
   if (method === 'receipt') {
     const receiptRaw = String(b.receiptNumber || '').trim().toUpperCase().replace(/[\s　]/g, '');
-    const m = /^(POS|EC)-?(\d{1,6})$/.exec(receiptRaw);
+    const m = /^(POS|EC)-?(\d{1,9})$/.exec(receiptRaw);
     if (!m) return send(res, 400, { ok: false, error: 'レシート番号を入力してください（例：POS-000001）' });
     orderNumber = m[1] + '-' + m[2].padStart(6, '0');
     order = db.orders.find((o) => o.number === orderNumber);
@@ -7174,11 +7295,18 @@ route('POST', '/api/lottery/draw', async (req, res) => {
         || (entryKeyHash && d.entryKeyHash === entryKeyHash)));
     if (dup) return send(res, 400, { ok: false, error: 'この抽選には既に応募済みです（1人1回まで）' });
   }
+  const entryNumber = newLotteryEntryNumber();
+  /* §181 当選番号の指定があれば指定番号だけ当選（確率・当選上限は使わない）。
+     何も指定しなければ従来どおりランダム */
+  const manual = manualWinNumbersOf(c);
+  const designated = manual.length > 0
+    && [orderNumber, ticket ? ticket.number : '', entryNumber].some((num) => num && manual.includes(num));
   const winners = db.lotteryDraws.filter((d) => d.campaignId === c.id && d.result === 'win').length;
-  const win = (c.maxWinners <= 0 || winners < c.maxWinners)
-    && crypto.randomInt(100000) / 1000 < c.winPercent;
+  const win = manual.length > 0 ? designated
+    : ((c.maxWinners <= 0 || winners < c.maxWinners)
+      && crypto.randomInt(100000) / 1000 < c.winPercent);
   const draw = { id: uid(), campaignId: c.id, campaignCode: c.code, campaignName: c.name,
-    entryMethod: method, entryNumber: newLotteryEntryNumber(),
+    entryMethod: method, entryNumber,
     orderId: order ? order.id : null, orderNumber, orderTotal: total,
     ticketNumber: ticket ? ticket.number : '',
     memberId: member ? member.id : (order ? (order.memberId || null) : null),
@@ -7203,7 +7331,7 @@ route('POST', '/api/lottery/result', async (req, res) => {
   if (!raw) return send(res, 400, { ok: false, error: '応募受付番号（EN-…）かレシート番号・抽選番号を入力してください' });
   const entryNum = normalizeLotteryEntryNumber(raw);
   const ticketNum = normalizeLotteryTicketNumber(raw);
-  const m = /^(POS|EC)-?(\d{1,6})$/.exec(raw);
+  const m = /^(POS|EC)-?(\d{1,9})$/.exec(raw);
   const orderNumber = m ? m[1] + '-' + m[2].padStart(6, '0') : '';
   const draw = db.lotteryDraws.find((d) => d.campaignId === c.id
     && ((entryNum && d.entryNumber === entryNum)
@@ -7248,6 +7376,42 @@ route('PUT', '/api/admin/lottery-campaigns/:id', async (req, res, p) => {
     return send(res, 400, { ok: false, error: '応募が始まっているため、結果発表の方法は変更できません' });
   }
   Object.assign(c, parsed.fields, { updatedAt: new Date().toISOString() });
+  applyManualWinNumbers(c); /* §181 応募後に指定した当選番号も反映する */
+  saveDB();
+  send(res, 200, { ok: true, campaign: lotteryCampaignAdminView(c) });
+});
+/* §181 応募の中から当選を選ぶ／はずれに戻す（管理画面の応募履歴から）。
+   選んだ番号は指定当選番号にも入れる。交換済み・クーポン使用済みは変えられない */
+route('POST', '/api/admin/lottery-campaigns/:id/draws/:drawId/result', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  ensureLotteryCampaigns();
+  const c = db.lotteryCampaigns.find((x) => x.id === p.id);
+  if (!c) return send(res, 404, { ok: false, error: '抽選が見つかりません' });
+  const draw = db.lotteryDraws.find((d) => d.id === p.drawId && d.campaignId === c.id);
+  if (!draw) return send(res, 404, { ok: false, error: '応募が見つかりません' });
+  const b = await readBody(req);
+  const result = b.result === 'win' ? 'win' : (b.result === 'lose' ? 'lose' : '');
+  if (!result) return send(res, 400, { ok: false, error: '当選かはずれかを選んでください' });
+  if (draw.redeemedAt) return send(res, 400, { ok: false, error: '既に景品を交換済みのため、結果は変えられません' });
+  if (draw.couponId && Array.isArray(db.couponUsages)
+    && db.couponUsages.some((u) => u.couponId === draw.couponId && u.status === 'used')) {
+    return send(res, 400, { ok: false, error: '当選クーポンを使用済みのため、結果は変えられません' });
+  }
+  const identifier = lotteryDrawIdentifiers(draw)[0] || '';
+  if (!Array.isArray(c.manualWinNumbers)) c.manualWinNumbers = [];
+  if (result === 'win') {
+    draw.result = 'win';
+    if (identifier && !c.manualWinNumbers.includes(identifier)) c.manualWinNumbers.push(identifier);
+    if (lotteryResultOpen(c)) issueLotteryPrize(c, draw);
+  } else {
+    draw.result = 'lose';
+    clearLotteryPrize(draw);
+    c.manualWinNumbers = c.manualWinNumbers.filter((num) => !lotteryDrawIdentifiers(draw).includes(num));
+  }
+  c.updatedAt = new Date().toISOString();
+  const actor = adminActorOf(req);
+  req.adminLogNote = '店頭抽選「' + c.name + '」応募 ' + (identifier || draw.entryNumber || '')
+    + ' を' + (result === 'win' ? '当選に' : 'はずれに') + '変更' + (actor ? '（' + actor.name + '）' : '');
   saveDB();
   send(res, 200, { ok: true, campaign: lotteryCampaignAdminView(c) });
 });
@@ -7291,6 +7455,57 @@ route('POST', '/api/admin/lottery-campaigns/:id/tickets', async (req, res, p) =>
   saveDB();
   send(res, 200, { ok: true, tickets: issued, campaign: lotteryCampaignAdminView(c) });
 });
+/* §181 レシートのバーコードを読み取ったら表示する内容（レシート＋抽選の当選状況）。
+   ここでは交換しない。景品を渡したら画面の「交換した」ボタンで確定する */
+route('GET', '/api/admin/lottery/receipt', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  ensureLotteryCampaigns();
+  const number = normalizeReceiptNumber(new URL(req.url, 'http://localhost').searchParams.get('number'));
+  if (!number) return send(res, 400, { ok: false, error: 'レシート番号を読み取るか入力してください（例：POS-000001）' });
+  const order = db.orders.find((o) => o.number === number);
+  if (!order) return send(res, 404, { ok: false, error: 'レシート番号「' + number + '」の購入が見つかりませんでした' });
+  send(res, 200, { ok: true, ...receiptLotteryView(order) });
+});
+/* §181 景品交換の共通判定：当選・景品交換型・未交換・元の購入が取消／未払いでないこと。
+   交換済みなら二重交換として拒否する */
+function lotteryExchangeError(draw) {
+  if (!draw || draw.result !== 'win') return 'この当選は見つかりませんでした';
+  const c = db.lotteryCampaigns.find((x) => x.id === draw.campaignId);
+  if (c && !lotteryResultOpen(c)) return '結果発表日（' + (c.announceDate || '') + '）前なので、まだ交換できません';
+  if (draw.prizeType !== 'item') return 'これはクーポンです。レジでクーポンとして読み取ってください';
+  if (draw.redeemedAt) return 'この景品は既に交換済みです（' + formatJstDateTime(draw.redeemedAt) + (draw.redeemedBy ? '・' + draw.redeemedBy : '') + '）';
+  if (draw.orderId) {
+    const order = db.orders.find((o) => o.id === draw.orderId);
+    if (order && (order.status === 'キャンセル' || !order.paid)) {
+      return '元の購入（' + (order.number || '') + '）が取消済み／未払いのため、景品は交換できません';
+    }
+  }
+  return '';
+}
+function markLotteryRedeemed(req, draw) {
+  const actor = adminActorOf(req);
+  draw.redeemedAt = new Date().toISOString();
+  draw.redeemedBy = actor ? actor.name : '';
+  req.adminLogNote = '景品交換 ' + (draw.campaignName || '') + ' ' + (draw.prizeName || '')
+    + (draw.orderNumber ? '（レシート ' + draw.orderNumber + '）' : '');
+  saveDB();
+}
+/* §181 レシート表示から「交換した」ボタンで交換済みにする。
+   レシート番号と応募が一致しないものは受け付けない */
+route('POST', '/api/admin/lottery/receipt-redeem', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  ensureLotteryCampaigns();
+  const b = await readBody(req);
+  const number = normalizeReceiptNumber(b.receiptNumber);
+  const order = number ? db.orders.find((o) => o.number === number) : null;
+  if (!order) return send(res, 404, { ok: false, error: 'レシート番号「' + (number || String(b.receiptNumber || '')) + '」の購入が見つかりませんでした' });
+  const draw = db.lotteryDraws.find((d) => d.id === String(b.drawId || '') && d.orderId === order.id);
+  if (!draw) return send(res, 404, { ok: false, error: 'このレシートの当選が見つかりませんでした。もう一度レシートを読み取ってください' });
+  const err = lotteryExchangeError(draw);
+  if (err) return send(res, 400, { ok: false, error: err, ...receiptLotteryView(order) });
+  markLotteryRedeemed(req, draw);
+  send(res, 200, { ok: true, draw, ...receiptLotteryView(order) });
+});
 /* 景品交換：当選バーコード（W…）を読み取って交換済みにする */
 route('POST', '/api/admin/lottery/redeem', async (req, res) => {
   if (!needAdmin(req, res)) return;
@@ -7299,12 +7514,9 @@ route('POST', '/api/admin/lottery/redeem', async (req, res) => {
   const code = String(b.barcode || '').trim().toUpperCase().replace(/[\s-]/g, '');
   const draw = db.lotteryDraws.find((d) => d.prizeBarcode === code && d.result === 'win');
   if (!draw) return send(res, 404, { ok: false, error: 'この当選バーコードは見つかりませんでした' });
-  if (draw.prizeType !== 'item') {
-    return send(res, 400, { ok: false, error: 'これはクーポンです。レジでクーポンとして読み取ってください' });
-  }
-  if (draw.redeemedAt) return send(res, 400, { ok: false, error: 'この景品は既に交換済みです（' + draw.redeemedAt + '）' });
-  draw.redeemedAt = new Date().toISOString();
-  saveDB();
+  const err = lotteryExchangeError(draw);
+  if (err) return send(res, 400, { ok: false, error: err });
+  markLotteryRedeemed(req, draw);
   send(res, 200, { ok: true, draw });
 });
 
@@ -8973,6 +9185,14 @@ route('GET', '/api/admin/scan', async (req, res) => {
   if (!needAdmin(req, res)) return;
   const code = normalizeScanCode(new URL(req.url, 'http://localhost').searchParams.get('q'));
   if (!code) return send(res, 400, { ok: false, error: 'バーコードを読み取ってください' });
+  /* §181 レシート番号（POS…／EC…）は商品（P…）より先に判定する */
+  const receiptNumber = normalizeReceiptNumber(code);
+  if (receiptNumber) {
+    ensureLotteryCampaigns();
+    const order = db.orders.find((o) => o.number === receiptNumber);
+    if (!order) return send(res, 404, { ok: false, type: 'receipt', code: receiptNumber, error: `レシート番号「${receiptNumber}」の購入は見つかりませんでした` });
+    return send(res, 200, { ok: true, type: 'receipt', code: receiptNumber, ...receiptLotteryView(order) });
+  }
   if (code.startsWith('P')) {
     const found = findProductByBarcode(code);
     if (!found) return send(res, 404, { ok: false, type: 'product', code, error: `商品バーコード「${code}」の商品は見つかりませんでした` });
@@ -8995,7 +9215,7 @@ route('GET', '/api/admin/scan', async (req, res) => {
     if (!cpn) return send(res, 404, { ok: false, type: 'coupon', code, error: `クーポンバーコード「${code}」のクーポンは見つかりませんでした` });
     return send(res, 200, { ok: true, type: 'coupon', code, coupon: couponAdminView(cpn) });
   }
-  return send(res, 404, { ok: false, type: 'unknown', code, error: `バーコード「${code}」は商品（P…）でも会員（M…）でもクーポン（K…）でも当選バーコード（W…）でもありません` });
+  return send(res, 404, { ok: false, type: 'unknown', code, error: `バーコード「${code}」は商品（P…）でも会員（M…）でもクーポン（K…）でも当選バーコード（W…）でもレシート番号（POS…）でもありません` });
 });
 /* 店頭レジの支払い方法（現金・カード等は記録のみ。Stripe Terminal は実際に決済する） */
 const STORE_PAYMENT_METHODS = ['現金', 'カード', '電子マネー', 'QRコード決済', 'その他'];
