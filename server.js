@@ -4088,6 +4088,24 @@ function orderMemberNumberOf(o) {
   }
   return '';
 }
+/* §180 店頭レジ価格変更の明細表示（元の単価・変更方法・割引額）。
+   unitPrice は変更後の単価で、合計・税・クーポンは変更後で計算する */
+function priceAdjustmentLabel(it) {
+  const a = it && it.priceAdjustment;
+  if (!a) return '';
+  if (a.type === 'percent') return yen(a.value) + '%引き';
+  if (a.type === 'yen') return '1点あたり' + starYen(a.value) + '引き';
+  if (a.type === 'unit') return yen(a.discountPerUnit) >= 0 ? '単価変更' : '単価変更（値上げ）';
+  return '価格変更';
+}
+function priceAdjustmentReceiptLine(it) {
+  const a = it && it.priceAdjustment;
+  if (!a) return '';
+  const diff = yen(a.discountPerUnit);
+  const diffText = diff >= 0 ? '1点あたり-' + starYen(diff) : '1点あたり+' + starYen(-diff);
+  return '  通常' + starYen(a.originalUnitPrice) + ' → ' + starYen(it.unitPrice)
+    + '（' + priceAdjustmentLabel(it) + '・' + diffText + '）';
+}
 /* レシート本文（店頭販売・オンライン注文共通）。
    opts: {pointsGranted, pointBalance} が分かるときだけポイント行を出す */
 function buildOrderReceipt(order, opts) {
@@ -4106,9 +4124,18 @@ function buildOrderReceipt(order, opts) {
   for (const it of o.items || []) {
     b.line(String(it.name || '') + (it.pointsOnly ? '（ポイント限定）' : (it.taxMode === 'excl' ? '（税別）' : '')));
     if (it.pointsOnly) b.amount('  ' + yen(it.requiredPoints).toLocaleString('ja-JP') + 'ポイント x ' + yen(it.qty), (yen(it.requiredPoints) * yen(it.qty)).toLocaleString('ja-JP') + 'ポイント');
-    else b.amount('  ' + starYen(it.unitPrice) + ' x ' + yen(it.qty), starYen(yen(it.unitPrice) * yen(it.qty)));
+    else {
+      b.amount('  ' + starYen(it.unitPrice) + ' x ' + yen(it.qty), starYen(yen(it.unitPrice) * yen(it.qty)));
+      const adjLine = priceAdjustmentReceiptLine(it);
+      if (adjLine) b.line(adjLine);
+    }
   }
   b.rule();
+  if (yen(o.registerPriceAdjustmentTotal) !== 0) {
+    b.amount('変更前小計', starYen(o.originalSubtotal));
+    b.amount(yen(o.registerPriceAdjustmentTotal) > 0 ? 'レジ値引き' : 'レジ価格変更',
+      (yen(o.registerPriceAdjustmentTotal) > 0 ? '-' : '+') + starYen(Math.abs(yen(o.registerPriceAdjustmentTotal))));
+  }
   b.amount('小計', starYen(o.subtotal));
   if (orderPointsOnlyPoints(o) > 0) b.amount('ポイント限定商品（交換）', orderPointsOnlyPoints(o).toLocaleString('ja-JP') + 'ポイント');
   if (yen(o.shippingFee) > 0) b.amount('送料' + (o.deliveryMethodName ? '（' + o.deliveryMethodName + '）' : ''), starYen(o.shippingFee));
@@ -4169,7 +4196,11 @@ function buildOrderInvoice(order, opts) {
   for (const it of o.items || []) {
     b.line(String(it.name || '') + (it.pointsOnly ? '（ポイント限定）' : (it.taxMode === 'excl' ? '（税別）' : '')));
     if (it.pointsOnly) b.amount('  ' + yen(it.requiredPoints).toLocaleString('ja-JP') + 'ポイント x ' + yen(it.qty), (yen(it.requiredPoints) * yen(it.qty)).toLocaleString('ja-JP') + 'ポイント');
-    else b.amount('  ' + starYen(it.unitPrice) + ' x ' + yen(it.qty), starYen(yen(it.unitPrice) * yen(it.qty)));
+    else {
+      b.amount('  ' + starYen(it.unitPrice) + ' x ' + yen(it.qty), starYen(yen(it.unitPrice) * yen(it.qty)));
+      const adjLine = priceAdjustmentReceiptLine(it);
+      if (adjLine) b.line(adjLine);
+    }
   }
   if (orderPointsOnlyPoints(o) > 0) b.amount('ポイント限定商品（交換）', orderPointsOnlyPoints(o).toLocaleString('ja-JP') + 'ポイント');
   if (yen(o.shippingFee) > 0) b.amount('送料' + (o.deliveryMethodName ? '（' + o.deliveryMethodName + '）' : ''), starYen(o.shippingFee));
@@ -8978,7 +9009,32 @@ const TERMINAL_PAYMENT_METHOD = 'Stripe Terminal（カード）';
    オークション落札分の非公開商品は店頭レジでは販売できない。
    成功時は { member, items, subtotal, taxMode, taxableBase, taxAmount, total }、
    失敗時は { errorStatus, error } を返す */
-function prepareRegisterSale(b) {
+/* §180 店頭レジの明細価格変更：単価変更／1点あたり○円引き／○%引き。
+   元の単価はサーバーの現在価格で確定し、画面から送られた元の価格は使わない。
+   %引きの割引額はクーポンと同じく切り捨て。ポイント限定商品は対象外 */
+function normalizeRegisterPriceAdjustment(raw, originalUnitPrice, itemName) {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== 'object' || Array.isArray(raw)) return { error: `「${itemName}」の価格変更が不正です` };
+  const type = String(raw.type || '');
+  const value = raw.value;
+  if (!['unit', 'yen', 'percent'].includes(type) || !Number.isInteger(value)) {
+    return { error: `「${itemName}」の価格変更が不正です` };
+  }
+  let unitPrice;
+  if (type === 'unit') {
+    if (value < 0 || value > 99999999) return { error: `「${itemName}」の変更後の単価は0〜99,999,999円の整数で入力してください` };
+    unitPrice = value;
+  } else if (type === 'yen') {
+    if (value < 1 || value > originalUnitPrice) return { error: `「${itemName}」の値引き額は1円〜通常単価（${originalUnitPrice.toLocaleString('ja-JP')}円）の整数で入力してください` };
+    unitPrice = originalUnitPrice - value;
+  } else {
+    if (value < 1 || value > 100) return { error: `「${itemName}」の値引き率は1〜100%の整数で入力してください` };
+    unitPrice = originalUnitPrice - Math.floor(originalUnitPrice * value / 100);
+  }
+  if (unitPrice === originalUnitPrice) return null; /* 変更なしは記録しない */
+  return { type, value, originalUnitPrice, unitPrice, discountPerUnit: originalUnitPrice - unitPrice };
+}
+function prepareRegisterSale(b, actor) {
   if (!Array.isArray(b.items) || !b.items.length) return { errorStatus: 400, error: '商品が読み取られていません' };
   // 明細を商品＋状態ごとに合算する（同じ状態を複数回読み取った分・重複行をまとめる。
   // 状態が違えば価格・在庫が違うため別明細にする。バーコードは状態を特定する）
@@ -8995,11 +9051,28 @@ function prepareRegisterSale(b) {
     if (prod.linkDraft || (prod.linkKey && !prod.priceSet)) return { errorStatus: 400, error: `「${prod.name}」は販売価格未設定の下書きのため店頭レジで販売できません。連携商品一覧で価格を設定して公開してください` };
     const qty = Number(it.qty);
     if (!Number.isInteger(qty) || qty < 1 || qty > 999) return { errorStatus: 400, error: `「${orderItemName(prod, variant)}」の数量が不正です` };
-    const key = prod.id + '\u0000' + variant.id;
-    merged.set(key, { prod, variant, qty: (merged.get(key) ? merged.get(key).qty : 0) + qty });
+    /* §180 価格変更は「価格変更・値下げ」権限が要る（店頭レジ権限だけでは不可） */
+    let priceAdjustment = null;
+    if (it && it.priceAdjustment !== undefined && it.priceAdjustment !== null) {
+      if (prod.pointsOnly) return { errorStatus: 400, error: `「${orderItemName(prod, variant)}」はポイント限定商品のため価格変更できません` };
+      priceAdjustment = normalizeRegisterPriceAdjustment(it.priceAdjustment, variantEffectivePrice(variant), orderItemName(prod, variant));
+      if (priceAdjustment && priceAdjustment.error) return { errorStatus: 400, error: priceAdjustment.error };
+      if (priceAdjustment && !actorHasPerm(actor, 'price')) {
+        return { errorStatus: 403, error: 'レジで値段を変えるには「価格変更・値下げ」の権限が必要です（オーナーに確認してください）' };
+      }
+    }
+    /* 同じ商品でも価格変更が違えば別明細にする（在庫判定は下で合算する） */
+    const adjKey = priceAdjustment ? priceAdjustment.type + ':' + priceAdjustment.value : '';
+    const key = prod.id + '\u0000' + variant.id + '\u0000' + adjKey;
+    const prev = merged.get(key);
+    merged.set(key, { prod, variant, priceAdjustment, qty: (prev ? prev.qty : 0) + qty });
   }
+  const stockQtyByVariant = new Map();
   for (const { prod, variant, qty } of merged.values()) {
-    if (qty > Number(variant.stock || 0)) return { errorStatus: 400, error: `「${orderItemName(prod, variant)}」の在庫が不足しています（在庫 ${variant.stock} 点・会計 ${qty} 点）。数量を減らすか在庫を直してください` };
+    const k = prod.id + '\u0000' + variant.id;
+    const totalQty = (stockQtyByVariant.get(k) || 0) + qty;
+    stockQtyByVariant.set(k, totalQty);
+    if (totalQty > Number(variant.stock || 0)) return { errorStatus: 400, error: `「${orderItemName(prod, variant)}」の在庫が不足しています（在庫 ${variant.stock} 点・会計 ${totalQty} 点）。数量を減らすか在庫を直してください` };
   }
   // 会員の紐付け（任意）：会員番号（バーコード読取）または会員IDで指定する
   let member = null;
@@ -9021,10 +9094,12 @@ function prepareRegisterSale(b) {
     if (pointsOnlyPoints > bal) return { errorStatus: 400, error: `ポイントが不足しています（必要 ${pointsOnlyPoints.toLocaleString('ja-JP')} ポイント・残高 ${bal.toLocaleString('ja-JP')} ポイント）` };
   }
   const siteTaxMode = taxModeOf(db.settings.taxMode);
-  const items = [...merged.values()].map(({ prod, variant, qty }) => ({
+  const items = [...merged.values()].map(({ prod, variant, qty, priceAdjustment }) => ({
     productId: prod.id, variantId: variant.id, variantName: variant.name || '',
     name: orderItemName(prod, variant), qty,
-    unitPrice: prod.pointsOnly ? 0 : variantEffectivePrice(variant), image: prod.image || '',
+    originalUnitPrice: prod.pointsOnly ? 0 : variantEffectivePrice(variant),
+    unitPrice: prod.pointsOnly ? 0 : (priceAdjustment ? priceAdjustment.unitPrice : variantEffectivePrice(variant)),
+    priceAdjustment: priceAdjustment || null, image: prod.image || '',
     taxMode: prod.pointsOnly ? 'incl' : effectiveTaxMode(prod, siteTaxMode),
     storeOnly: !!prod.storeOnly, // §179 店頭専用商品の明細（売上記録・台帳印刷で分かるように）
     pointsOnly: !!prod.pointsOnly,
@@ -9032,6 +9107,9 @@ function prepareRegisterSale(b) {
     packSnapshot: packSnapshotOf(prod), // 福袋・オリパの中身明細用（注文時点）
   }));
   const subtotal = items.reduce((sum, it) => sum + it.unitPrice * it.qty, 0);
+  const originalSubtotal = items.reduce((sum, it) => sum + it.originalUnitPrice * it.qty, 0);
+  const registerPriceAdjustmentTotal = originalSubtotal - subtotal; /* 正＝値引き、負＝値上げ */
+  const adjustedItems = items.filter((it) => it.priceAdjustment);
   /* クーポン（§163）：レジでバーコードをスキャンして適用する。割引は対象小計から先に引き、
      消費税は割引後の税別分で計算し直す。使えない理由は会計前に返す */
   let couponEval = null;
@@ -9049,7 +9127,12 @@ function prepareRegisterSale(b) {
   const hasExcl = items.some((it) => it.taxMode === 'excl');
   const hasIncl = items.some((it) => it.taxMode !== 'excl');
   const taxMode = !hasExcl ? 'incl' : (!hasIncl ? 'excl' : 'mixed');
-  return { member, items, subtotal, taxMode, taxableBase, taxAmount,
+  return { member, items, subtotal, originalSubtotal, registerPriceAdjustmentTotal,
+    priceAdjustedBy: adjustedItems.length && actor ? { role: actor.role, id: actor.id, name: actor.name } : null,
+    priceAdjustmentLogNote: adjustedItems.length
+      ? 'レジ価格変更 ' + adjustedItems.length + '明細 ' + (registerPriceAdjustmentTotal >= 0 ? '-' : '+')
+        + Math.abs(registerPriceAdjustmentTotal).toLocaleString('ja-JP') + '円' : '',
+    taxMode, taxableBase, taxAmount,
     total: Math.max(0, subtotal - couponDiscount + taxAmount), pointsOnlyPoints,
     coupon: couponEval ? couponEval.coupon : null, couponDiscount };
 }
@@ -9058,11 +9141,15 @@ function prepareRegisterSale(b) {
    確定直前に在庫を再確認し、不足していれば何も変更せずに { error } を返す
    （Stripe Terminal の支払い待ちの間に在庫が動いた場合の二重販売防止） */
 function finalizeRegisterSale(prep, paymentMethod, stripePaymentIntentId) {
+  const stockQtyByVariant = new Map();
   for (const it of prep.items) {
     const prod = db.products.find((x) => x.id === it.productId);
     const variant = prod ? findVariant(prod, it.variantId || '') : null;
-    if (!prod || !variant || it.qty > Number(variant.stock || 0)) {
-      return { error: `「${it.name}」の在庫が不足しています（在庫 ${variant ? variant.stock : 0} 点・会計 ${it.qty} 点）。数量を減らすか在庫を直してください` };
+    const k = it.productId + '\u0000' + (it.variantId || '');
+    const totalQty = (stockQtyByVariant.get(k) || 0) + it.qty;
+    stockQtyByVariant.set(k, totalQty);
+    if (!prod || !variant || totalQty > Number(variant.stock || 0)) {
+      return { error: `「${it.name}」の在庫が不足しています（在庫 ${variant ? variant.stock : 0} 点・会計 ${totalQty} 点）。数量を減らすか在庫を直してください` };
     }
   }
   const member = prep.member;
@@ -9086,7 +9173,10 @@ function finalizeRegisterSale(prep, paymentMethod, stripePaymentIntentId) {
       : { name: '店頭のお客様', email: '', phone: '', postal: '', prefecture: '', address: '', note: '店頭販売' },
     items: prep.items,
     deliveryMethodId: null, deliveryMethodName: '店頭販売', parcelSize: '', shippingSize: '', deliveryTimeSlot: '', parcelTotalQty: 0, parcelSizeUnits: 0, parcelSmallQty: 0, parcelSmallUnits: 0, effectiveParcelSize: '', // 店頭販売はサイズアップ・配送希望時間帯の対象外
-    subtotal: prep.subtotal, shippingFee: 0, packingFee: 0, packingBreakdown: null,
+    subtotal: prep.subtotal, originalSubtotal: prep.originalSubtotal,
+    registerPriceAdjustmentTotal: prep.registerPriceAdjustmentTotal,
+    priceAdjustedBy: prep.priceAdjustedBy || null,
+    shippingFee: 0, packingFee: 0, packingBreakdown: null,
     taxMode: prep.taxMode, taxableBase: prep.taxableBase,
     taxAmount: prep.taxAmount, total: prep.total,
     status: '完了', // 店頭で受け渡し済みのため完了として履歴に入る
@@ -9149,8 +9239,9 @@ route('POST', '/api/admin/register/sale', async (req, res) => {
   const b = await readBody(req);
   const paymentMethod = b.paymentMethod === undefined ? '現金' : String(b.paymentMethod);
   if (!STORE_PAYMENT_METHODS.includes(paymentMethod)) return send(res, 400, { ok: false, error: '支払い方法が不正です' });
-  const prep = prepareRegisterSale(b);
+  const prep = prepareRegisterSale(b, req.adminActor);
   if (prep.error) return send(res, prep.errorStatus || 400, { ok: false, error: prep.error });
+  if (prep.priceAdjustmentLogNote) req.adminLogNote = prep.priceAdjustmentLogNote;
   const done = finalizeRegisterSale(prep, paymentMethod, null);
   if (done.error) return send(res, 400, { ok: false, error: done.error });
   send(res, 200, { ok: true, order: orderAdminView(done.order), member: done.member, points: done.points, drawerKickQueued: !!done.drawerKickQueued, cashDenominationPrompt: !!done.cashDenominationPrompt, cashSaleAmount: done.cashSaleAmount });
@@ -9255,8 +9346,9 @@ route('POST', '/api/admin/register/terminal/checkout', async (req, res) => {
   if (!stripeTerminalConfigured()) {
     return send(res, 400, { ok: false, error: 'Stripe Terminalが設定されていません。店舗情報のStripe設定で、Terminalを有効にしてリーダーを登録してください' });
   }
-  const prep = prepareRegisterSale(b);
+  const prep = prepareRegisterSale(b, req.adminActor);
   if (prep.error) return send(res, prep.errorStatus || 400, { ok: false, error: prep.error });
+  if (prep.priceAdjustmentLogNote) req.adminLogNote = prep.priceAdjustmentLogNote;
   if (prep.total < TERMINAL_MIN_AMOUNT) {
     return send(res, 400, { ok: false, error: `Stripe Terminalの最低請求額は${TERMINAL_MIN_AMOUNT}円です（合計 ${prep.total} 円）。現金など他の支払い方法をお使いください` });
   }
