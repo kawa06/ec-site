@@ -1688,7 +1688,7 @@ tr.memberExact td{background:var(--acc-soft)}
           <label>所在地</label><input id="sAddress">
           <label>電話番号（任意・領収書に表示されます）</label><input id="sPhone">
           <label>営業時間</label><input id="sHours">
-          <label>インボイス登録番号（適格請求書発行事業者・任意。設定した場合のみ領収書に表示されます）</label><input id="sInvoice" placeholder="例：T1234567890123">
+          <label>インボイス登録番号（T＋13桁・任意。入力した場合のみレシート・領収書に印字されます。未登録なら空欄）</label><input id="sInvoice" placeholder="例：T1234567890123" autocomplete="off">
           <label>特定商取引法に基づく表示に使う情報（販売業者名・責任者・連絡先など）</label><textarea id="sLegal" rows="3"></textarea>
           <label>お礼メッセージ（500文字まで・改行可。空欄で表示なし）</label><textarea id="sThankYou" rows="3" maxlength="500" placeholder="例：ご購入ありがとうございました。またのご利用をお待ちしております。"></textarea>
           <p class="mut">領収書（A4印刷・プリンター送信）・注文完了画面・注文詳細・店頭レシートの下部に表示されます。空欄にすると、どこにも表示されません。</p>
@@ -2479,6 +2479,7 @@ function registerReceiptHtml(order,shop,points,copyLabel){
     <div class="rrShop">${s.icon?`<img src="${esc(s.icon)}" alt="">`:''}${esc(s.name||'カードショップ')}</div>
     ${s.address?`<div class="rrMeta">${esc(s.address)}</div>`:''}
     ${s.phone?`<div class="rrMeta">電話番号：${esc(s.phone)}</div>`:''}
+    ${s.invoiceNumber?`<div class="rrMeta">登録番号：${esc(s.invoiceNumber)}</div>`:''}
     <div class="rrTitle">レシート</div>
     ${copyLabel?`<div class="rrCopyLabel">（${esc(copyLabel)}）</div>`:''}
     <div class="rrMeta">${fmtDate(o.createdAt)}<br>店頭販売 ${esc(o.number||'')}${o.status==='キャンセル'?'（取消済み）':''}</div>
@@ -8369,7 +8370,7 @@ $('#regClear').onclick=()=>{
 /* 店頭レシートの印刷（80mm幅想定・A4でも可。領収書・ラベルとは印刷クラスで切り替える） */
 function printRegisterReceipt(order,points){
   const s=adminData?adminData.settings:{};
-  const shop={name:s.shopName,icon:s.shopIcon,address:s.address,phone:s.phone,thankYouMessage:s.thankYouMessage!==undefined?s.thankYouMessage:thankYouMessageText()};
+  const shop={name:s.shopName,icon:s.shopIcon,address:s.address,phone:s.phone,invoiceNumber:s.invoiceNumber||'',thankYouMessage:s.thankYouMessage!==undefined?s.thankYouMessage:thankYouMessageText()};
   // 店頭レシートの店用控え設定が有効なときだけ2枚（初期値は無効＝1枚。会計時の自動印刷も同じ）
   const copies=s.registerReceiptStoreCopyEnabled===true?['','店用控え']:[''];
   const html=copies.map(label=>`<div class="regReceiptCopy">${registerReceiptHtml(order,shop,points||null,label)}</div>`).join('');
