@@ -130,6 +130,7 @@ table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid var(--li
 .couponEntryBadge{flex:none;background:#d9a400;color:#fff;font-weight:900;border-radius:999px;padding:5px 10px;font-size:14px}
 .couponEntryBadge.hidden{display:none}
 .couponDrawerBtn{font-weight:900}
+.couponEntry.hidden,.couponDrawerBtn.hidden{display:none!important} /* §177 クーポンが無いときは入口を出さない */
 .couponDrawerBadge{color:#b88600;font-weight:900}
 #adminNav button[data-t="aSecCoupons"]{font-weight:800}
 
@@ -577,7 +578,7 @@ tr.memberExact td{background:var(--acc-soft)}
     <button data-view="lookup">注文状況の確認</button>
     <button data-view="inquiry">お問い合わせ <span id="drawerInquiryBadge"></span></button>
     <button data-view="mypage" id="mypageBtn">マイページ <span id="drawerMsgBadge"></span></button>
-    <button type="button" class="couponDrawerBtn" onclick="goMyCoupons()">🎟 クーポンを見る・使う <span class="couponDrawerBadge" id="couponDrawerBadge"></span></button>
+    <button type="button" class="couponDrawerBtn hidden" id="couponDrawerBtn" onclick="goMyCoupons()">🎟 クーポンを見る・使う <span class="couponDrawerBadge" id="couponDrawerBadge"></span></button>
     <button data-view="auth" id="authBtn">会員登録／ログイン</button>
     <button id="sisterDrawerLink" class="hidden">買取サイトへ移動</button>
     <button data-view="terms">利用規約</button>
@@ -630,7 +631,7 @@ tr.memberExact td{background:var(--acc-soft)}
       <select id="catSel" class="catHidden" aria-hidden="true" tabindex="-1"><option value="">すべてのカテゴリ</option></select>
     </div>
     <div id="noticeArea"></div>
-    <button type="button" class="couponEntry" id="couponEntry" onclick="goMyCoupons()"><span class="couponEntryIcon" aria-hidden="true">🎟</span><span class="couponEntryMain"><span class="couponEntryTitle" id="couponEntryTitle">クーポンを見る・使う</span><span class="couponEntrySub" id="couponEntrySub">店頭ではバーコードを見せる／オンライン注文ではカートで番号を入れる</span></span><span class="couponEntryBadge hidden" id="couponEntryBadge"></span><span aria-hidden="true">›</span></button>
+    <button type="button" class="couponEntry hidden" id="couponEntry" onclick="goMyCoupons()"><span class="couponEntryIcon" aria-hidden="true">🎟</span><span class="couponEntryMain"><span class="couponEntryTitle" id="couponEntryTitle">クーポンを見る・使う</span><span class="couponEntrySub" id="couponEntrySub">店頭ではバーコードを見せる／オンライン注文ではカートで番号を入れる</span></span><span class="couponEntryBadge hidden" id="couponEntryBadge"></span><span aria-hidden="true">›</span></button>
     <div id="storeLotteryBanners"></div>
     <p style="margin:8px 0 0"><button class="btn" onclick="show('lotteries')">🎯 抽選販売はこちら</button></p>
     <div class="listHead"><h2>商品リスト</h2></div>
@@ -862,7 +863,7 @@ tr.memberExact td{background:var(--acc-soft)}
     <div class="listHead"><h2>マイページ</h2><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
     <p style="margin:0 0 6px"><button class="btn backToList">← 商品リストに戻る</button></p>
     <div id="myNoticeCard"></div>
-    <div class="couponBox" id="myCouponsBox">
+    <div class="couponBox hidden" id="myCouponsBox">
     <p class="couponBoxTitle">🎟 クーポン <span id="myCouponCount"></span></p>
     <p class="mut" style="margin:0 0 8px"><b>使い方：</b>店頭では「クーポンを開く」でバーコードを見せる／オンライン注文では「オンライン注文で使う」を押す。紙・画像のクーポンは、カートの「クーポンをお持ちの方」欄にバーコード番号を入れて使えます。</p>
     <div id="myCoupons"><p class="mut">読み込み中…</p></div>
@@ -1308,6 +1309,21 @@ tr.memberExact td{background:var(--acc-soft)}
           </div>
           <div class="row"><button class="btn primary" id="rSave">レシートを保存</button><button class="btn hidden" id="rCancelEdit">編集をキャンセル</button></div>
         </div>
+        <div class="card" style="margin:8px 0">
+          <b>仕入記録を期間でまとめて印刷（古物台帳の項目入り）</b>
+          <p class="mut" style="margin:4px 0">今選んでいる区分（すべて／仕入／備品／送料）のレシートを1件1枚（A4）で印刷します。取引区分・取引年月日（購入日）・品目・特徴・相手方（購入店名）・確認の措置・代価が入ります。日付は購入日（無いものは登録日）で数えます。押すと印刷専用ページが開いて印刷画面が出ます。</p>
+          <div class="row" id="rRecordPeriodPrint" style="flex-wrap:wrap;gap:8px"></div>
+          <div class="row" style="flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px">
+            <b>日付を指定：</b>
+            <input type="date" id="receiptRangeFrom" style="width:auto;margin:0" onchange="updateReceiptRangeCount()">
+            <span>〜</span>
+            <input type="date" id="receiptRangeTo" style="width:auto;margin:0" onchange="updateReceiptRangeCount()">
+            <button type="button" class="btn primary" id="receiptRangePrintBtn" style="font-size:17px;padding:14px 18px;font-weight:800" onclick="printReceiptRangeRecords()">この範囲を印刷</button>
+            <span class="mut" id="receiptRangeCount">開始日と終了日を選んでください</span>
+          </div>
+          <label style="display:block;margin-top:8px"><input type="checkbox" id="receiptRecordIncludeImages" checked style="width:auto"> レシート画像も含める</label>
+          <div id="rRecordPrintStatus" style="margin-top:8px"></div>
+        </div>
         <h3>保管済みレシート</h3>
         <div class="chipRow" id="rTabs">
           <button type="button" class="chip on" data-rcat="all">すべて</button>
@@ -1551,8 +1567,8 @@ tr.memberExact td{background:var(--acc-soft)}
         <h3>履歴（完了した注文）</h3>
         <p class="mut" style="margin:4px 0">行をタップすると詳細が開きます。</p>
         <div class="card" style="margin:8px 0">
-          <b>売上記録を期間でまとめて印刷</b>
-          <p class="mut" style="margin:4px 0">完了した注文を1件1枚（A4）で印刷します。日付は支払い完了日（無い注文は注文日）で数えます。押すと印刷専用ページが開いて印刷画面が出ます。キャンセルしてもページは消えず、「印刷する」で何度でも出し直せます。</p>
+          <b>売上記録を期間でまとめて印刷（古物台帳の項目入り）</b>
+          <p class="mut" style="margin:4px 0">完了した注文を1件1枚（A4）で印刷します。取引区分・取引年月日・品目と数量・特徴・相手方・確認の措置・代価など、古物商の帳簿に必要な項目も入ります。日付は支払い完了日（無い注文は注文日）で数えます。押すと印刷専用ページが開いて印刷画面が出ます。キャンセルしてもページは消えず、「印刷する」で何度でも出し直せます。</p>
           <div class="row" id="aHistoryPeriodPrint" style="flex-wrap:wrap;gap:8px"></div>
           <div class="row" style="flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px">
             <b>日付を指定：</b>
@@ -3309,6 +3325,8 @@ let prizeEntry=null;
 let appliedPrizeCoupon=null; /* 落札分・当選分の購入手続き用クーポン（§167） */
 function bindPrizeCouponArea(){
   const area=$('#prizeCouponArea'); if(!area)return;
+  /* §177 使えるクーポン（当選クーポン含む）が無いときは入力欄を出さない */
+  if(!appliedPrizeCoupon&&!(typeof hasCouponInput==='function'&&hasCouponInput('online'))){area.innerHTML='';return;}
   if(appliedPrizeCoupon){
     area.innerHTML=`<div class="couponBox"><p class="couponBoxTitle">クーポン適用中</p><div class="ok" style="margin:4px 0">クーポン「${esc(appliedPrizeCoupon.name)}」（${esc(appliedPrizeCoupon.barcode)}）適用中：−${yen(appliedPrizeCoupon.discount)} <button type="button" class="btn" id="prizeCouponClear">外す</button></div></div>`;
     const clear=$('#prizeCouponClear');
@@ -4528,7 +4546,7 @@ $('#logoutBtn').onclick=()=>{
   memberToken=''; myMember=null; localStorage.removeItem('memberToken'); noticeOrderItems=[]; noticePrizeItems=[]; setCustomerUnreadBadge(0,[]);
   cartPrizes={}; saveCartPrizes(); updateCartCount(); // 当選分は会員本人専用のためログアウトでカートから外す
   if(pub)renderProducts();
-  updateCouponEntry(null);msg('ログアウトしました',1); show('list');
+  couponAvailability=null;updateCouponEntry(null);refreshCouponEntry();msg('ログアウトしました',1); show('list');
 };
 /* ---- 退会（アカウント削除） ---- */
 function resetWithdrawForm(){
@@ -6886,6 +6904,12 @@ async function loadPurchaseReceipts(){
     receiptSummary=r.summary||receiptSummary;
     renderReceiptTabs();
     renderReceiptList();
+    /* §178 期間印刷の件数は検索・区分に左右されないよう全件で数える */
+    try{
+      const all=await api('/api/admin/purchase-receipts?category=all&sort=dateAsc',{headers:aHead()});
+      allPurchaseReceipts=all.receipts||[];
+    }catch(e){/* 件数表示だけのため失敗しても一覧は出す */}
+    renderReceiptRecordPrint();
     if(!editingReceiptId){renderReceiptPicker();renderReceiptOrderPicker();renderReceiptFormImages();}
   }catch(e){box.innerHTML='<p class="err">レシートを取得できませんでした：'+esc(e.message)+'</p>';}
 }
@@ -6893,7 +6917,7 @@ function renderReceiptList(){
   const box=$('#rList'); if(!box)return;
   if(!purchaseReceipts.length){box.innerHTML='<p class="mut">この区分のレシートはまだありません。上のフォームから登録してください。</p>';return;}
   box.innerHTML=purchaseReceipts.map(r=>{
-    const head=`<span class="badge${r.category!=='purchase'?' newb':''}">${receiptCategoryLabel(r)}</span> <span class="compactTitle">${esc(r.number||r.store||r.item||'（番号なし・画像のみ）')}</span>${r.amount?` ${yen(r.amount)}`:''}<div class="compactSub">${r.date?esc(r.date)+'／':''}${r.store&&r.number?esc(r.store)+'／':''}${r.imageCount?'画像'+r.imageCount+'枚':'画像なし'}${r.category==='purchase'?'／紐付け商品 '+(r.products?r.products.length:0)+'件':''}${r.category==='shipping'?'／紐付け注文 '+((r.orders&&r.orders.length)||0)+'件':''}</div>`;
+    const head=`<span class="badge${r.category!=='purchase'?' newb':''}">${receiptCategoryLabel(r)}</span> <span class="compactTitle">${esc(r.number||r.store||r.item||'（番号なし・画像のみ）')}</span>${r.amount?` ${yen(r.amount)}`:''}<div class="compactSub">${r.date?esc(r.date)+'／':''}${r.store&&r.number?esc(r.store)+'／':''}${r.imageCount?'画像'+r.imageCount+'枚':'画像なし'}${r.category==='purchase'?'／紐付け商品 '+(r.products?r.products.length:0)+'件':''}${r.category==='shipping'?'／紐付け注文 '+((r.orders&&r.orders.length)||0)+'件':''}／${r.recordPrintedAt?'記録印刷済み':'記録未印刷'}</div>`;
     const detail=`<div class="card" style="margin-bottom:8px">
     <div class="row" style="align-items:flex-start">
       ${r.hasImage?receiptThumbStrip(r):'<span class="mut" style="width:72px;text-align:center">画像なし</span>'}
@@ -6915,6 +6939,212 @@ function renderReceiptList(){
   }).join('');
   hydrateReceiptThumbs(box);
 }
+
+/* ---- §178 仕入記録の期間印刷（買取の取引記録・販売の売上記録と同じ形） ----
+   レシート保管（仕入／備品／送料）を今日／1週間分／1ヶ月分／印刷してないの／全部・
+   日付範囲でまとめて、1件1枚（A4）の独立印刷ドキュメントで印刷する。
+   古物台帳の項目（取引区分・取引年月日・品目と数量・特徴・相手方・確認の措置・代価）を入れる。
+   仕入は「受入」に当たるため、相手方（購入店名）・品目・代価・レシート番号/画像を残す。
+   相手方の住所・職業・年齢、仕入数量は取得していないため「未記録」と明記する（作らない） */
+let allPurchaseReceipts=[];
+let receiptRangeFrom='',receiptRangeTo='';
+function receiptRecordDateMs(r){
+  const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String((r&&r.date)||''));
+  if(m)return Date.UTC(+m[1],+m[2]-1,+m[3])-9*3600*1000;
+  const t=r&&r.createdAt?new Date(r.createdAt).getTime():NaN;
+  return Number.isFinite(t)?t:null;
+}
+function receiptRecordBase(){
+  return (allPurchaseReceipts||[]).filter(r=>receiptTab==='all'||r.category===receiptTab);
+}
+function receiptRecordPeriod(list,key,now){
+  const byDate=(x,y)=>(receiptRecordDateMs(x)||0)-(receiptRecordDateMs(y)||0);
+  if(key==='all')return list.slice().sort(byDate);
+  if(key==='unprinted')return list.filter(r=>!r.recordPrintedAt).sort(byDate);
+  const todayStart=salesJstDayStart(now||new Date());
+  let from=todayStart;
+  if(key==='week')from=todayStart-6*86400000;
+  else if(key==='month'){
+    const t=new Date(todayStart+9*3600*1000);
+    from=Date.UTC(t.getUTCFullYear(),t.getUTCMonth()-1,t.getUTCDate())-9*3600*1000;
+  }
+  return list.filter(r=>{const ms=receiptRecordDateMs(r);return ms!=null&&ms>=from&&ms<todayStart+86400000;}).sort(byDate);
+}
+function receiptRangeRecords(list,fromStr,toStr){
+  const parse=v=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v||''));return m?Date.UTC(+m[1],+m[2]-1,+m[3])-9*3600*1000:null;};
+  const from=parse(fromStr),to=parse(toStr);
+  if(from==null||to==null||from>to)return null;
+  return list.filter(r=>{const ms=receiptRecordDateMs(r);return ms!=null&&ms>=from&&ms<to+86400000;})
+    .sort((x,y)=>(receiptRecordDateMs(x)||0)-(receiptRecordDateMs(y)||0));
+}
+function receiptRecordPrintStatus(t,ok){
+  const st=document.getElementById('rRecordPrintStatus');
+  if(st)st.innerHTML=t?`<div class="${ok?'ok':'err'}">${esc(t)}</div>`:'';
+}
+function renderReceiptRecordPrint(){
+  const el=document.getElementById('rRecordPeriodPrint');
+  if(!el)return;
+  const base=receiptRecordBase();
+  el.innerHTML=SALES_RECORD_PERIODS.map(pr=>{
+    const n=receiptRecordPeriod(base,pr.key).length;
+    return `<button type="button" class="btn${pr.key==='unprinted'?' primary':''}" style="font-size:17px;padding:14px 18px;font-weight:800" ${n?'':'disabled'} onclick="printReceiptPeriodRecords('${pr.key}')">${pr.label}（${n}件）</button>`;
+  }).join('');
+  const rf=document.getElementById('receiptRangeFrom'),rt=document.getElementById('receiptRangeTo');
+  if(rf&&receiptRangeFrom)rf.value=receiptRangeFrom;
+  if(rt&&receiptRangeTo)rt.value=receiptRangeTo;
+  if(receiptRangeFrom||receiptRangeTo)updateReceiptRangeCount();
+}
+window.updateReceiptRangeCount=()=>{
+  const f=document.getElementById('receiptRangeFrom'),to=document.getElementById('receiptRangeTo');
+  receiptRangeFrom=f?f.value:'';receiptRangeTo=to?to.value:'';
+  const el=document.getElementById('receiptRangeCount'),btn=document.getElementById('receiptRangePrintBtn');
+  const list=receiptRangeRecords(receiptRecordBase(),receiptRangeFrom,receiptRangeTo);
+  if(list==null){if(el)el.textContent=(receiptRangeFrom&&receiptRangeTo)?'開始日が終了日より後になっています':'開始日と終了日を選んでください';if(btn)btn.disabled=true;return;}
+  if(el)el.textContent=list.length+'件が対象です';
+  if(btn)btn.disabled=!list.length;
+};
+window.printReceiptPeriodRecords=key=>{
+  const pr=SALES_RECORD_PERIODS.find(x=>x.key===key);
+  const list=receiptRecordPeriod(receiptRecordBase(),key);
+  if(!list.length){receiptRecordPrintStatus((pr?pr.label:key)+'の仕入記録はありません。');return;}
+  printReceiptRecords(list,pr?pr.label:'');
+};
+window.printReceiptRangeRecords=()=>{
+  const list=receiptRangeRecords(receiptRecordBase(),receiptRangeFrom,receiptRangeTo);
+  if(!list||!list.length){receiptRecordPrintStatus('指定した日付範囲の仕入記録はありません。');return;}
+  printReceiptRecords(list,receiptRangeFrom.replace(/-/g,'/')+'〜'+receiptRangeTo.replace(/-/g,'/'));
+};
+function receiptRecordSheetHtml(r,opts){
+  const kv=(label,value)=>`<tr><th>${esc(label)}</th><td>${value==null||value===''?'―':esc(value)}</td></tr>`;
+  const kv2=(l1,v1,l2,v2)=>`<tr><th>${esc(l1)}</th><td>${v1==null||v1===''?'―':esc(v1)}</td><th>${esc(l2)}</th><td>${v2==null||v2===''?'―':esc(v2)}</td></tr>`;
+  const kind=r.category==='purchase'?'受入（仕入）':(r.category==='supplies'?'備品購入':'送料支払');
+  const title=receiptCategoryLabel(r)+'記録';
+  const prodRows=(r.products||[]).map((prod,i)=>{
+    const full=(adminData&&adminData.products||[]).find(x=>x.id===prod.id);
+    const feature=[prod.category||(full&&full.category),prod.rarity||(full&&full.rarity),prod.series||(full&&full.series),
+      prod.productCode||(full&&full.productCode),
+      (prod.condition||(full&&full.condition))?'状態：'+(prod.condition||full.condition):'',
+      (prod.linkSource==='buyback'||prod.linkDraft)?'買取連携在庫':'',prod.barcode].filter(Boolean).join('／')||'―';
+    return `<tr><td>${i+1}</td><td>${esc(prod.name)}</td><td>${esc(feature)}</td><td class="amt">未記録</td><td class="amt">${Number(prod.stock||0)}点</td></tr>`;
+  }).join('');
+  const orderRows=(r.orders||[]).map((o,i)=>`<tr><td>${i+1}</td><td>${esc(o.number)}</td><td>${esc(o.customerName||'')}</td><td>${esc(o.trackingNumber||'―')}</td><td class="amt">${yen(o.total)}</td></tr>`).join('');
+  const images=(opts.imageUrls&&opts.imageUrls.length)
+    ? `<h2>レシート画像（${opts.imageUrls.length}枚）</h2>`+opts.imageUrls.map((url,i)=>`<div style="break-inside:avoid;margin-bottom:4mm"><p style="margin:0 0 1mm">画像 ${i+1}／${opts.imageUrls.length}</p><img src="${url}" alt="レシート画像${i+1}" style="max-width:100%;max-height:240mm"></div>`).join('')
+    : (r.imageCount?`<p class="rcNote">レシート画像 ${r.imageCount}枚はこの印刷に含めていません（管理画面のレシート保管で確認できます）。</p>`:'');
+  const body=
+    `<h2>古物台帳の項目</h2><table class="kv">`+
+    kv2('取引区分',kind,'取引年月日',r.date?r.date+'（購入日）':(r.createdAt?fmtDate(r.createdAt)+'（登録日・購入日は未記録）':''))+
+    kv2('相手方（購入店名）',r.store||'未記録','相手方（住所・氏名・職業・年齢）','未記録（取得していません）')+
+    kv2('確認の措置','レシート保管（'+(r.number?'番号 '+r.number:'番号なし')+'／画像 '+(r.imageCount||0)+'枚）','代価（対価の総額）',yen(r.amount))+
+    kv2('品目・数量',r.category==='purchase'?'下の紐付け商品のとおり（仕入数量は未記録）':(r.item||receiptCategoryLabel(r)),'レシート番号',r.number||'')+
+    `</table>`+
+    (r.category==='purchase'
+      ? `<h2>品目明細（紐付け商品・特徴）</h2><table class="detail"><colgroup><col style="width:6%"><col style="width:36%"><col style="width:30%"><col style="width:14%"><col style="width:14%"></colgroup>`+
+        `<tr><th>No.</th><th>品目（商品名）</th><th>特徴</th><th class="amt">仕入数量</th><th class="amt">現在庫</th></tr>${prodRows||'<tr><td colspan="5">紐付け商品の登録がありません</td></tr>'}</table>`
+      : '')+
+    (r.category==='shipping'
+      ? `<h2>紐付け注文</h2><table class="detail"><colgroup><col style="width:6%"><col style="width:24%"><col style="width:28%"><col style="width:24%"><col style="width:18%"></colgroup>`+
+        `<tr><th>No.</th><th>注文番号</th><th>お客様名</th><th>追跡番号</th><th class="amt">注文合計</th></tr>${orderRows||'<tr><td colspan="5">紐付け注文の登録がありません</td></tr>'}</table>`
+      : '')+
+    `<h2>レシート情報</h2><table class="kv">`+
+    kv2('区分',receiptCategoryLabel(r),'品目・用途',r.category==='purchase'?'':(r.item||''))+
+    kv2('購入店名',r.store||'','購入日',r.date||'')+
+    kv2('購入金額',yen(r.amount),'画像',(r.imageCount||0)+'枚')+
+    kv2('登録日時',r.createdAt?fmtDate(r.createdAt):'','更新日時',r.updatedAt?fmtDate(r.updatedAt):'')+
+    (r.memo?kv('メモ',r.memo):'')+
+    `</table>`+images+
+    `<p class="rcNote">本記録は仕入記録の保管のために印刷したものです。個人情報を含む場合があるため、取扱いには十分ご注意ください。印刷日時：${esc(opts.nowText||'')}</p>`;
+  return `<div class="recordSheet"><div class="recordHead">`+
+    `<span class="rhShop">${esc(opts.shopName||'カードショップ')}</span><span class="rhTitle">${esc(title)}</span>`+
+    `<span class="rhNum">${esc(r.number||r.date||'')}${opts.total>1?`（${opts.index+1} / ${opts.total}件）`:''}</span></div>`+
+    `<div class="recordBox">${body}</div></div>`;
+}
+function buildReceiptRecordDocument(sheets,ids,label){
+  const idsJson=JSON.stringify(ids).replace(/</g,'\\u003c');
+  const originJson=JSON.stringify(location.origin);
+  const script='<script>\n'+
+  'var IDS='+idsJson+',ORIGIN='+originJson+';\n'+
+  'function rpMsg(t){document.getElementById("rpMsg").textContent=t||"";}\n'+
+  'function rpPrint(){try{window.print();}catch(e){rpMsg("印刷画面を開けませんでした。もう一度「印刷する」を押してください。");}}\n'+
+  'document.getElementById("rpPrint").onclick=rpPrint;\n'+
+  'document.getElementById("rpClose").onclick=function(){\n'+
+  '  if(window.opener){window.close();setTimeout(function(){rpMsg("閉じられない場合は、このタブを閉じて管理画面へ戻ってください。");},400);}\n'+
+  '  else if(history.length>1){history.back();}\n'+
+  '  else{location.href=ORIGIN+"/";}};\n'+
+  'window.addEventListener("afterprint",function(){document.getElementById("rpConfirm").style.display="block";});\n'+
+  'document.getElementById("rpNoMark").onclick=function(){document.getElementById("rpConfirm").style.display="none";rpMsg("印刷済みには記録しませんでした。「印刷する」でもう一度印刷できます。");};\n'+
+  'document.getElementById("rpMark").onclick=function(){\n'+
+  '  var btn=this;btn.disabled=true;rpMsg("印刷済みとして記録しています…");\n'+
+  '  var token="";try{token=localStorage.getItem("adminToken")||"";}catch(e){}\n'+
+  '  fetch(ORIGIN+"/api/admin/purchase-receipts/record-printed",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify({ids:IDS})})\n'+
+  '  .then(function(r){if(!r.ok)throw new Error("HTTP "+r.status);return r.json();})\n'+
+  '  .then(function(){rpMsg("印刷済みとして記録しました。「閉じる」で管理画面へ戻ってください。");document.getElementById("rpConfirm").style.display="none";\n'+
+  '    if(window.opener)window.opener.postMessage({type:"krx-receipt-record-printed-done",ids:IDS},ORIGIN);})\n'+
+  '  .catch(function(e){btn.disabled=false;rpMsg("印刷済みの記録に失敗しました（"+e.message+"）。もう一度押してください。");});};\n'+
+  'window.addEventListener("load",function(){setTimeout(rpPrint,250);});\n'+
+  '<\/script>';
+  return '<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8">'+
+    '<meta name="viewport" content="width=device-width,initial-scale=1">'+
+    '<title>'+esc(label)+'</title><style>'+SALES_RECORD_DOC_CSS+'</style></head><body>'+
+    '<div class="toolbar"><span class="tTitle">'+esc(label)+'</span>'+
+    '<button type="button" id="rpPrint">印刷する（'+ids.length+'件）</button>'+
+    '<button type="button" id="rpClose">閉じる（戻る）</button>'+
+    '<div id="rpConfirm">印刷できましたか？<br>'+
+    '<button type="button" id="rpMark">印刷済みとして記録する</button>'+
+    '<button type="button" id="rpNoMark">記録しない</button></div>'+
+    '<div id="rpMsg">印刷画面が出ます。キャンセルしてもこのページは消えません。「印刷する」で何度でも出し直せます。</div></div>'+
+    '<div class="sheets">'+sheets+'</div>'+script+'</body></html>';
+}
+const receiptRecordBlobUrls=[];
+async function printReceiptRecords(list,periodLabel){
+  const label=(periodLabel?periodLabel+'の':'')+'仕入記録 '+list.length+'件';
+  if(!list.length){receiptRecordPrintStatus('印刷するレシートがありません。期間を選んでから押してください');return;}
+  if(list.length>100){receiptRecordPrintStatus('一度に印刷できるのは100件までです（'+list.length+'件）。期間を短くしてください');return;}
+  const includeImages=!!(document.getElementById('receiptRecordIncludeImages')||{}).checked;
+  let win=null;
+  try{win=window.open('','_blank');}catch(e){win=null;}
+  if(win&&!win.closed){try{win.document.open();win.document.write('<!DOCTYPE html><meta charset="utf-8"><p style="font-size:18px;padding:20px;font-family:sans-serif">印刷内容を準備しています…</p>');win.document.close();}catch(e){}}
+  try{
+    const nowText=new Date().toLocaleString('ja-JP');
+    const shopName=adminData&&adminData.settings?adminData.settings.shopName:'';
+    const sheets=[];
+    for(let i=0;i<list.length;i++){
+      const r=list[i];
+      const imageUrls=[];
+      if(includeImages){
+        for(let j=0;j<(r.imageCount||0);j++){
+          try{imageUrls.push(await receiptImageBlobUrl(r.id,j));}catch(e){/* 取れない画像は含めず、枚数表示で分かる形にする */}
+        }
+      }
+      imageUrls.forEach(url=>receiptRecordBlobUrls.push(url));
+      sheets.push(receiptRecordSheetHtml(r,{shopName,nowText,index:i,total:list.length,imageUrls}));
+    }
+    const html=buildReceiptRecordDocument(sheets.join(''),list.map(r=>r.id),label);
+    const url=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
+    receiptRecordBlobUrls.push(url);
+    if(win&&!win.closed){try{win.location.href=url;}catch(e){location.href=url;}}
+    else location.href=url;
+  }catch(e){
+    receiptRecordPrintStatus('印刷内容を作れませんでした：'+e.message);
+    if(win&&!win.closed){try{win.document.body.innerHTML='<p style="font-size:18px;padding:20px">印刷内容を作れませんでした。タブを閉じて、もう一度押してください。</p>';}catch(_){}}
+    return;
+  }
+  receiptRecordPrintStatus(label+'の印刷ページを開きました。キャンセルしても印刷ページの「印刷する」で出し直せます。',1);
+}
+window.addEventListener('message',e=>{
+  if(e.origin!==location.origin)return;
+  const d=e.data||{};
+  if(d.type!=='krx-receipt-record-printed-done'||!Array.isArray(d.ids))return;
+  const now=new Date().toISOString();
+  d.ids.forEach(id=>{
+    [purchaseReceipts,allPurchaseReceipts].forEach(arr=>{const r=(arr||[]).find(x=>x.id===id);if(r)r.recordPrintedAt=now;});
+  });
+  renderReceiptList();
+  renderReceiptRecordPrint();
+  msg('仕入記録を印刷済みとして記録しました（'+d.ids.length+'件）',1);
+  receiptRecordPrintStatus('仕入記録を印刷済みとして記録しました（'+d.ids.length+'件）',1);
+});
+
 window.viewReceiptImage=async (id,index)=>{
   try{const url=await receiptImageBlobUrl(id,index||0);window.open(url,'_blank');}
   catch(e){msg(e.message);}
@@ -7455,7 +7685,7 @@ window.saveCouponImage=async id=>{
 /* マイページ：アプリ配信クーポンだけ表示。開くとバーコード＋60秒カウントダウンで、
    過ぎたら消える（スクショ使い回し防止）。使用は店頭で読み取って「使った」2回押し確定時 */
 async function loadMyCoupons(){
-  const el=$('#myCoupons'); if(!memberToken){updateCouponEntry(null);return;} if(!el)return;
+  const el=$('#myCoupons'); if(!memberToken){refreshCouponEntry();return;} if(!el)return;
   try{
     const r=await api('/api/member/coupons',{headers:mHead()});
     el.innerHTML=(r.coupons||[]).length?r.coupons.map(c=>`<div class="card">
@@ -7467,8 +7697,8 @@ async function loadMyCoupons(){
       <button type="button" class="btn" onclick="useMyCouponMail('${escAttr(c.barcode)}')">オンライン注文で使う</button>`:''}
       </div>`).join('')
       :'<p class="mut">配信中のクーポンはありません。</p>';
-    window._myCoupons=r.coupons;updateCouponEntry(r.coupons);
-  }catch(e){el.innerHTML='<p class="mut">クーポンを読み込めませんでした</p>';updateCouponEntry(null);}
+    window._myCoupons=r.coupons;await refreshCouponEntry();
+  }catch(e){el.innerHTML='<p class="mut">クーポンを読み込めませんでした</p>';couponAvailability=null;updateCouponEntry(null);}
 }
 window.showMyCoupon=barcode=>{
   const c=(window._myCoupons||[]).find(x=>x.barcode===barcode);
@@ -7507,26 +7737,57 @@ document.addEventListener('DOMContentLoaded',()=>{
   $('#cpCancelEdit').onclick=resetCouponForm;
 });
 
-/* §174 お客様側クーポン入口：トップ・メニュー・マイページで使える枚数を表示 */
+/* §174 お客様側クーポン入口：トップ・メニュー・マイページで使える枚数を表示。
+   §177 クーポンが無いお客様には入口・欄を出さない（アプリ配信で使えるもの、または
+   紙・画像が配布中のときだけ表示。判定はサーバーの /api/coupons/availability。
+   当選クーポンは入口の表示理由にせず、カート等の入力欄の表示理由にだけ入れる） */
+let couponAvailability=null;
+function hasCustomerCoupon(channel){
+  if(!couponAvailability)return false;
+  const a=channel&&couponAvailability.channels?couponAvailability.channels[channel]:couponAvailability;
+  return !!(a&&a.hasCoupon);
+}
+function hasCouponInput(channel){
+  if(!couponAvailability)return false;
+  const a=channel&&couponAvailability.channels?couponAvailability.channels[channel]:couponAvailability;
+  return !!(a&&(a.inputHasCoupon||a.hasCoupon));
+}
+function applyCouponVisibility(){
+  const show=hasCustomerCoupon(null);
+  ['couponEntry','couponDrawerBtn','myCouponsBox'].forEach(id=>{const el=document.getElementById(id);if(el)el.classList.toggle('hidden',!show);});
+  /* 入力欄は描画し直して出し分ける（入力途中の番号は残す） */
+  const cartInput=document.getElementById('cCouponBarcode'),cartVal=cartInput?cartInput.value:'';
+  if(typeof bindCouponArea==='function'&&document.getElementById('couponArea'))bindCouponArea();
+  const cartInput2=document.getElementById('cCouponBarcode'); if(cartInput2&&cartVal)cartInput2.value=cartVal;
+  const prizeInput=document.getElementById('zCouponBarcode'),prizeVal=prizeInput?prizeInput.value:'';
+  if(typeof bindPrizeCouponArea==='function'&&document.getElementById('prizeCouponArea')&&typeof prizeEntry!=='undefined'&&prizeEntry)bindPrizeCouponArea();
+  const prizeInput2=document.getElementById('zCouponBarcode'); if(prizeInput2&&prizeVal)prizeInput2.value=prizeVal;
+}
 function updateCouponEntry(coupons){
   const title=document.getElementById('couponEntryTitle'),sub=document.getElementById('couponEntrySub'),badge=document.getElementById('couponEntryBadge'),drawer=document.getElementById('couponDrawerBadge'),head=document.getElementById('myCouponCount');
   const usable=Array.isArray(coupons)?coupons.filter(c=>c&&c.usable):null;
-  const n=usable?usable.length:null;
+  const n=usable?usable.length:(couponAvailability?Number(couponAvailability.appUsableCount||0):null);
   if(title)title.textContent=!memberToken?'クーポンを見る・使う':(n>0?'使えるクーポンが'+n+'枚あります':'クーポンを見る・使う');
-  if(sub)sub.textContent=!memberToken?'ログインすると、配信されたクーポンがここに出ます。紙・画像のクーポンは番号で使えます':(n>0?'タップしてクーポンを開く（店頭で見せる／オンライン注文で使う）':'配信中のクーポンはマイページに出ます。紙・画像のクーポンは番号で使えます');
+  if(sub)sub.textContent=!memberToken?'ログインすると、配信されたクーポンがここに出ます。紙・画像のクーポンは番号で使えます':(n>0?'タップしてクーポンを開く（店頭で見せる／オンライン注文で使う）':'紙・画像のクーポンは、カートの「クーポンをお持ちの方」欄に番号を入れて使えます');
   if(badge){badge.textContent=n>0?n+'枚':'';badge.classList.toggle('hidden',!(n>0));}
   if(drawer)drawer.textContent=n>0?'（'+n+'枚）':'';
   if(head)head.textContent=n>0?'（使えるクーポン '+n+'枚）':'';
+  applyCouponVisibility();
 }
 async function refreshCouponEntry(){
-  if(!memberToken){updateCouponEntry(null);return;}
-  try{const r=await api('/api/member/coupons',{headers:mHead()});window._myCoupons=r.coupons||[];updateCouponEntry(window._myCoupons);}catch(e){updateCouponEntry(null);}
+  try{
+    couponAvailability=await api('/api/coupons/availability',{headers:memberToken?mHead():{}});
+    if(memberToken){const r=await api('/api/member/coupons',{headers:mHead()});window._myCoupons=r.coupons||[];updateCouponEntry(window._myCoupons);}
+    else updateCouponEntry(null);
+  }catch(e){couponAvailability=null;updateCouponEntry(null);}
 }
 /* §173・§174 クーポンの場所を分かりやすく：入口からマイページのクーポン欄へ直接行く */
 function goMyCoupons(){if(!memberToken){show('auth');msg('クーポンを見るにはログインしてください。紙・画像のクーポンはカートの欄に番号を入れて使えます');return;}show('mypage');setTimeout(()=>{const el=document.getElementById('myCouponsBox');if(el)el.scrollIntoView({behavior:'smooth',block:'start'});},350);}
 /* ---- カートのクーポン（§163）：バーコード番号を入れて適用。確定判定はサーバー ---- */
 let appliedCoupon=null; /* {barcode,name,discountLabel,discount} */
 function couponAreaHtml(){
+  /* §177 使えるクーポン（当選クーポン含む）が無いときは入力欄を出さない */
+  if(!appliedCoupon&&!(typeof hasCouponInput==='function'&&hasCouponInput('online')))return '';
   if(appliedCoupon){
     return `<div class="couponBox"><p class="couponBoxTitle">クーポン適用中</p><div class="ok" style="margin:4px 0">クーポン「${esc(appliedCoupon.name)}」（${esc(appliedCoupon.barcode)}）適用中：−${yen(appliedCoupon.discount)} <button type="button" class="btn" id="couponClear">外す</button></div></div>`;
   }
@@ -8481,13 +8742,47 @@ function salesRecordSheetHtml(o,opts){
   const kv=(label,value)=>`<tr><th>${esc(label)}</th><td>${value==null||value===''?'―':esc(value)}</td></tr>`;
   const kv2=(l1,v1,l2,v2)=>`<tr><th>${esc(l1)}</th><td>${v1==null||v1===''?'―':esc(v1)}</td><th>${esc(l2)}</th><td>${v2==null||v2===''?'―':esc(v2)}</td></tr>`;
   const payLabel=isStore?(o.paymentMethod||'現金'):(o.payMethod==='points'?'ポイント払い':(o.payMethod==='stripe'?'クレジットカード払い':'銀行振込等'));
+  /* §178 古物の特徴：カテゴリ・レアリティ・シリーズ・型番/商品コード・状態・バーコード・仕入元。
+     商品が削除済みの場合は注文明細に残っている状態名だけ出す（無いものは作らない） */
+  const itemFeature=it=>{
+    const prod=(adminData&&adminData.products||[]).find(x=>x.id===it.productId);
+    const parts=[];
+    if(prod){
+      if(prod.category)parts.push(prod.category);
+      if(prod.rarity)parts.push(prod.rarity);
+      if(prod.series)parts.push(prod.series);
+      if(prod.productCode)parts.push(prod.productCode);
+    }
+    if(it.variantName)parts.push('状態：'+it.variantName);
+    else if(prod&&prod.condition)parts.push('状態：'+prod.condition);
+    let barcode='';
+    if(prod){
+      const v=(prod.variants||[]).find(x=>x.id===it.variantId);
+      barcode=(v&&v.barcode)||prod.barcode||'';
+      if(prod.linkSource==='buyback'||prod.linkDraft)parts.push('買取連携在庫');
+    }
+    if(barcode)parts.push(barcode);
+    return parts.join('／')||'―';
+  };
   const items=(o.items||[]).map((it,i)=>it.pointsOnly
-    ? `<tr><td>${i+1}</td><td>${esc(it.name)}（ポイント限定）</td><td class="amt">${pointsText(it.requiredPoints)}</td><td class="amt">${it.qty}</td><td class="amt">${pointsText(Number(it.requiredPoints||0)*Number(it.qty||0))}</td></tr>`
-    : `<tr><td>${i+1}</td><td>${esc(it.name)}${orderItemTaxExcl(o,it)?'（税別）':''}</td><td class="amt">${yen(it.unitPrice)}</td><td class="amt">${it.qty}</td><td class="amt">${yen(Number(it.unitPrice||0)*Number(it.qty||0))}</td></tr>`).join('');
+    ? `<tr><td>${i+1}</td><td>${esc(it.name)}（ポイント限定）</td><td>${esc(itemFeature(it))}</td><td class="amt">${pointsText(it.requiredPoints)}</td><td class="amt">${it.qty}</td><td class="amt">${pointsText(Number(it.requiredPoints||0)*Number(it.qty||0))}</td></tr>`
+    : `<tr><td>${i+1}</td><td>${esc(it.name)}${orderItemTaxExcl(o,it)?'（税別）':''}</td><td>${esc(itemFeature(it))}</td><td class="amt">${yen(it.unitPrice)}</td><td class="amt">${it.qty}</td><td class="amt">${yen(Number(it.unitPrice||0)*Number(it.qty||0))}</td></tr>`).join('');
   const charges=(o.additionalCharges||[]).map(ch=>
     `<tr><td>${esc(ch.number||'追加請求')}</td><td>${esc(ch.reason||'追加分')}</td><td class="amt">${yen(ch.amount)}</td><td>${ch.status==='paid'?'支払い済み'+(ch.paidAt?'（'+fmtDate(ch.paidAt)+'）':''):ch.status==='cancelled'?'取消':'未払い'}</td></tr>`).join('');
   const addr=isStore?'店頭販売':('〒'+(c.postal||'')+' '+(c.prefecture||'')+' '+(c.address||'')).trim();
+  /* §178 古物台帳の項目（取引区分・取引年月日・相手方・確認の措置・代価）。
+     売却（引渡し）で帳簿記載が要るのは美術品類・時計宝飾品類・自動車・バイク等に限られるが、
+     必要かもしれないものは置いておく方針（§161）で、販売でも同じ形で残す。
+     職業・年齢は販売では取得していないため「未記録」と明記する */
+  const ledgerDate=isStore?(o.paidAt||o.createdAt):(o.shippedAt||o.completedAt||o.paidAt||o.createdAt);
+  const ledgerDateNote=isStore?'店頭で引渡し':(o.shippedAt?'発送日':(o.completedAt?'完了日（発送日は未記録）':'支払い完了日（発送日は未記録）'));
   const body=
+    `<h2>古物台帳の項目</h2><table class="kv">`+
+    kv2('取引区分','売却（引渡し）','取引年月日',ledgerDate?fmtDate(ledgerDate)+'（'+ledgerDateNote+'）':'')+
+    kv2('相手方（氏名）',c.name,'相手方（住所）',isStore?'店頭販売のため未記録':addr)+
+    kv2('相手方（職業・年齢）','未記録（販売では取得していません）','確認の措置',isStore?'対面販売（本人確認なし）':'注文・配送先情報で記録（本人確認なし）')+
+    kv2('代価（対価の総額）',yen(o.total),'品目・数量','下の商品明細のとおり')+
+    `</table>`+
     `<h2>注文情報</h2><table class="kv">`+
     kv2('注文番号',o.number,'注文日時',fmtDate(o.createdAt))+
     kv2('区分',isStore?'店頭販売':'オンライン注文','現在のステータス',o.status)+
@@ -8499,10 +8794,11 @@ function salesRecordSheetHtml(o,opts){
     (c.note?kv('備考',c.note):'')+
     `</table>`+
     /* §132 明細列は%指定のcolgroupで合計100%（mm固定はスマホ画面で表が右へはみ出し商品名列が潰れる） */
-    `<h2>商品明細</h2><table class="detail"><colgroup><col style="width:6%"><col style="width:46%"><col style="width:16%"><col style="width:10%"><col style="width:22%"></colgroup>`+
-    `<tr><th>No.</th><th>商品名</th><th class="amt">単価</th><th class="amt">数量</th><th class="amt">小計</th></tr>${items||'<tr><td colspan="5">明細なし</td></tr>'}</table>`+
+    `<h2>商品明細（品目・数量・特徴）</h2><table class="detail"><colgroup><col style="width:6%"><col style="width:34%"><col style="width:24%"><col style="width:14%"><col style="width:8%"><col style="width:14%"></colgroup>`+
+    `<tr><th>No.</th><th>商品名（品目）</th><th>特徴</th><th class="amt">単価</th><th class="amt">数量</th><th class="amt">小計</th></tr>${items||'<tr><td colspan="6">明細なし</td></tr>'}</table>`+
     `<div class="rcTotals">商品小計：${yen(o.subtotal)}<br>`+
     (isStore?'':`送料：${yen(o.shippingFee)}<br>`+(Number(o.packingFee||0)>0?`梱包料金：${yen(o.packingFee)}<br>`:''))+
+    (Number(o.couponDiscount||0)>0?`クーポン割引${o.coupon&&o.coupon.name?'（'+esc(o.coupon.name)+(o.coupon.barcode?' '+esc(o.coupon.barcode):'')+'）':''}：−${yen(o.couponDiscount)}<br>`:'')+
     (Number(o.pointsUsed||0)>0?`ポイント利用：−${yen(o.pointsUsed)}<br>`:'')+
     (Number(o.taxAmount||0)>0?`消費税（10%）：${yen(o.taxAmount)}<br>`:'')+
     `<b>総合計：${yen(o.total)}</b>`+
@@ -8516,6 +8812,7 @@ function salesRecordSheetHtml(o,opts){
       ? kv2('付与ポイント',Number(o.pointsGranted)>0?Number(o.pointsGranted).toLocaleString('ja-JP')+'ポイント':'','取消',o.voidedAt?fmtDate(o.voidedAt):'')
       : kv2('配送方法',o.deliveryMethodName||'', '配送希望時間帯',o.deliveryTimeSlot||''))+
     (isStore?'':kv2('追跡番号',o.trackingNumber||'','発送メモ',o.shipMemo||''))+
+    (isStore?'':kv2('発送日',o.shippedAt?fmtDate(o.shippedAt):'未記録','完了日',o.completedAt?fmtDate(o.completedAt):''))+
     `</table>`+
     (charges?`<h2>追加請求</h2><table><colgroup><col style="width:20%"><col style="width:40%"><col style="width:18%"><col style="width:22%"></colgroup><tr><th>番号</th><th>理由</th><th class="amt">金額</th><th>状態</th></tr>${charges}</table>`:'')+
     `<p class="rcNote">本記録は売上記録の保管のために印刷したものです。個人情報を含むため、取扱いには十分ご注意ください。印刷日時：${esc(opts.nowText||'')}</p>`;
@@ -10803,7 +11100,7 @@ if(ssoToken)history.replaceState(null,'',location.pathname+location.search);
 /* 管理画面は公開データ取得を待たず即表示する（取得失敗・遅延でも一覧に落ちない。§79） */
 const bootAdmin=location.hash==='#shop-admin'||isShopAdminPath();
 if(bootAdmin)show('admin');
-updateCouponEntry(null);if(memberToken)refreshCouponEntry();
+updateCouponEntry(null);refreshCouponEntry();
 loadPublic().then(async ()=>{
   if(bootAdmin)return; /* 即表示済み。再表示で入力中の管理画面を初期化しない */
   const hadPaid=new URLSearchParams(location.search).has('paid');
