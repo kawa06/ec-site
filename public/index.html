@@ -117,6 +117,22 @@ label{font-size:13px;font-weight:700}
 table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid var(--line);padding:8px;text-align:left;font-size:14px;vertical-align:top}
 .err{background:#fdecec;border:1px solid #e5a3a3;padding:10px;border-radius:8px;margin:10px 0}
 .ok{background:#e7f6ec;border:1px solid #9fd3ae;padding:10px;border-radius:8px;margin:10px 0}
+/* §173 クーポンの場所を分かりやすく：破線の枠＋見出しで目に入る形にする */
+.couponBox{border:2px dashed #d9a400;background:#fffbe8;border-radius:12px;padding:12px;margin:12px 0}
+.couponBoxTitle{font-size:16px;font-weight:900;margin:0 0 6px}
+.couponBox input{margin:0}
+/* §174 お客様側クーポン入口：トップで一目で分かる大きな入口＋使える枚数 */
+.couponEntry{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:2px dashed #d9a400;background:#fffbe8;border-radius:12px;padding:12px;margin:10px 0;cursor:pointer;color:inherit}
+.couponEntryIcon{font-size:30px;line-height:1}
+.couponEntryMain{flex:1;min-width:0}
+.couponEntryTitle{display:block;font-size:18px;font-weight:900;line-height:1.3}
+.couponEntrySub{display:block;font-size:13px;color:var(--mut);margin-top:2px;line-height:1.4}
+.couponEntryBadge{flex:none;background:#d9a400;color:#fff;font-weight:900;border-radius:999px;padding:5px 10px;font-size:14px}
+.couponEntryBadge.hidden{display:none}
+.couponDrawerBtn{font-weight:900}
+.couponDrawerBadge{color:#b88600;font-weight:900}
+#adminNav button[data-t="aSecCoupons"]{font-weight:800}
+
 /* 管理画面の保存完了トースト（スクロール位置を動かさずに知らせる） */
 .toast{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 12px);z-index:95;max-width:min(92vw,520px);padding:12px 16px;border-radius:10px;font-weight:700;box-shadow:0 6px 24px rgba(0,0,0,.25);cursor:pointer;text-align:center}
 .toast.ok{background:#e7f6ec;border:1px solid #9fd3ae;color:#14532d}
@@ -561,6 +577,7 @@ tr.memberExact td{background:var(--acc-soft)}
     <button data-view="lookup">注文状況の確認</button>
     <button data-view="inquiry">お問い合わせ <span id="drawerInquiryBadge"></span></button>
     <button data-view="mypage" id="mypageBtn">マイページ <span id="drawerMsgBadge"></span></button>
+    <button type="button" class="couponDrawerBtn" onclick="goMyCoupons()">🎟 クーポンを見る・使う <span class="couponDrawerBadge" id="couponDrawerBadge"></span></button>
     <button data-view="auth" id="authBtn">会員登録／ログイン</button>
     <button id="sisterDrawerLink" class="hidden">買取サイトへ移動</button>
     <button data-view="terms">利用規約</button>
@@ -584,7 +601,7 @@ tr.memberExact td{background:var(--acc-soft)}
     <button data-t="aSecAuctions">オークション</button>
     <button data-t="aSecLotteries">抽選</button>
     <button data-t="aSecNotices">お知らせ</button>
-    <button data-t="aSecCoupons">クーポン</button>
+    <button data-t="aSecCoupons">クーポン（作る・配る）</button>
     <button data-t="aSecStoreLottery">店頭抽選</button>
     <button data-t="aSecInquiries">お問い合わせ・メッセージ <span id="adminInquiryBadge"></span></button>
     <button data-t="aSecOrders">注文一覧</button>
@@ -613,6 +630,7 @@ tr.memberExact td{background:var(--acc-soft)}
       <select id="catSel" class="catHidden" aria-hidden="true" tabindex="-1"><option value="">すべてのカテゴリ</option></select>
     </div>
     <div id="noticeArea"></div>
+    <button type="button" class="couponEntry" id="couponEntry" onclick="goMyCoupons()"><span class="couponEntryIcon" aria-hidden="true">🎟</span><span class="couponEntryMain"><span class="couponEntryTitle" id="couponEntryTitle">クーポンを見る・使う</span><span class="couponEntrySub" id="couponEntrySub">店頭ではバーコードを見せる／オンライン注文ではカートで番号を入れる</span></span><span class="couponEntryBadge hidden" id="couponEntryBadge"></span><span aria-hidden="true">›</span></button>
     <div id="storeLotteryBanners"></div>
     <p style="margin:8px 0 0"><button class="btn" onclick="show('lotteries')">🎯 抽選販売はこちら</button></p>
     <div class="listHead"><h2>商品リスト</h2></div>
@@ -844,10 +862,13 @@ tr.memberExact td{background:var(--acc-soft)}
     <div class="listHead"><h2>マイページ</h2><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
     <p style="margin:0 0 6px"><button class="btn backToList">← 商品リストに戻る</button></p>
     <div id="myNoticeCard"></div>
+    <div class="couponBox" id="myCouponsBox">
+    <p class="couponBoxTitle">🎟 クーポン <span id="myCouponCount"></span></p>
+    <p class="mut" style="margin:0 0 8px"><b>使い方：</b>店頭では「クーポンを開く」でバーコードを見せる／オンライン注文では「オンライン注文で使う」を押す。紙・画像のクーポンは、カートの「クーポンをお持ちの方」欄にバーコード番号を入れて使えます。</p>
+    <div id="myCoupons"><p class="mut">読み込み中…</p></div>
+    </div>
     <div id="myInfo"></div>
     <div id="myPoints"></div>
-    <h3>クーポン</h3>
-    <div id="myCoupons"><p class="mut">読み込み中…</p></div>
     <h3>いいねした商品</h3>
     <div id="myFavorites"></div>
     <h3>メッセージ <span id="myMsgBadge"></span></h3>
@@ -1417,7 +1438,7 @@ tr.memberExact td{background:var(--acc-soft)}
       </div>
 
       <div id="aSecCoupons" class="hidden">
-        <h3>クーポンを作る</h3>
+        <h3>クーポン（作る・配る）</h3>
         <div class="card">
           <p class="mut">クーポンはバーコード（K…）で使います。<b>配り方は「紙・画像で配る」か「アプリ（マイページ）に配信する」か、どちらか一方だけ</b>です（作成後は変更できません。二重に使える形にしないためです）。紙・画像のものはマイページに出ず、アプリ配信のものは画像コピー・印刷ができません。<b>画像をコピー・印刷しただけでは使用済みになりません。</b>使用として数えるのは、実際に購入へ適用されたときだけです。読み取った後は60秒のカウントダウンが進み、「使った」を2回押すと確定します。60秒を過ぎるとその読み込みは消えて、もう一度読み取りからやり直しです。</p>
           <label>配り方 *（作成後は変更できません）</label>
@@ -1623,7 +1644,7 @@ tr.memberExact td{background:var(--acc-soft)}
           <button class="btn primary" id="sSave">設定を保存</button>
         </div>
         <h3>配送方法</h3>
-        <p class="mut">配送方法ごとに「地域別（エリア別送料表）／全国一律／無料」と有効／無効、梱包料金（1注文につき1回。初期値は小型配送50円・宅急便コンパクト100円（専用BOX代込み想定）・大型配送160円・店頭受取0円）、説明文（補償・手渡し／ポスト投函など。注文画面と商品ページに表示され、空欄にすると表示されません）を設定できます。宅急便コンパクトの初期送料はヤマト運輸公式「宅急便運賃一覧表（キャッシュレス決済）」関西発・税込（2026-12-19確認。東北は北東北運賃、東海は中部運賃。専用資材70円は運賃に含まず梱包料金側で想定）で、小型商品のみ・専用BOXに入る大きさまで選べ、配送希望時間帯も受け付けます。地域別の送料は、発送元に合わせた初期値をボタンで一括入力できます（初期値は目安です。実際の送料に合わせて変更してください）。商品ごとに梱包料金の追加・指定もできます（商品の登録・編集欄）。宅配便・ゆうパック等の地域別方法では「サイズ別送料」を有効にすると、荷物サイズ（60〜160）×エリアで送料を設定できます。宅配便の初期値はヤマト宅急便（関西発・キャッシュレス決済・税込）の公式運賃です（2026-12-17確認。東北は北東北運賃、東海は中部運賃。持込割引100円・同一県内運賃は未反映）。発送元が関西以外の場合や契約料金がある場合は表を編集してください。ゆうパックの初期値は日本郵便「ゆうパック基本運賃表（兵庫）」の公式運賃です（2026-12-17確認。関西エリアは兵庫県を含むため、兵庫宛のみの安い運賃ではなく近畿（兵庫除く）の運賃を使っています）。その他の地域別方法の初期値は現在のエリア別送料を全サイズにコピーしたものなので、実際の料金に合わせて確認・変更してください（要確認）。注文の荷物サイズは、60サイズ以上の商品を体積単位（60＝1、80＝2、100＝4、120＝8、140＝16、160＝32）で合算して決まります（上の「合算でサイズアップ」設定。初期値は有効、最大160サイズ）。小型商品は60サイズ以上の商品と一緒なら5個で1単位、小型のみなら3個で1単位として数えます（小型のみ3〜5個で60サイズ扱い、6個で80サイズ扱い）。</p>
+        <p class="mut">配送方法ごとに「地域別（エリア別送料表）／全国一律／無料」と有効／無効、梱包料金（1注文につき1回。初期値は小型配送50円・宅急便コンパクト100円（専用BOX代込み想定）・大型配送160円・店頭受取0円）、説明文（補償・手渡し／ポスト投函など。注文画面と商品ページに表示され、空欄にすると表示されません）を設定できます。宅急便コンパクトの初期送料はヤマト運輸公式「宅急便運賃一覧表（現金決済）」関西発・税込（2026-12-27確認。現金払いの料金です。東北は北東北運賃、東海は中部運賃。専用資材70円は運賃に含まず梱包料金側で想定）で、小型商品のみ・専用BOXに入る大きさまで選べ、配送希望時間帯も受け付けます。地域別の送料は、発送元に合わせた初期値をボタンで一括入力できます（初期値は目安です。実際の送料に合わせて変更してください）。商品ごとに梱包料金の追加・指定もできます（商品の登録・編集欄）。宅配便・ゆうパック等の地域別方法では「サイズ別送料」を有効にすると、荷物サイズ（60〜160）×エリアで送料を設定できます。宅配便の初期値はヤマト宅急便（関西発・現金決済・税込）の公式運賃です（2026-12-27確認。現金払いの料金で、キャッシュレス料金ではありません。東北は北東北運賃、東海は中部運賃。持込割引100円・同一県内運賃は未反映）。発送元が関西以外の場合や契約料金がある場合は表を編集してください。ゆうパックの初期値は日本郵便「ゆうパック基本運賃表（兵庫）」の公式運賃です（2026-12-17確認。関西エリアは兵庫県を含むため、兵庫宛のみの安い運賃ではなく近畿（兵庫除く）の運賃を使っています）。その他の地域別方法の初期値は現在のエリア別送料を全サイズにコピーしたものなので、実際の料金に合わせて確認・変更してください（要確認）。注文の荷物サイズは、60サイズ以上の商品を体積単位（60＝1、80＝2、100＝4、120＝8、140＝16、160＝32）で合算して決まります（上の「合算でサイズアップ」設定。初期値は有効、最大160サイズ）。小型商品は60サイズ以上の商品と一緒なら5個で1単位、小型のみなら3個で1単位として数えます（小型のみ3〜5個で60サイズ扱い、6個で80サイズ扱い）。</p>
         <div id="dmList"></div>
         <div class="card">
           <h4 style="margin:0 0 6px">配送方法を追加</h4>
@@ -3289,15 +3310,16 @@ let appliedPrizeCoupon=null; /* 落札分・当選分の購入手続き用クー
 function bindPrizeCouponArea(){
   const area=$('#prizeCouponArea'); if(!area)return;
   if(appliedPrizeCoupon){
-    area.innerHTML=`<label>クーポン</label><div class="ok" style="margin:4px 0">クーポン「${esc(appliedPrizeCoupon.name)}」（${esc(appliedPrizeCoupon.barcode)}）適用中：−${yen(appliedPrizeCoupon.discount)} <button type="button" class="btn" id="prizeCouponClear">外す</button></div>`;
+    area.innerHTML=`<div class="couponBox"><p class="couponBoxTitle">クーポン適用中</p><div class="ok" style="margin:4px 0">クーポン「${esc(appliedPrizeCoupon.name)}」（${esc(appliedPrizeCoupon.barcode)}）適用中：−${yen(appliedPrizeCoupon.discount)} <button type="button" class="btn" id="prizeCouponClear">外す</button></div></div>`;
     const clear=$('#prizeCouponClear');
     if(clear)clear.onclick=()=>{appliedPrizeCoupon=null;bindPrizeCouponArea();updatePrizeSummary();};
     return;
   }
-  area.innerHTML=`<label>クーポンバーコード番号（お持ちの方）</label>
-    <div class="row" style="align-items:center"><input id="zCouponBarcode" placeholder="例：K0000019" autocomplete="off" style="width:180px;margin:0">
-    <button type="button" class="btn" id="prizeCouponApply">クーポンを適用</button></div>
-    <p class="mut" style="margin:4px 0 0" id="prizeCouponNote">名刺やチラシのバーコードの下の番号を入れてください。60秒カウントダウンの間に「使った」を2回押すと適用されます。</p>`;
+  area.innerHTML=`<div class="couponBox"><p class="couponBoxTitle">クーポンをお持ちの方</p>
+    <label>クーポンのバーコード番号（Kから始まる番号）</label>
+    <div class="row" style="align-items:center"><input id="zCouponBarcode" placeholder="例：K0000019" autocomplete="off" style="flex:1;min-width:160px;margin:0;text-transform:uppercase">
+    <button type="button" class="btn primary" id="prizeCouponApply">クーポンを適用</button></div>
+    <p class="mut" style="margin:6px 0 0" id="prizeCouponNote">名刺やチラシのバーコードの下の番号を入れてください。60秒カウントダウンの間に「使った」を2回押すと適用されます。</p></div>`;
   const apply=$('#prizeCouponApply');
   if(apply)apply.onclick=async()=>{
     const code=$('#zCouponBarcode').value.trim();
@@ -3665,7 +3687,7 @@ function updateOrderSummary(){
   const forecast=onlineEarnForecast(earnBase);
   const bal=myPointsBalance!=null?myPointsBalance:(myMember?Number(myMember.pointBalance||0):null);
   const pointsShort=pointsOnlyTotal>0&&(!memberToken||(bal!=null&&pointsOnlyTotal+used>bal));
-  box.innerHTML=`<div class="card" style="background:#faf8f3">商品小計：${yen(subtotal)}${anyExcl?(anyIncl?'（一部税別）':'（税別）'):''}<br>${pointsOnlyTotal>0?`ポイント限定商品の交換：${pointsText(pointsOnlyTotal)}${bal!=null?'（残高 '+pointsText(bal)+'）':''}<br>`:''}${pointsShort?`<span class="err">${!memberToken?'ポイント限定商品はログインが必要です':'ポイントが不足しています（必要 '+pointsText(pointsOnlyTotal+used)+'）'}</span><br>`:''}${used>0?`ポイント利用（${used.toLocaleString('ja-JP')}ポイント）：−${yen(used)}<br>`:''}荷物サイズ：${cartSize.effectiveSize}サイズ${cartSize.sizedUp?`<span class="mut">（${cartSize.smallOnly?`小型商品${cartSize.smallQty}個の合算（${cartSize.units} 単位）のため`:`合算 ${cartSize.units} 単位${cartSize.smallUnits>0?`・小型${cartSize.smallQty}個分を含む`:''}のため、最大の${cartSize.baseSize}サイズから`}サイズアップ）</span>`:`<span class="mut">（カート内で一番大きい商品のサイズ${cartSize.baseSize==='small'?'・小型は60サイズ基準':''}）</span>`}<br>送料${method?'（'+esc(deliveryMethodDisplayName(method,cartSize))+'）':''}：${shipText}${taxExcl()&&ship!==null&&ship>0?'（税別）':''}${compensationWarningHtml(method,subtotal)}<br>梱包料金：${yen(packing)}${taxExcl()&&packing>0?'（税別）':''}<br>${taxKnown&&tax>0?`消費税（10%）：${yen(tax)}<br>`:''}<b>総合計：${ship===null?'―':yen(subtotal-used+ship+packing+tax)}</b>${forecast!=null?`<br><span class="mut">獲得予定ポイント：${forecast.toLocaleString('ja-JP')}ポイント（お支払い確定時に付与。対象はポイント利用後の商品代金で、送料・梱包料金は除きます）</span>`:''}</div>`;
+  box.innerHTML=`<div class="card" style="background:#faf8f3">商品小計：${yen(subtotal)}${anyExcl?(anyIncl?'（一部税別）':'（税別）'):''}<br>${pointsOnlyTotal>0?`ポイント限定商品の交換：${pointsText(pointsOnlyTotal)}${bal!=null?'（残高 '+pointsText(bal)+'）':''}<br>`:''}${pointsShort?`<span class="err">${!memberToken?'ポイント限定商品はログインが必要です':'ポイントが不足しています（必要 '+pointsText(pointsOnlyTotal+used)+'）'}</span><br>`:''}${couponDisc>0?`クーポン割引（${esc(appliedCoupon.name)}）：−${yen(couponDisc)}<br>`:''}${used>0?`ポイント利用（${used.toLocaleString('ja-JP')}ポイント）：−${yen(used)}<br>`:''}荷物サイズ：${cartSize.effectiveSize}サイズ${cartSize.sizedUp?`<span class="mut">（${cartSize.smallOnly?`小型商品${cartSize.smallQty}個の合算（${cartSize.units} 単位）のため`:`合算 ${cartSize.units} 単位${cartSize.smallUnits>0?`・小型${cartSize.smallQty}個分を含む`:''}のため、最大の${cartSize.baseSize}サイズから`}サイズアップ）</span>`:`<span class="mut">（カート内で一番大きい商品のサイズ${cartSize.baseSize==='small'?'・小型は60サイズ基準':''}）</span>`}<br>送料${method?'（'+esc(deliveryMethodDisplayName(method,cartSize))+'）':''}：${shipText}${taxExcl()&&ship!==null&&ship>0?'（税別）':''}${compensationWarningHtml(method,subtotal)}<br>梱包料金：${yen(packing)}${taxExcl()&&packing>0?'（税別）':''}<br>${taxKnown&&tax>0?`消費税（10%）：${yen(tax)}<br>`:''}<b>総合計：${ship===null?'―':yen(Math.max(0,subtotal-couponDisc-used+ship+packing+tax))}</b>${forecast!=null?`<br><span class="mut">獲得予定ポイント：${forecast.toLocaleString('ja-JP')}ポイント（お支払い確定時に付与。対象はポイント利用後の商品代金で、送料・梱包料金は除きます）</span>`:''}</div>`;
 }
 function renderCart(){
   const area=$('#cartArea');
@@ -4506,7 +4528,7 @@ $('#logoutBtn').onclick=()=>{
   memberToken=''; myMember=null; localStorage.removeItem('memberToken'); noticeOrderItems=[]; noticePrizeItems=[]; setCustomerUnreadBadge(0,[]);
   cartPrizes={}; saveCartPrizes(); updateCartCount(); // 当選分は会員本人専用のためログアウトでカートから外す
   if(pub)renderProducts();
-  msg('ログアウトしました',1); show('list');
+  updateCouponEntry(null);msg('ログアウトしました',1); show('list');
 };
 /* ---- 退会（アカウント削除） ---- */
 function resetWithdrawForm(){
@@ -5957,22 +5979,21 @@ async function drawPackPromo(){
   $('#ppPrintBtn').onclick=async()=>{
     const m=ppModel(ppSelectedProduct());
     if(!m){msg('オリパ・福袋を先に登録してください');return;}
+    /* §175 A4 PDFで開く（HTML印刷だとiOS Safariが余白を残して縮小＋
+       左下にblob URLが出る）。空ウィンドウはタップの中で先に開く */
+    const win=openPrintWindow();
     const prev=ppLayout; ppLayout='a4';
-    await drawPackPromo();
-    const url=$('#ppCanvas').toDataURL('image/png');
-    ppLayout=prev; drawPackPromo();
-    const html='<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(m.label)+'宣伝画像</title>'
-      +'<style>@page{size:A4 portrait;margin:0}body{margin:0;font-family:sans-serif;background:#222}'
-      +'.bar{position:sticky;top:0;background:#111;color:#fff;padding:10px;display:flex;gap:10px;z-index:2}'
-      +'.bar button{flex:1;font-size:18px;font-weight:800;padding:14px;border-radius:10px;border:0}'
-      +'.print{background:#c8102e;color:#fff}img{width:100%;display:block}'
-      +'@media print{.bar{display:none}img{width:210mm;height:297mm;object-fit:contain}}</style></head><body>'
-      +'<div class="bar"><button class="print" onclick="window.print()">印刷する</button><button onclick="window.close()">閉じる（戻る）</button></div>'
-      +'<img src="'+url+'" alt="">'
-      +'<script>window.addEventListener("load",function(){setTimeout(function(){window.print()},350)});<\/script></body></html>';
-    const blobUrl=URL.createObjectURL(new Blob([html],{type:'text/html'}));
-    const w=window.open(blobUrl,'_blank');
-    if(!w)location.href=blobUrl;
+    try{
+      await drawPackPromo();
+      const page=await canvasJpegBytes($('#ppCanvas'),0.92);
+      openPdfPrint(buildImagePdfBlob([page]),win);
+      msg('宣伝画像のPDFを開きました。PDF画面の共有／印刷からA4で印刷してください',true);
+    }catch(e){
+      if(win&&!win.closed){try{win.close();}catch(_){}}
+      msg('宣伝画像のPDFを作れませんでした。画像をダウンロードして印刷してください');
+    }finally{
+      ppLayout=prev; drawPackPromo();
+    }
   };
 })();
 
@@ -6091,6 +6112,53 @@ function buildStandalonePrintDocument(o){
     '<div id="'+(o.areaId||'receiptPrint')+'" class="'+esc(o.cls||'')+' standalonePrintArea">'+absolutizePrintHtml(o.html)+'</div>'+
     script+'</body></html>';
 }
+
+/* §175 iOS Safariは @page margin:0 を守らず、印刷用に余白を残して
+   左下にURL（blob:…）・右下に日時・ページ数を必ず出す（WebKitの既知挙動）。
+   HTML印刷では消せないため、画像で作れる印刷物（買取表・クーポンシート・
+   宣伝画像）はA4ぴったりのPDFを生成して開く。PDFビューアから印刷すれば
+   フッターは出ず、用紙いっぱいの大きさで1ページに収まる。
+   PDFは外部ライブラリなしで組み立てる（JPEG画像を1ページ1枚埋め込む） */
+async function canvasJpegBytes(cv,quality){
+  const blob=await new Promise(res=>cv.toBlob(res,'image/jpeg',quality||0.92));
+  if(!blob)throw new Error('画像への変換に失敗しました');
+  return {bytes:new Uint8Array(await blob.arrayBuffer()),width:cv.width,height:cv.height};
+}
+function buildImagePdfBlob(pages){
+  /* pages: [{bytes,width,height,pageW,pageH}] pageW/pageHはpt（A4=595.28×841.89） */
+  const enc=new TextEncoder(), chunks=[]; let len=0; const offsets=[0];
+  const push=b=>{const u=typeof b==='string'?enc.encode(b):b;chunks.push(u);len+=u.length;};
+  const obj=(num,body)=>{offsets[num]=len;push(num+' 0 obj\n');push(body);push('\nendobj\n');};
+  push('%PDF-1.4\n%\xe2\xe3\xcf\xd3\n');
+  const kids=pages.map((_,i)=>(3+i*3)+' 0 R').join(' ');
+  obj(1,'<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2,'<< /Type /Pages /Kids ['+kids+'] /Count '+pages.length+' >>');
+  pages.forEach((pg,i)=>{
+    const pageObj=3+i*3, contentObj=pageObj+1, imageObj=pageObj+2;
+    const pw=pg.pageW||595.28, ph=pg.pageH||841.89;
+    obj(pageObj,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+pw+' '+ph+'] '+
+      '/Resources << /XObject << /Im0 '+imageObj+' 0 R >> >> /Contents '+contentObj+' 0 R >>');
+    const content='q '+pw+' 0 0 '+ph+' 0 0 cm /Im0 Do Q';
+    obj(contentObj,'<< /Length '+content.length+' >>\nstream\n'+content+'\nendstream');
+    offsets[imageObj]=len;
+    push(imageObj+' 0 obj\n<< /Type /XObject /Subtype /Image /Width '+pg.width+' /Height '+pg.height+
+      ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+pg.bytes.length+' >>\nstream\n');
+    push(pg.bytes); push('\nendstream\nendobj\n');
+  });
+  const total=3+pages.length*3, xrefAt=len;
+  push('xref\n0 '+total+'\n0000000000 65535 f \n');
+  for(let n=1;n<total;n++)push(String(offsets[n]).padStart(10,'0')+' 00000 n \n');
+  push('trailer\n<< /Size '+total+' /Root 1 0 R >>\nstartxref\n'+xrefAt+'\n%%EOF\n');
+  return new Blob(chunks,{type:'application/pdf'});
+}
+const pdfPrintBlobUrls=[];
+function openPdfPrint(blob,win){
+  const url=URL.createObjectURL(blob);
+  pdfPrintBlobUrls.push(url); /* 開いている間は消さない */
+  if(win&&!win.closed){try{win.location.href=url;return true;}catch(e){}}
+  location.href=url; return true;
+}
+
 function openStandalonePrint(o){
   const win=o.win!==undefined?o.win:openPrintWindow();
   try{
@@ -7102,15 +7170,42 @@ function couponCardHtml(c,forPrint){
 function couponById(id){return (adminCoupons||[]).find(c=>c.id===id);}
 /* A4に名刺サイズ10枚（2列×5行・切り取り線付き）。独立印刷ドキュメントで管理URLを出さない。
    印刷しただけでは使用済みにならない */
-window.printCouponSheet=id=>{
+/* §175 クーポンシートもA4 PDFで開く（HTML印刷だとiOS Safariが余白を残して
+   縮小＋左下にblob URLが出て、名刺サイズがずれる）。クーポン画像を
+   91×55mm×10枚・切り取り線付きでA4 canvasに並べる */
+async function couponSheetPdfBlob(c){
+  const blob=await couponPngBlob(c);
+  const url=URL.createObjectURL(blob);
+  try{
+    const img=await new Promise((res,rej)=>{const im=new Image();im.onload=()=>res(im);im.onerror=rej;im.src=url;});
+    const W=2480,H=3508,mm=W/210; /* A4 300dpi */
+    const cv=document.createElement('canvas'); cv.width=W; cv.height=H;
+    const ctx=cv.getContext('2d');
+    ctx.fillStyle='#fff'; ctx.fillRect(0,0,W,H);
+    ctx.strokeStyle='#999'; ctx.lineWidth=2; ctx.setLineDash([10,8]);
+    for(let r=0;r<5;r++)for(let col=0;col<2;col++){
+      const x=(14+col*91)*mm, y=(11+r*55)*mm;
+      ctx.drawImage(img,x,y,91*mm,55*mm);
+      ctx.strokeRect(x,y,91*mm,55*mm);
+    }
+    return buildImagePdfBlob([await canvasJpegBytes(cv,0.92)]);
+  }finally{URL.revokeObjectURL(url);}
+}
+window.printCouponSheet=async id=>{
   const c=couponById(id);
   if(!c){msg('クーポンが見つかりません。一覧を更新してからもう一度押してください');return;}
   if(c.distribution==='app'){msg('アプリ配信クーポンは印刷できません（マイページ配信のみです）');return;}
-  const cards=Array.from({length:10},()=>couponCardHtml(c,true)).join('');
-  const openedSheet=openStandalonePrint({title:'クーポンシート',areaId:'receiptPrint',padding:'0',previewWidth:'210mm',
-    extraCss:'.cpnSheet{width:210mm;height:297mm;padding:11mm 14mm;box-sizing:border-box;display:grid;grid-template-columns:91mm 91mm;grid-template-rows:repeat(5,55mm);background:#fff}@media print{.cpnSheet{page-break-after:avoid}}',
-    html:`<div class="cpnSheet">${cards}</div>`});
-  if(openedSheet)msg('A4クーポンシート（名刺サイズ10枚・切り取り線付き）の印刷ページを開きました。印刷しただけでは使用済みになりません',1);
+  const win=openPrintWindow(); /* タップの中で先に開く */
+  try{
+    openPdfPrint(await couponSheetPdfBlob(c),win);
+    msg('A4クーポンシート（名刺サイズ10枚・切り取り線付き）のPDFを開きました。PDF画面の共有／印刷から印刷してください。印刷しただけでは使用済みになりません',1);
+  }catch(e){
+    const cards=Array.from({length:10},()=>couponCardHtml(c,true)).join('');
+    const openedSheet=openStandalonePrint({win,title:'クーポンシート',areaId:'receiptPrint',padding:'0',previewWidth:'210mm',
+      extraCss:'.cpnSheet{width:196mm;height:272mm;padding:8mm 7mm;box-sizing:border-box;display:grid;grid-template-columns:91mm 91mm;grid-template-rows:repeat(5,51.2mm);background:#fff}@media print{.cpnSheet{page-break-after:avoid}}',
+      html:`<div class="cpnSheet">${cards}</div>`});
+    if(openedSheet)msg('A4クーポンシートの印刷ページを開きました。印刷しただけでは使用済みになりません',1);
+  }
 };
 window.printCouponOne=id=>{
   const c=couponById(id);
@@ -7278,7 +7373,7 @@ window.saveCouponImage=async id=>{
 /* マイページ：アプリ配信クーポンだけ表示。開くとバーコード＋60秒カウントダウンで、
    過ぎたら消える（スクショ使い回し防止）。使用は店頭で読み取って「使った」2回押し確定時 */
 async function loadMyCoupons(){
-  const el=$('#myCoupons'); if(!el||!memberToken)return;
+  const el=$('#myCoupons'); if(!memberToken){updateCouponEntry(null);return;} if(!el)return;
   try{
     const r=await api('/api/member/coupons',{headers:mHead()});
     el.innerHTML=(r.coupons||[]).length?r.coupons.map(c=>`<div class="card">
@@ -7290,8 +7385,8 @@ async function loadMyCoupons(){
       <button type="button" class="btn" onclick="useMyCouponMail('${escAttr(c.barcode)}')">オンライン注文で使う</button>`:''}
       </div>`).join('')
       :'<p class="mut">配信中のクーポンはありません。</p>';
-    window._myCoupons=r.coupons;
-  }catch(e){el.innerHTML='<p class="mut">クーポンを読み込めませんでした</p>';}
+    window._myCoupons=r.coupons;updateCouponEntry(r.coupons);
+  }catch(e){el.innerHTML='<p class="mut">クーポンを読み込めませんでした</p>';updateCouponEntry(null);}
 }
 window.showMyCoupon=barcode=>{
   const c=(window._myCoupons||[]).find(x=>x.barcode===barcode);
@@ -7330,16 +7425,34 @@ document.addEventListener('DOMContentLoaded',()=>{
   $('#cpCancelEdit').onclick=resetCouponForm;
 });
 
+/* §174 お客様側クーポン入口：トップ・メニュー・マイページで使える枚数を表示 */
+function updateCouponEntry(coupons){
+  const title=document.getElementById('couponEntryTitle'),sub=document.getElementById('couponEntrySub'),badge=document.getElementById('couponEntryBadge'),drawer=document.getElementById('couponDrawerBadge'),head=document.getElementById('myCouponCount');
+  const usable=Array.isArray(coupons)?coupons.filter(c=>c&&c.usable):null;
+  const n=usable?usable.length:null;
+  if(title)title.textContent=!memberToken?'クーポンを見る・使う':(n>0?'使えるクーポンが'+n+'枚あります':'クーポンを見る・使う');
+  if(sub)sub.textContent=!memberToken?'ログインすると、配信されたクーポンがここに出ます。紙・画像のクーポンは番号で使えます':(n>0?'タップしてクーポンを開く（店頭で見せる／オンライン注文で使う）':'配信中のクーポンはマイページに出ます。紙・画像のクーポンは番号で使えます');
+  if(badge){badge.textContent=n>0?n+'枚':'';badge.classList.toggle('hidden',!(n>0));}
+  if(drawer)drawer.textContent=n>0?'（'+n+'枚）':'';
+  if(head)head.textContent=n>0?'（使えるクーポン '+n+'枚）':'';
+}
+async function refreshCouponEntry(){
+  if(!memberToken){updateCouponEntry(null);return;}
+  try{const r=await api('/api/member/coupons',{headers:mHead()});window._myCoupons=r.coupons||[];updateCouponEntry(window._myCoupons);}catch(e){updateCouponEntry(null);}
+}
+/* §173・§174 クーポンの場所を分かりやすく：入口からマイページのクーポン欄へ直接行く */
+function goMyCoupons(){if(!memberToken){show('auth');msg('クーポンを見るにはログインしてください。紙・画像のクーポンはカートの欄に番号を入れて使えます');return;}show('mypage');setTimeout(()=>{const el=document.getElementById('myCouponsBox');if(el)el.scrollIntoView({behavior:'smooth',block:'start'});},350);}
 /* ---- カートのクーポン（§163）：バーコード番号を入れて適用。確定判定はサーバー ---- */
 let appliedCoupon=null; /* {barcode,name,discountLabel,discount} */
 function couponAreaHtml(){
   if(appliedCoupon){
-    return `<label>クーポン</label><div class="ok" style="margin:4px 0">クーポン「${esc(appliedCoupon.name)}」（${esc(appliedCoupon.barcode)}）適用中：−${yen(appliedCoupon.discount)} <button type="button" class="btn" id="couponClear">外す</button></div>`;
+    return `<div class="couponBox"><p class="couponBoxTitle">クーポン適用中</p><div class="ok" style="margin:4px 0">クーポン「${esc(appliedCoupon.name)}」（${esc(appliedCoupon.barcode)}）適用中：−${yen(appliedCoupon.discount)} <button type="button" class="btn" id="couponClear">外す</button></div></div>`;
   }
-  return `<label>クーポンバーコード番号（お持ちの方）</label>
-    <div class="row" style="align-items:center"><input id="cCouponBarcode" placeholder="例：K0000019" autocomplete="off" style="width:180px;margin:0">
-    <button type="button" class="btn" id="couponApply">クーポンを適用</button></div>
-    <p class="mut" style="margin:4px 0 0" id="couponNote">名刺やチラシのバーコードの下の番号を入れてください。60秒カウントダウンの間に「使った」を2回押すと適用されます。アプリ配信クーポンはマイページからも使えます。</p>`;
+  return `<div class="couponBox"><p class="couponBoxTitle">クーポンをお持ちの方</p>
+    <label>クーポンのバーコード番号（Kから始まる番号）</label>
+    <div class="row" style="align-items:center"><input id="cCouponBarcode" placeholder="例：K0000019" autocomplete="off" style="flex:1;min-width:160px;margin:0;text-transform:uppercase">
+    <button type="button" class="btn primary" id="couponApply">クーポンを適用</button></div>
+    <p class="mut" style="margin:6px 0 0" id="couponNote">名刺やチラシのバーコードの下の番号を入れてください。60秒カウントダウンの間に「使った」を2回押すと適用されます。アプリ配信クーポンはマイページの「クーポン」からも開けます。</p></div>`;
 }
 function bindCouponArea(){
   const area=$('#couponArea'); if(!area)return;
@@ -7575,7 +7688,7 @@ function renderRegister(){
     const ev0=registerCouponEval();
     couponBox.innerHTML=registerCoupon
       ? `<div class="regMemberBox">クーポン：<b>${esc(registerCoupon.name)}</b>（${esc(registerCoupon.barcode)}・${esc(registerCoupon.discountLabel||'')}）${ev0?(ev0.error?'<span class="err">'+esc(ev0.error)+'</span>':'−'+yen(ev0.discount)):''} <button type="button" class="btn" id="regCouponClear">外す</button></div>`
-      : '<p class="mut">クーポンバーコード（K…）を読み取ると割引が付きます（任意）。</p>';
+      : '<div class="couponBox" style="margin:8px 0"><p class="couponBoxTitle">クーポンをお持ちの方</p><p class="mut" style="margin:0">クーポンバーコード（K…）を上の読み取り欄で読み取ると割引が付きます（任意）。</p></div>';
     const cc=$('#regCouponClear');
     if(cc)cc.onclick=()=>{registerCoupon=null;renderRegister();focusRegisterInput();};
   }
@@ -8995,10 +9108,10 @@ function renderDmList(){
       <label style="margin-top:8px"><input type="checkbox" id="dmuse-size-${d.id}" style="width:auto" ${d.sizeTable?'checked':''}> サイズ別送料を使う（宅急便60〜160サイズ×エリア）</label>`}
       <div id="dmsizetable-${d.id}" class="${d.sizeTable?'':'hidden'}">
         <p class="mut">荷物サイズ（商品ごとに登録。注文では60サイズ以上の商品を合算してサイズが決まる）ごとに送料を設定します。小型商品だけの注文は、合算が有効なら3個で60サイズ扱い、6個で80サイズ扱いになります（1〜2個は60サイズ基準）。チェックを外して保存すると、従来のエリア別送料が全サイズに適用されます。</p>
-        <button class="btn" onclick="applyYamatoPreset('${d.id}')">ヤマト宅急便（関西発・キャッシュレス税込）の公式運賃を適用</button>
+        <button class="btn" onclick="applyYamatoPreset('${d.id}')">ヤマト宅急便（関西発・現金税込）の公式運賃を適用</button>
         <button class="btn" onclick="applyYuPackPreset('${d.id}')">ゆうパック（兵庫発・基本運賃）の公式運賃を適用</button>
         <span class="mut">※日本郵便公式「ゆうパック基本運賃表（兵庫）」2026-12-17確認。関西エリアは兵庫県を含むため、兵庫宛のみの安い運賃ではなく近畿（兵庫除く）の運賃を使っています（安全側）。発送元が兵庫以外・契約料金の場合は適用後に表を編集してください。押すと下のサイズ別表が上書きされ、すぐに保存されます。</span>
-        <span class="mut">※ヤマト運輸公式「宅急便運賃一覧表（キャッシュレス決済）」2026-12-17確認。東北は北東北運賃（安全側）、東海は中部運賃。持込割引100円・同一県内運賃は未反映です。発送元が関西以外・契約料金の場合は適用後に表を編集してください。押すと下のサイズ別表が上書きされ、すぐに保存されます。</span>
+        <span class="mut">※ヤマト運輸公式「宅急便運賃一覧表（現金決済）」2026-12-27確認。現金払いの料金です（キャッシュレス料金ではありません）。東北は北東北運賃（安全側）、東海は中部運賃。持込割引100円・同一県内運賃は未反映です。発送元が関西以外・契約料金の場合は適用後に表を編集してください。押すと下のサイズ別表が上書きされ、すぐに保存されます。</span>
         ${dmSizeTableInputsHtml(d)}
       </div>
     </div>
@@ -9024,7 +9137,7 @@ window.fillDmDefaults=async id=>{
 };
 window.applyYamatoPreset=async id=>{
   const d=adminData.deliveryMethods.find(x=>x.id===id);
-  if(!confirm(`配送方法「${d?d.name:''}」のサイズ別送料表を、ヤマト宅急便（関西発・キャッシュレス決済・税込）の公式運賃で上書きしますか？\n現在のサイズ別表の内容は置き換わります（エリア別送料表は変わりません）。`))return;
+  if(!confirm(`配送方法「${d?d.name:''}」のサイズ別送料表を、ヤマト宅急便（関西発・現金決済・税込）の公式運賃で上書きしますか？\n現在のサイズ別表の内容は置き換わります（エリア別送料表は変わりません）。`))return;
   try{
     await api('/api/admin/delivery-methods/'+id+'/yamato-preset',{method:'POST',headers:aHead(),body:JSON.stringify({})});
     msg('ヤマト宅急便（関西発）の公式運賃を適用しました',1); reloadAdminKeepingPlace(); loadPublic();
@@ -10608,6 +10721,7 @@ if(ssoToken)history.replaceState(null,'',location.pathname+location.search);
 /* 管理画面は公開データ取得を待たず即表示する（取得失敗・遅延でも一覧に落ちない。§79） */
 const bootAdmin=location.hash==='#shop-admin'||isShopAdminPath();
 if(bootAdmin)show('admin');
+updateCouponEntry(null);if(memberToken)refreshCouponEntry();
 loadPublic().then(async ()=>{
   if(bootAdmin)return; /* 即表示済み。再表示で入力中の管理画面を初期化しない */
   const hadPaid=new URLSearchParams(location.search).has('paid');
