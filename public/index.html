@@ -5986,8 +5986,8 @@ async function drawPackPromo(){
     try{
       await drawPackPromo();
       const page=await canvasJpegBytes($('#ppCanvas'),0.92);
-      openPdfPrint(buildImagePdfBlob([page]),win);
-      msg('宣伝画像のPDFを開きました。PDF画面の共有／印刷からA4で印刷してください',true);
+      openPdfPrint(buildImagePdfBlob([page]),win,'宣伝画像');
+      msg('宣伝画像の印刷ページを開きました。「印刷する」からA4で印刷してください',true);
     }catch(e){
       if(win&&!win.closed){try{win.close();}catch(_){}}
       msg('宣伝画像のPDFを作れませんでした。画像をダウンロードして印刷してください');
@@ -6125,13 +6125,18 @@ async function canvasJpegBytes(cv,quality){
   return {bytes:new Uint8Array(await blob.arrayBuffer()),width:cv.width,height:cv.height};
 }
 function buildImagePdfBlob(pages){
-  /* pages: [{bytes,width,height,pageW,pageH}] pageW/pageHはpt（A4=595.28×841.89） */
+  /* pages: [{bytes,width,height,pageW,pageH}] pageW/pageHはpt（A4=595.28×841.89）
+     §176 開いたら印刷画面が出るよう、PDF自体にも自動印刷アクション
+     （OpenAction JavaScript this.print）を入れる。Acrobat等はこれで印刷画面を
+     出すが、iOS SafariのPDFビューアは無視するため、開く側は
+     buildPdfPrintDocument の印刷ページ（大きな「印刷する」ボタン）にする */
   const enc=new TextEncoder(), chunks=[]; let len=0; const offsets=[0];
   const push=b=>{const u=typeof b==='string'?enc.encode(b):b;chunks.push(u);len+=u.length;};
   const obj=(num,body)=>{offsets[num]=len;push(num+' 0 obj\n');push(body);push('\nendobj\n');};
   push('%PDF-1.4\n%\xe2\xe3\xcf\xd3\n');
   const kids=pages.map((_,i)=>(3+i*3)+' 0 R').join(' ');
-  obj(1,'<< /Type /Catalog /Pages 2 0 R >>');
+  const jsObj=3+pages.length*3;
+  obj(1,'<< /Type /Catalog /Pages 2 0 R /OpenAction '+jsObj+' 0 R >>');
   obj(2,'<< /Type /Pages /Kids ['+kids+'] /Count '+pages.length+' >>');
   pages.forEach((pg,i)=>{
     const pageObj=3+i*3, contentObj=pageObj+1, imageObj=pageObj+2;
@@ -6145,16 +6150,93 @@ function buildImagePdfBlob(pages){
       ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+pg.bytes.length+' >>\nstream\n');
     push(pg.bytes); push('\nendstream\nendobj\n');
   });
-  const total=3+pages.length*3, xrefAt=len;
+  const printJs='this.print({bUI:true,bSilent:false,bShrinkToFit:false});';
+  const printJsHex=[...enc.encode(printJs)].map(b=>b.toString(16).padStart(2,'0')).join('');
+  obj(jsObj,'<< /Type /Action /S /JavaScript /JS <'+printJsHex+'> >>');
+  const total=jsObj+1, xrefAt=len;
   push('xref\n0 '+total+'\n0000000000 65535 f \n');
   for(let n=1;n<total;n++)push(String(offsets[n]).padStart(10,'0')+' 00000 n \n');
   push('trailer\n<< /Size '+total+' /Root 1 0 R >>\nstartxref\n'+xrefAt+'\n%%EOF\n');
   return new Blob(chunks,{type:'application/pdf'});
 }
+/* §176 PDFを開いたら印刷画面が出る形にする。
+   iOS SafariはPDFの自動印刷アクションを無視し、PDFをiframeに入れて
+   contentWindow.print() しても周りのページや1ページ目だけを印刷することが
+   あるため、iPhone/iPadでは大きな「印刷する」ボタンを出し、押したら
+   共有画面（PDFファイル）→「プリント」で印刷画面へ進む形にする
+   （PDFそのものを印刷するので左下フッターなし・用紙いっぱい・全ページ）。
+   それ以外（PC等）は開いたら自動でPDFの印刷画面を出す。
+   キャンセルしてもこのページは消えず、何度でも出し直せる */
+function buildPdfPrintDocument(pdfUrl,title){
+  const t=esc(title||'印刷');
+  return `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${t}</title><style>
+html,body{margin:0;padding:0;background:#e8e8e8;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif}
+.pdfToolbar{position:sticky;top:0;z-index:10;background:#222;color:#fff;padding:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.pdfToolbar .pdfTitle{font-size:18px;font-weight:800;margin-right:auto}
+.pdfToolbar button{font-size:20px;font-weight:800;padding:16px 22px;border:0;border-radius:8px;cursor:pointer}
+#pdfPrintBtn{background:#c8102e;color:#fff;flex:1;min-width:180px}
+#pdfOpenBtn,#pdfCloseBtn{background:#fff;color:#222}
+#pdfMsg{width:100%;font-size:15px;line-height:1.5}
+#pdfFrame{display:block;width:100%;height:calc(100dvh - 150px);border:0;background:#fff}
+</style></head><body>
+<div class="pdfToolbar"><span class="pdfTitle">${t}</span>
+<button type="button" id="pdfPrintBtn">印刷する</button>
+<button type="button" id="pdfOpenBtn">PDFを開く</button>
+<button type="button" id="pdfCloseBtn">閉じる（戻る）</button>
+<div id="pdfMsg"></div></div>
+<iframe id="pdfFrame" title="${t}" src="${escAttr(pdfUrl)}"></iframe>
+<script>
+var PDF_URL=${JSON.stringify(pdfUrl)},TITLE=${JSON.stringify(title||'印刷')};
+var isIOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+var pdfFile=null;
+function setMsg(t){document.getElementById("pdfMsg").textContent=t||"";}
+/* 共有画面へ渡すPDFファイルを先に用意しておく（押した瞬間に共有を出すため） */
+fetch(PDF_URL).then(function(r){return r.blob();}).then(function(b){
+  try{pdfFile=new File([b],TITLE+".pdf",{type:"application/pdf"});}catch(e){}
+}).catch(function(){});
+function tryFramePrint(){
+  var f=document.getElementById("pdfFrame");
+  try{f.contentWindow.focus();f.contentWindow.print();return true;}catch(e){return false;}
+}
+function sharePdf(){
+  if(pdfFile&&navigator.canShare&&navigator.canShare({files:[pdfFile]})){
+    navigator.share({files:[pdfFile],title:TITLE}).then(function(){
+      setMsg("印刷が終わったら「閉じる（戻る）」で戻ってください。キャンセルした場合も「印刷する」で出し直せます。");
+    }).catch(function(e){
+      if(e&&e.name!=="AbortError")setMsg("共有画面を開けませんでした。「PDFを開く」から共有／印刷で印刷してください。");
+    });
+    return true;
+  }
+  return false;
+}
+document.getElementById("pdfPrintBtn").onclick=function(){
+  if(isIOS){if(sharePdf())return;location.href=PDF_URL;return;}
+  if(!tryFramePrint())location.href=PDF_URL;
+};
+document.getElementById("pdfOpenBtn").onclick=function(){location.href=PDF_URL;};
+document.getElementById("pdfCloseBtn").onclick=function(){
+  if(window.opener){window.close();setTimeout(function(){setMsg("閉じられない場合は、このタブを閉じて戻ってください。");},400);}
+  else if(history.length>1){history.back();}
+};
+if(isIOS){
+  setMsg("「印刷する」を押すと共有画面が出ます。「プリント」を選ぶと印刷画面になります。A4で印刷してください。");
+}else{
+  setMsg("印刷画面を出しています。出ない場合は「印刷する」を押してください。キャンセルしてもこのページは消えません。");
+  window.addEventListener("load",function(){setTimeout(tryFramePrint,700);});
+}
+<\/script></body></html>`;
+}
 const pdfPrintBlobUrls=[];
-function openPdfPrint(blob,win){
-  const url=URL.createObjectURL(blob);
-  pdfPrintBlobUrls.push(url); /* 開いている間は消さない */
+function openPdfPrint(blob,win,title){
+  const pdfUrl=URL.createObjectURL(blob);
+  pdfPrintBlobUrls.push(pdfUrl); /* 開いている間は消さない */
+  let url=pdfUrl;
+  try{
+    url=URL.createObjectURL(new Blob([buildPdfPrintDocument(pdfUrl,title)],{type:'text/html;charset=utf-8'}));
+    pdfPrintBlobUrls.push(url);
+  }catch(e){url=pdfUrl;}
   if(win&&!win.closed){try{win.location.href=url;return true;}catch(e){}}
   location.href=url; return true;
 }
@@ -7197,8 +7279,8 @@ window.printCouponSheet=async id=>{
   if(c.distribution==='app'){msg('アプリ配信クーポンは印刷できません（マイページ配信のみです）');return;}
   const win=openPrintWindow(); /* タップの中で先に開く */
   try{
-    openPdfPrint(await couponSheetPdfBlob(c),win);
-    msg('A4クーポンシート（名刺サイズ10枚・切り取り線付き）のPDFを開きました。PDF画面の共有／印刷から印刷してください。印刷しただけでは使用済みになりません',1);
+    openPdfPrint(await couponSheetPdfBlob(c),win,'クーポンシート');
+    msg('A4クーポンシート（名刺サイズ10枚・切り取り線付き）の印刷ページを開きました。「印刷する」から印刷してください。印刷しただけでは使用済みになりません',1);
   }catch(e){
     const cards=Array.from({length:10},()=>couponCardHtml(c,true)).join('');
     const openedSheet=openStandalonePrint({win,title:'クーポンシート',areaId:'receiptPrint',padding:'0',previewWidth:'210mm',
