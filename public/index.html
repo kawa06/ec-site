@@ -133,6 +133,9 @@ table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid var(--li
 .couponEntry.hidden,.couponDrawerBtn.hidden{display:none!important} /* §177 クーポンが無いときは入口を出さない */
 .couponDrawerBadge{color:#b88600;font-weight:900}
 #adminNav button[data-t="aSecCoupons"]{font-weight:800}
+/* §206 確定申告用まとめは分かりやすい場所に大きく目立たせる */
+#adminNav button[data-t="aSecTaxSummary"]{font-size:19px;font-weight:900;padding:16px 14px;background:#fff3cd;border:2px solid #d9a400;color:#5a3d00}
+#adminNav button[data-t="aSecTaxSummary"].on{background:#d9a400;color:#fff;border-color:#d9a400}
 
 /* 管理画面の保存完了トースト（スクロール位置を動かさずに知らせる） */
 .toast{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 12px);z-index:95;max-width:min(92vw,520px);padding:12px 16px;border-radius:10px;font-weight:700;box-shadow:0 6px 24px rgba(0,0,0,.25);cursor:pointer;text-align:center}
@@ -764,6 +767,7 @@ tr.memberExact td{background:var(--acc-soft)}
     <button data-t="aSecBarcode">バーコード（印刷）</button>
     <button data-t="aSecStock">在庫</button>
     <button data-t="aSecInventory">棚卸し・在庫金額</button>
+    <button data-t="aSecTaxSummary">🧾 確定申告用まとめ（印刷）</button>
     <button data-t="aSecTradeSales">取引先販売（横流し記録）</button>
     <button data-t="aSecPackPromo">オリパ・福袋の宣伝画像</button>
     <button data-t="aSecReceipts">レシート保管</button>
@@ -1552,6 +1556,7 @@ tr.memberExact td{background:var(--acc-soft)}
       </div>
       <div id="aSecInventory" class="hidden">
         <h3>棚卸し・在庫金額</h3>
+        <button type="button" class="btn primary" onclick="showAdminSec('aSecTaxSummary');window.scrollTo(0,0)" style="display:block;width:100%;font-size:20px;font-weight:900;padding:16px;margin-bottom:10px;background:#d9a400;border-color:#d9a400;color:#fff">🧾 確定申告用まとめを開く（売上・仕入・利益をまとめて印刷）</button>
         <div class="card" style="margin-bottom:8px">
           <p class="mut" style="margin-top:0">今の在庫金額は「在庫数 × 仕入単価」で自動計算します。買取連携の在庫は買取額が仕入単価に入っています。単価が入っていない商品は0円で計算するので、下の一覧で単価を入れてください（オリパ・福袋は中身の商品側で数えるため除きます）。</p>
           <p id="invSummary" style="font-size:32px;font-weight:800;margin:10px 0;line-height:1.3"></p>
@@ -1664,6 +1669,24 @@ tr.memberExact td{background:var(--acc-soft)}
         </div>
         <div id="tsList"></div>
       </div>
+      <div id="aSecTaxSummary" class="hidden">
+        <h3 style="font-size:26px">🧾 確定申告用まとめ</h3>
+        <div class="card" style="margin-bottom:8px;border:2px solid #d9a400">
+          <p class="mut" style="margin-top:0;font-size:16px">その年の損益計算書（売上・売上原価・経費の科目別・所得）・月別売上・貸借対照表の元になる数字を、青色申告決算書の項目名・並びで1つにまとめて印刷できます。e-Taxや会計ソフトに上から写せます。経費はレシート保管の種類・品目から科目に自動で振り分けます。記録が無い分は「未記録」と出ます。</p>
+          <div class="row" style="align-items:center;flex-wrap:wrap;gap:10px">
+            <label style="margin:0;font-size:18px;font-weight:800">年 <input id="taxYear" type="number" min="2000" max="2100" style="width:120px;margin:0;font-size:20px;padding:10px"></label>
+            <button type="button" class="btn" id="taxLoadBtn" style="font-size:18px;padding:14px 20px">この年で集計</button>
+          </div>
+          <div class="row" style="flex-wrap:wrap;gap:10px;margin-top:12px">
+            <button type="button" class="btn primary" id="taxPrintBtn" style="flex:1;min-width:200px;font-size:22px;font-weight:900;padding:18px;background:#d9a400;border-color:#d9a400;color:#fff">🧾 印刷する（申告用まとめ）</button>
+            <button type="button" class="btn" id="taxCopyBtn" style="font-size:18px;padding:14px 20px">コピー（テキスト）</button>
+          </div>
+          <p id="taxHeadline" style="font-size:22px;font-weight:800;line-height:1.5;margin:14px 0 0"></p>
+        </div>
+        <div class="card">
+          <pre id="taxSummaryText" style="white-space:pre-wrap;word-break:break-all;font-family:inherit;font-size:15px;line-height:1.8;margin:0">読み込み中…</pre>
+        </div>
+      </div>
       <div id="aSecPackPromo">
       <h3>オリパ・福袋の宣伝画像（X投稿・店頭掲示）</h3>
       <p class="mut">登録済みのオリパ・福袋を選ぶだけで、中身のカード画像・金額・残り口数が入った豪華な宣伝画像が作れます。X投稿用のPNGダウンロードと、店頭に貼るA4印刷に対応しています。残り口数・当たり残りは今の在庫で自動で入ります。</p>
@@ -1697,6 +1720,10 @@ tr.memberExact td{background:var(--acc-soft)}
           <h4 id="rFormTitle" style="margin-top:0">レシートを登録</h4>
           <label>区分</label><select id="rCategory"><option value="purchase">仕入</option><option value="supplies">備品</option><option value="shipping">送料</option></select>
           <div id="rItemWrap" class="hidden"><label>品目・用途</label><input id="rItem" placeholder="例：スリーブ、プリンター、梱包材"></div>
+          <div id="rExpenseWrap" class="hidden"><label>経費科目（青色申告用・空欄なら自動で振り分け）</label><select id="rExpenseAccount">
+            <option value="">自動（品目から振り分け）</option>
+            <option>租税公課</option><option>荷造運賃</option><option>水道光熱費</option><option>旅費交通費</option><option>通信費</option><option>広告宣伝費</option><option>接待交際費</option><option>損害保険料</option><option>修繕費</option><option>消耗品費</option><option>減価償却費</option><option>福利厚生費</option><option>給料賃金</option><option>外注工賃</option><option>利子割引料</option><option>地代家賃</option><option>貸倒金</option><option>雑費</option><option>支払手数料</option>
+          </select><p class="mut" style="margin:4px 0">交通費・駐車場代などは「旅費交通費」。自動でも品目の言葉から振り分けます（送料は荷造運賃）。</p></div>
           <label>レシート番号（画像がある場合は空欄可）</label><input id="rNumber" placeholder="例：R-20261217-001">
           <div class="formGrid"><div style="flex:1"><label>購入店名</label><input id="rStore" placeholder="例：○○カードショップ"></div><div style="flex:1"><label>購入日</label><input id="rDate" type="date"></div><div style="flex:1"><label>購入金額（円）</label><input id="rAmount" type="number" min="0" step="1"></div></div>
           <label>メモ（任意）</label><textarea id="rMemo" rows="2" placeholder="例：BOX2点とシングル3枚の仕入"></textarea>
@@ -1762,6 +1789,7 @@ tr.memberExact td{background:var(--acc-soft)}
       </div>
       <div id="aSecAnalytics">
         <h3>売上集計</h3>
+        <button type="button" class="btn primary salesCopyOwnerOnly" onclick="showAdminSec('aSecTaxSummary');window.scrollTo(0,0)" style="display:block;width:100%;font-size:20px;font-weight:900;padding:16px;margin-bottom:10px;background:#d9a400;border-color:#d9a400;color:#fff">🧾 確定申告用まとめを開く（売上・仕入・利益をまとめて印刷）</button>
         <p class="mut">売上は「支払い済みで、キャンセル・取消・返金されていない注文＋店頭販売」の税込合計（送料・梱包料金・消費税込み。オンライン注文のポイント利用分は差し引かれた実際に受け取る額）に、支払い済みの追加請求（支払い日のオンライン売上。注文件数には数えません）を加えたものです。支払い日時（無い旧注文は注文日時）を日本時間の日付で集計します。商品別・カテゴリ別は明細金額（単価×数量）の合計で、送料・梱包料金・消費税の加算分は含みません。仕入・備品・送料はレシート保管の購入日で集計します（購入日が無いレシートは全期間のときだけ含みます）。純売上は総売上から決済手数料・返金・紛争を引いたもので、Stripe分は実額を取得して計算し、Square分と取得できない分は手数料率による概算と表示します（現金等の店頭売上には手数料を引きません）。差引（純売上−仕入−備品−送料レシート）は在庫の増減や未払い分を考えない大まかな目安です。送料レシートは発送時に払った運賃の実費で、お客様から受け取った送料とは別に引いています。</p>
         <div class="analyticsPeriod" id="salesPeriodChips"></div>
         <div class="row hidden" id="salesCustomRow" style="align-items:center">
@@ -5695,7 +5723,7 @@ function hasPerm(key){
 function applyPermUI(){
   document.querySelectorAll('[data-t]').forEach(b=>{
     const need=PERM_SECTIONS[b.dataset.t];
-    const ownerOnly=b.dataset.t==='aSecInventory'||b.dataset.t==='aSecTradeSales'; /* §195 棚卸し・§196 取引先販売はオーナーのみ */
+    const ownerOnly=b.dataset.t==='aSecInventory'||b.dataset.t==='aSecTradeSales'||b.dataset.t==='aSecTaxSummary'; /* §195 棚卸し・§196 取引先販売・§206 確定申告用まとめはオーナーのみ */
     b.classList.toggle('hidden',!!((need&&!hasPerm(need))||(ownerOnly&&adminData&&adminData.actor&&adminData.actor.role!=='owner')));
   });
   /* §200 売上コピー（全部入り）はオーナーのみ */
@@ -6211,6 +6239,7 @@ function showAdminSec(id){
   if(id==='aSecBarcode')renderBarcodeSection();
   if(id==='aSecStock')renderStockSection();
   if(id==='aSecInventory'&&adminToken)loadInventory();
+  if(id==='aSecTaxSummary'&&adminToken)loadTaxSummary();
   if(id==='aSecTradeSales'&&adminToken)loadTradeSales();
   if(id==='aSecReceipts'&&adminToken)loadPurchaseReceipts();
   if(id==='aSecAnalytics'&&adminToken)loadSalesAnalytics();
@@ -6352,6 +6381,52 @@ document.addEventListener('click',async e=>{
   }
 });
 document.addEventListener('change',e=>{if(e.target&&e.target.id==='invYear')renderInventory();});
+
+/* §206 確定申告用まとめ（オーナーのみ）：年を選んで集計・印刷・コピー。
+   入口はドロワー（棚卸しの次・大きく目立つ）と棚卸し欄・売上集計欄の大きなボタン */
+function taxDefaultYear(){
+  const now=new Date();
+  /* 申告時期（1〜3月）は前年分が対象なので初期値を前年にする */
+  return now.getMonth()<3?now.getFullYear()-1:now.getFullYear();
+}
+async function loadTaxSummary(){
+  const yEl=$('#taxYear');
+  if(yEl&&!yEl.value)yEl.value=taxDefaultYear();
+  const year=parseInt(yEl&&yEl.value,10)||taxDefaultYear();
+  const box=$('#taxSummaryText'),head=$('#taxHeadline');
+  if(box)box.textContent='集計しています…';
+  try{
+    const r=await api('/api/admin/tax-summary?year='+year,{headers:aHead()});
+    if(box)box.textContent=r.text||'';
+    const s=r.summary||{};
+    if(head)head.innerHTML=esc(year)+'年分　売上 '+yen(s.salesTotal)
+      +'／仕入 '+yen(s.purchaseUsed)
+      +'／経費 '+yen(s.expenseTotal)
+      +'<br>所得の目安 '+(s.incomeEstimate==null?'<span style="color:#c8102e">未記録（期首・期末の記録が必要です）</span>':yen(s.incomeEstimate));
+  }catch(e){
+    if(box)box.textContent='';
+    if(head)head.textContent='';
+    msg(e.message);
+  }
+}
+document.addEventListener('click',async e=>{
+  if(!e.target)return;
+  if(e.target.id==='taxLoadBtn'){loadTaxSummary();}
+  if(e.target.id==='taxPrintBtn'){
+    const year=parseInt(($('#taxYear')||{}).value,10)||taxDefaultYear();
+    await printRecordText('/api/admin/tax-summary?year='+year,year+'年分 確定申告用まとめ');
+  }
+  if(e.target.id==='taxCopyBtn'){
+    const year=parseInt(($('#taxYear')||{}).value,10)||taxDefaultYear();
+    try{
+      const r=await api('/api/admin/tax-summary?year='+year,{headers:aHead()});
+      try{await navigator.clipboard.writeText(r.text);}
+      catch(_){const ta=document.createElement('textarea');ta.value=r.text;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove();}
+      msg(year+'年分の申告用まとめをコピーしました',1);
+    }catch(err){msg(err.message);}
+  }
+});
+document.addEventListener('change',e=>{if(e.target&&e.target.id==='taxYear')loadTaxSummary();});
 
 
 
@@ -8906,6 +8981,7 @@ function updateReceiptCategoryUi(){
   const cat=$('#rCategory').value;
   const notPurchase=cat!=='purchase';
   $('#rItemWrap').classList.toggle('hidden',!notPurchase);
+  const ew=$('#rExpenseWrap'); if(ew)ew.classList.toggle('hidden',!notPurchase);
   $('#rProductWrap').classList.toggle('hidden',cat!=='purchase');
   const ow=$('#rOrderWrap'); if(ow)ow.classList.toggle('hidden',cat!=='shipping');
   const item=$('#rItem');
@@ -9028,6 +9104,7 @@ function resetReceiptForm(presetProductIds,presetOrderIds){
   $('#rFormTitle').textContent='レシートを登録';
   $('#rCategory').value=(presetOrderIds&&presetOrderIds.length)?'shipping':((presetProductIds&&presetProductIds.length)?'purchase':(RECEIPT_CATEGORY_LABELS[receiptTab]?receiptTab:'purchase'));
   $('#rItem').value='';
+  const rea=$('#rExpenseAccount'); if(rea)rea.value='';
   updateReceiptCategoryUi();
   $('#rNumber').value=''; $('#rStore').value=''; $('#rDate').value=''; $('#rAmount').value=''; $('#rMemo').value='';
   $('#rImage').value='';
@@ -9321,6 +9398,7 @@ window.editPurchaseReceipt=id=>{
   $('#rFormTitle').textContent='レシートを編集';
   $('#rCategory').value=RECEIPT_CATEGORY_LABELS[r.category]?r.category:'purchase';
   $('#rItem').value=r.item||'';
+  const rea2=$('#rExpenseAccount'); if(rea2)rea2.value=r.expenseAccount||'';
   updateReceiptCategoryUi();
   $('#rNumber').value=r.number||''; $('#rStore').value=r.store||''; $('#rDate').value=r.date||'';
   $('#rAmount').value=r.amount||''; $('#rMemo').value=r.memo||'';
@@ -9359,6 +9437,7 @@ $('#rSave').onclick=async()=>{
   const category=$('#rCategory').value;
   const body={
     category, item:$('#rItem').value.trim(),
+    expenseAccount:category==='purchase'?'':($('#rExpenseAccount')?$('#rExpenseAccount').value:''),
     number:$('#rNumber').value.trim(), store:$('#rStore').value.trim(), date:$('#rDate').value,
     amount:$('#rAmount').value===''?'':Number($('#rAmount').value), memo:$('#rMemo').value.trim(),
     productIds:category!=='purchase'?[]:[...$('#rProductPicker').querySelectorAll('input:checked')].map(cb=>cb.value),
