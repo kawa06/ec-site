@@ -757,6 +757,28 @@ function normalizePackingNotice(v) {
 function packingNotice() {
   return normalizePackingNotice(db && db.settings ? db.settings.packingNotice : undefined);
 }
+/* §193 年末年始の配送案内：文面と終了日を管理画面で設定でき、終了日を
+   過ぎたらお客様側には表示しない。初期文面は日本郵便の公式案内
+   （2026-12-15発表）に基づく普通扱い郵便物の配達休止日 */
+const DEFAULT_DELIVERY_NOTICE = '年末年始の配送について：定形外郵便など普通扱いの郵便物は、12月26日・27日・1月2日は配達が休止します。年末年始は到着が遅れる場合があります。ゆうパック等の荷物は毎日配達されます。';
+const DEFAULT_DELIVERY_NOTICE_UNTIL = '2027-01-03';
+function normalizeDeliveryNotice(v) {
+  if (typeof v !== 'string') return DEFAULT_DELIVERY_NOTICE;
+  return v.replace(/\r\n?/g, '\n').trim().slice(0, PACKING_NOTICE_MAX);
+}
+function normalizeDeliveryNoticeUntil(v) {
+  return (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) ? v : DEFAULT_DELIVERY_NOTICE_UNTIL;
+}
+function deliveryNoticeSettings() {
+  const st = (db && db.settings) || {};
+  return { text: normalizeDeliveryNotice(st.deliveryNotice), until: normalizeDeliveryNoticeUntil(st.deliveryNoticeUntil) };
+}
+function deliveryNoticePublic() {
+  const n = deliveryNoticeSettings();
+  if (!n.text) return '';
+  const todayJst = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+  return todayJst <= n.until ? n.text : '';
+}
 /* 領収書の店用控え：領収書（A4印刷・CloudPRNT）を1回でお客様用＋店用控えの2枚出す設定。
    初期値は有効（2枚）。店頭レジレシートは別設定で、初期値は無効（会計を止めないため1枚） */
 function receiptStoreCopyEnabled() {
@@ -790,6 +812,8 @@ function defaultDB() {
       autoCancelThreadsCompletedMigrated: false, // 既存の強制キャンセル注文に紐づくメッセージを完了にした移行済みフラグ（移行時に一度だけ）
       thankYouMessage: DEFAULT_THANK_YOU_MESSAGE, // お礼メッセージ（領収書・注文完了・注文詳細・店頭レシートの下部。空=表示しない）
       packingNotice: DEFAULT_PACKING_NOTICE, // 梱包についてのお知らせ（注文画面・注文詳細・利用規約・商品詳細。空=表示しない）
+      deliveryNotice: DEFAULT_DELIVERY_NOTICE, // §193 年末年始の配送案内（商品ページ・購入手続き。空=表示しない）
+      deliveryNoticeUntil: DEFAULT_DELIVERY_NOTICE_UNTIL, // §193 配送案内の表示終了日（過ぎたら自動で消える）
       receiptStoreCopyEnabled: true, // 領収書は店用控えも印刷する（A4／CloudPRNTで1回に2枚。初期値は有効）
       registerReceiptStoreCopyEnabled: false, // 店頭レジレシートも店用控えを印刷する（初期値は無効＝1枚）
       stripeSecretKey: '',  // 管理画面で保存した Stripe シークレットキー（サーバー側のみ保持）
@@ -1018,6 +1042,8 @@ function loadDB() {
     db.settings.thankYouMessage = normalizeThankYouMessage(db.settings.thankYouMessage);
     // 梱包についてのお知らせも後から追加した項目。旧データ・不正値は初期文、長すぎる値は500文字で切り詰める（空文字は「表示しない」として保持）
     db.settings.packingNotice = normalizePackingNotice(db.settings.packingNotice);
+    db.settings.deliveryNotice = normalizeDeliveryNotice(db.settings.deliveryNotice);
+    db.settings.deliveryNoticeUntil = normalizeDeliveryNoticeUntil(db.settings.deliveryNoticeUntil);
     // 領収書・店頭レシートの店用控えは後から追加した項目。旧データ・不正値は初期値（領収書=有効／レシート=無効）にする
     if (typeof db.settings.receiptStoreCopyEnabled !== 'boolean') db.settings.receiptStoreCopyEnabled = true;
     if (typeof db.settings.registerReceiptStoreCopyEnabled !== 'boolean') db.settings.registerReceiptStoreCopyEnabled = false;
@@ -6271,6 +6297,7 @@ route('GET', '/api/public', async (req, res) => {
     shop: { name: s.shopName, icon: imageUrlOrEmpty(s.shopIcon), headerDisplay: headerDisplay(), taxMode: taxModeOf(s.taxMode), address: s.address, hours: s.hours, legal: s.legal, shipFrom: s.shipFrom, originPrefecture: s.originPrefecture || '兵庫県', thankYouMessage: thankYouMessage(), packingNotice: packingNotice(), sisterSiteUrl: linkSettings().peerUrl || '', memberLinkEnabled: linkConfigured() && linkSettings().memberEnabled },
     thankYouMessage: thankYouMessage(), // お礼メッセージ（注文完了画面・注文詳細の表示用）
     packingNotice: packingNotice(), // 梱包についてのお知らせ（注文画面・注文詳細・利用規約・商品詳細の表示用）
+    deliveryNotice: deliveryNoticePublic(), // §193 年末年始の配送案内（終了日を過ぎたら空）
     deliveryMethods: activeDeliveryMethods().map(deliveryMethodPublic),
     freeShippingThreshold: yen(s.freeShippingThreshold),
     smallDeliveryTotalQtyThreshold: Number.isInteger(s.smallDeliveryTotalQtyThreshold) ? s.smallDeliveryTotalQtyThreshold : 0,
@@ -9459,6 +9486,8 @@ route('GET', '/api/admin/overview', async (req, res) => {
       stripeFeeRatePercent: stripeFeeRatePercent(),
       thankYouMessage: thankYouMessage(),
       packingNotice: packingNotice(),
+      deliveryNotice: deliveryNoticeSettings().text,
+      deliveryNoticeUntil: deliveryNoticeSettings().until,
       receiptStoreCopyEnabled: receiptStoreCopyEnabled(),
       registerReceiptStoreCopyEnabled: registerReceiptStoreCopyEnabled(),
       rankingEnabled: rankingEnabled(),
@@ -11173,6 +11202,18 @@ route('PUT', '/api/admin/settings', async (req, res) => {
       return send(res, 400, { ok: false, error: '梱包についてのお知らせは' + PACKING_NOTICE_MAX + '文字以内で入力してください（空欄で表示なし）' });
     }
     db.settings.packingNotice = normalizePackingNotice(b.packingNotice);
+  }
+  if (b.deliveryNotice !== undefined) {
+    if (typeof b.deliveryNotice !== 'string' || b.deliveryNotice.replace(/\r\n?/g, '\n').trim().length > PACKING_NOTICE_MAX) {
+      return send(res, 400, { ok: false, error: '配送案内は' + PACKING_NOTICE_MAX + '文字以内で入力してください（空欄で表示なし）' });
+    }
+    db.settings.deliveryNotice = normalizeDeliveryNotice(b.deliveryNotice);
+  }
+  if (b.deliveryNoticeUntil !== undefined) {
+    if (typeof b.deliveryNoticeUntil !== 'string' || (b.deliveryNoticeUntil !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(b.deliveryNoticeUntil))) {
+      return send(res, 400, { ok: false, error: '配送案内の終了日が不正です' });
+    }
+    db.settings.deliveryNoticeUntil = b.deliveryNoticeUntil || DEFAULT_DELIVERY_NOTICE_UNTIL;
   }
   if (b.receiptStoreCopyEnabled !== undefined) {
     if (typeof b.receiptStoreCopyEnabled !== 'boolean') return send(res, 400, { ok: false, error: '領収書の店用控えの設定が不正です' });
