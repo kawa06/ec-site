@@ -999,6 +999,7 @@ function loadDB() {
       db.purchaseReceipts = db.purchaseReceipts.filter((r) => r && typeof r === 'object' && typeof r.id === 'string').map((r) => ({
         id: r.id,
         category: ['supplies','shipping'].includes(r.category) ? r.category : 'purchase',
+        expenseAccount: typeof r.expenseAccount === 'string' ? r.expenseAccount.slice(0, 20) : '', /* §206 経費科目（空欄は自動振り分け。科目名の検証は expenseAccountOf 側） */
         item: typeof r.item === 'string' ? r.item : '',
         number: typeof r.number === 'string' ? r.number : '',
         store: typeof r.store === 'string' ? r.store : '',
@@ -1831,7 +1832,7 @@ function adminKnownDevicesView(){
 function staffForbidden(method,path,actor){
   if(method==='DELETE') return true;
   if(/^\/api\/admin\/(owner-barcode|staff-barcode\/settings)$/.test(path)) return true; /* §204 発行・設定はオーナーのみ（切替だけ全員可） */ /* 削除系はすべてオーナーのみ */
-  if(/^\/api\/admin\/(staff|change-password|transfer-reset|duplicate-reset|clone-reset|selective-delete|maintenance|security|inventory|trade-sales|sales-copy)(\/|$)/.test(path)) return true; /* §195 棚卸し・§196 取引先販売・§200 売上コピーはオーナーのみ */
+  if(/^\/api\/admin\/(staff|change-password|transfer-reset|duplicate-reset|clone-reset|selective-delete|maintenance|security|inventory|trade-sales|sales-copy|tax-summary)(\/|$)/.test(path)) return true; /* §195 棚卸し・§196 取引先販売・§200 売上コピー・§206 確定申告用まとめはオーナーのみ */
   if(/^\/(api\/admin)\/(settings|rank-tiers|shop-icon)(\/|$)/.test(path)&&method!=='GET') return true;
   if(/^\/api\/admin\/(email|link|stripe|square|payment|cloudprnt|cash-register)(\/|$)/.test(path)){
     /* 日常業務（印刷・レジ開く・金種記録・連携在庫の公開切替）は可、設定・キーは不可 */
@@ -3162,6 +3163,38 @@ function receiptProductSummary(p) {
 }
 const RECEIPT_CATEGORIES = { purchase: '仕入', supplies: '備品', shipping: '送料' };
 const receiptCategoryOf = (r) => (RECEIPT_CATEGORIES[r && r.category] ? r.category : 'purchase');
+/* §206 青色申告決算書の経費科目（決算書の並び順。支払手数料は空欄科目に追加する分）。
+   レシート保管の備品・送料は、科目を指定すればその科目、指定が無ければ
+   種類と品目・用途・店名・メモの言葉から自動で振り分ける */
+const EXPENSE_ACCOUNTS = ['租税公課','荷造運賃','水道光熱費','旅費交通費','通信費','広告宣伝費',
+  '接待交際費','損害保険料','修繕費','消耗品費','減価償却費','福利厚生費','給料賃金','外注工賃',
+  '利子割引料','地代家賃','貸倒金','雑費','支払手数料'];
+const EXPENSE_ACCOUNT_KEYWORDS = [
+  ['旅費交通費', /交通|駐車|高速|ガソリン|電車|バス|タクシー|新幹線|飛行機|宿泊|ホテル|ETC|燃料|軽油|出張/],
+  ['通信費', /通信|電話|携帯|スマホ|インターネット|回線|プロバイダ|切手|はがき|郵便料金|Wi-?Fi/i],
+  ['水道光熱費', /電気|ガス|水道|光熱/],
+  ['地代家賃', /家賃|賃料|地代|駐車場代.*月|テナント|店舗賃借/],
+  ['広告宣伝費', /広告|宣伝|チラシ|ポスター|看板|販促|ノベルティ|名刺/],
+  ['接待交際費', /接待|交際|飲食|会食|手土産|贈答/],
+  ['損害保険料', /保険/],
+  ['修繕費', /修理|修繕|メンテナンス|部品交換/],
+  ['租税公課', /税金|印紙|登録免許|事業税|固定資産税|自動車税|手数料.*役所|許可.*手数料/],
+  ['福利厚生費', /福利|健康診断|制服|ユニフォーム/],
+  ['給料賃金', /給料|賃金|アルバイト代|パート代|人件費/],
+  ['外注工賃', /外注|委託|代行/],
+  ['利子割引料', /利息|利子|ローン.*金利|借入.*利息/],
+  ['荷造運賃', /送料|運賃|宅急便|宅配|ゆうパック|レターパック|クリックポスト|梱包.*発送/],
+  ['消耗品費', /スリーブ|梱包|封筒|段ボール|ダンボール|テープ|ラベル|プリンター|インク|用紙|文具|備品|袋|箱|ケース|電池|工具/],
+];
+function expenseAccountOf(r){
+  if(r && EXPENSE_ACCOUNTS.includes(r.expenseAccount)) return r.expenseAccount;
+  const cat=receiptCategoryOf(r);
+  if(cat==='shipping') return '荷造運賃';
+  if(cat!=='supplies') return '';
+  const text=[r.item,r.store,r.memo].filter(Boolean).join(' ');
+  for(const [account,re] of EXPENSE_ACCOUNT_KEYWORDS) if(re.test(text)) return account;
+  return '消耗品費';
+}
 /* 送料レシートに紐付いた注文の要約（店舗管理のみ。注文番号・お客様名・日時・金額・追跡番号） */
 function receiptOrderSummary(o) {
   return {
@@ -3195,6 +3228,8 @@ function purchaseReceiptView(r) {
   return {
     id: r.id, category: receiptCategoryOf(r),
     categoryLabel: RECEIPT_CATEGORIES[receiptCategoryOf(r)],
+    expenseAccount: EXPENSE_ACCOUNTS.includes(r.expenseAccount) ? r.expenseAccount : '',
+    expenseAccountResolved: expenseAccountOf(r), /* §206 実際に振り分けられる科目 */
     item: r.item || '',
     number: r.number || '', store: r.store || '', date: r.date || '',
     amount: yen(r.amount), memo: r.memo || '',
@@ -3340,6 +3375,11 @@ function parsePurchaseReceiptBody(b, base) {
   const categoryRaw = pick('category', base ? base.category : 'purchase');
   if (!RECEIPT_CATEGORIES[categoryRaw]) return { error: '区分は仕入・備品・送料のいずれかを選んでください' };
   const category = categoryRaw;
+  /* §206 経費科目：空欄は自動振り分け。仕入には付けない */
+  const expenseAccountRaw = String(pick('expenseAccount', base ? base.expenseAccount : '') || '').trim();
+  if (expenseAccountRaw && !EXPENSE_ACCOUNTS.includes(expenseAccountRaw))
+    return { error: '経費科目の指定が不正です' };
+  const expenseAccount = category === 'purchase' ? '' : expenseAccountRaw;
   const item = String(pick('item', base ? base.item : '') || '').trim();
   const number = String(pick('number', base ? base.number : '') || '').trim();
   const store = String(pick('store', base ? base.store : '') || '').trim();
@@ -3381,7 +3421,7 @@ function parsePurchaseReceiptBody(b, base) {
   }
   // 注文に紐付けられるのは送料レシートだけ（区分を変えた場合は紐付けを外す）
   if (category !== 'shipping') orderIds = [];
-  return { fields: { category, item, number, store, date, amount, memo, productIds, orderIds } };
+  return { fields: { category, expenseAccount, item, number, store, date, amount, memo, productIds, orderIds } };
 }
 /* ---- 追加請求（注文への追加分請求。例：配送方法変更に伴う送料差額720円） ----
    注文とは別レコード（db.additionalCharges）で持ち、注文の total 自体は変えない。
@@ -14322,6 +14362,189 @@ route('GET', '/api/admin/trade-sales/:id/images/:index', async (req, res, p) => 
   const type=ext==='.png'?'image/png':ext==='.webp'?'image/webp':'image/jpeg';
   res.writeHead(200,{'Content-Type':type,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; sandbox"});
   fs.createReadStream(f).pipe(res);
+});
+
+/* §206 確定申告用まとめ（オーナーのみ）：その年の売上・仕入・棚卸し・経費を
+   青色申告決算書の項目名・並びで1つにまとめる。数字の根拠を注記し、
+   未記録の分は「未記録」と正直に出す（勝手に0や推定で埋めない。
+   期末の自動記録（未確認）だけは仮の数字として明記して計算する） */
+async function taxSummary(year){
+  const yenF=v=>yen(v).toLocaleString('ja-JP')+'円';
+  const from=year+'-01-01', to=year+'-12-31';
+  /* お客様購入分と決済手数料は売上集計と同じ数え方（支払い日JST・税込・
+     追加請求含む・キャンセル/未払い/返金除外）で年分を集計する */
+  const analytics=await salesAnalytics(new URLSearchParams({period:'custom',from,to}),'month');
+  const customerByMonth={};
+  for(const b of (analytics.series||[])) customerByMonth[b.key]=yen(b.total);
+  const customerTotal=yen(analytics.kpi&&analytics.kpi.total);
+  const customerCount=yen(analytics.kpi&&analytics.kpi.count);
+  const net=(analytics.kpi&&analytics.kpi.net)||{};
+  const fees=yen(net.fees);
+  const feeSource=net.source==='stripe'?'Stripe実額'
+    :net.source==='mixed'?'Stripe実額＋Square概算（手数料率'+net.feeRatePercent+'%）'
+    :'概算（手数料率'+(net.feeRatePercent==null?stripeFeeRatePercent():net.feeRatePercent)+'%）';
+  /* 取引先販売分（記録の日付で数える） */
+  const tradeByMonth={}; let tradeTotal=0,tradeCount=0;
+  for(const r of ensureTradeSales()){
+    const d=String(r.date||'');
+    if(!d.startsWith(String(year)+'-')) continue;
+    const m=d.slice(0,7);
+    tradeByMonth[m]=(tradeByMonth[m]||0)+yen(r.amount);
+    tradeTotal+=yen(r.amount); tradeCount++;
+  }
+  const months=[];
+  for(let i=1;i<=12;i++){
+    const m=year+'-'+String(i).padStart(2,'0');
+    const customer=customerByMonth[m]||0, trade=tradeByMonth[m]||0;
+    months.push({month:m,customer,trade,total:customer+trade});
+  }
+  const salesTotal=customerTotal+tradeTotal;
+  /* 合計に入れていない分（その年のキャンセル・未払い・返金済み） */
+  let excludedCount=0,excludedTotal=0;
+  for(const o of (db.orders||[])){
+    const date=jstDateOf(o.paidAt||o.createdAt);
+    if(!date||!date.startsWith(String(year)+'-')) continue;
+    const refunded=!!(o.stripeRefundId||o.squareRefundId||o.voidedAt);
+    if(o.paid&&o.status!=='キャンセル'&&!refunded) continue;
+    excludedCount++; excludedTotal+=yen(o.total);
+  }
+  /* レシート保管（購入日でその年分。購入日なしは含めず別に数える） */
+  const receipts={purchase:{count:0,total:0},supplies:{count:0,total:0},shipping:{count:0,total:0}};
+  const undated={count:0,total:0};
+  const expenseByAccount={}; /* §206 科目別（備品・送料レシートを振り分け） */
+  for(const r of ensurePurchaseReceipts()){
+    const cat=receiptCategoryOf(r);
+    const d=String(r.date||'');
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(d)){ undated.count++; undated.total+=yen(r.amount); continue; }
+    if(!d.startsWith(String(year)+'-')) continue;
+    receipts[cat].count++; receipts[cat].total+=yen(r.amount);
+    if(cat!=='purchase'){
+      const account=expenseAccountOf(r);
+      if(!expenseByAccount[account]) expenseByAccount[account]={count:0,total:0};
+      expenseByAccount[account].count++; expenseByAccount[account].total+=yen(r.amount);
+    }
+  }
+  /* 棚卸し記録（期首・仕入合計・期末） */
+  const rec=ensureInventoryRecords().find(r=>r.year===year)||null;
+  const opening=rec&&rec.opening!=null?yen(rec.opening):null;
+  const recordedPurchase=rec&&rec.purchaseTotal!=null?yen(rec.purchaseTotal):null;
+  const closingConfirmed=rec&&rec.closing!=null?yen(rec.closing):null;
+  const autoClosing=rec&&rec.autoClosing!=null?yen(rec.autoClosing):null;
+  const closing=closingConfirmed!=null?closingConfirmed:autoClosing;
+  const closingProvisional=closingConfirmed==null&&autoClosing!=null;
+  /* 仕入金額：棚卸し欄に仕入合計が記録されていればそれを使う
+     （買取分も含めて入れた想定）。無ければレシート保管の仕入合計を使い、
+     買取分が含まれないことを明記する */
+  const purchaseUsed=recordedPurchase!=null?recordedPurchase:receipts.purchase.total;
+  const purchaseSource=recordedPurchase!=null
+    ?'棚卸し欄に記録した仕入合計（買取分を含めて入れた想定）'
+    :'レシート保管の仕入合計（買取分は含まれていません。買取分がある場合は棚卸し欄の仕入合計に足して記録してください）';
+  const costOfSales=(opening!=null&&closing!=null)?opening+purchaseUsed-closing:null;
+  const grossProfit=costOfSales!=null?salesTotal-costOfSales:null;
+  /* 経費は青色申告決算書の科目順。レシート分（振り分け済み）＋決済手数料 */
+  const expenses=EXPENSE_ACCOUNTS.map(account=>{
+    const fromReceipts=expenseByAccount[account]||{count:0,total:0};
+    const amount=fromReceipts.total+(account==='支払手数料'?fees:0);
+    const notes=[];
+    if(fromReceipts.count) notes.push('レシート保管'+fromReceipts.count+'件');
+    if(account==='支払手数料'&&fees) notes.push('決済手数料・'+feeSource);
+    return {label:account,amount,count:fromReceipts.count,note:notes.join('＋')};
+  }).filter(x=>x.amount>0);
+  const expenseTotal=expenses.reduce((a,x)=>a+x.amount,0);
+  const incomeEstimate=grossProfit!=null?grossProfit-expenseTotal:null;
+  /* 貸借対照表の元になる数字（分かる範囲。分からないものは未記録） */
+  const yearEnd=year+'-12-31';
+  const cashEntries=(db.cashEntries||[]).filter(e=>jstDateOf(e.createdAt)&&jstDateOf(e.createdAt)<=yearEnd);
+  const cashBalance=cashEntries.length
+    ?cashEntries.reduce((a,e)=>a+(e.direction==='out'?-1:1)*yen(e.amount),0):null;
+  let receivablesCount=0,receivablesTotal=0; /* 未払い注文・追加請求（年末時点の参考） */
+  for(const o of (db.orders||[])){
+    const date=jstDateOf(o.createdAt);
+    if(!date||date>yearEnd||o.paid||o.status==='キャンセル') continue;
+    receivablesCount++; receivablesTotal+=yen(o.total);
+  }
+  for(const c of ensureAdditionalCharges()){
+    const date=jstDateOf(c.createdAt);
+    if(!date||date>yearEnd||c.status==='paid') continue;
+    receivablesCount++; receivablesTotal+=yen(c.amount);
+  }
+  const pointEntries=(db.pointLedger||[]).filter(e=>jstDateOf(e.createdAt)&&jstDateOf(e.createdAt)<=yearEnd);
+  const pointsBalance=pointEntries.length?pointEntries.reduce((a,e)=>a+yen(e.points),0):null;
+  const balanceSheet=[
+    {label:'現金',amount:cashBalance,note:cashBalance==null?'レジ現金記録がありません':'レジ現金記録の'+yearEnd+'時点の残高'},
+    {label:'預金',amount:null,note:'通帳・銀行アプリで確認してください'},
+    {label:'売掛金',amount:receivablesTotal,note:'未払い注文・追加請求 '+receivablesCount+'件（年末時点の参考。入金見込みが無い分は除いてください）'},
+    {label:'棚卸資産',amount:closing,note:closing==null?'期末棚卸高と同じ':'期末棚卸高と同じ'+(closingProvisional?'（自動記録・未確認）':'')},
+    {label:'未払金',amount:null,note:'仕入・経費の未払い分があれば入れてください'},
+    {label:'預り金',amount:pointsBalance,note:pointsBalance==null?'ポイント残高の記録がありません':'お客様のポイント残高 '+pointsBalance.toLocaleString('ja-JP')+'pt（1pt=1円で計算）'},
+    {label:'元入金・事業主借・事業主貸',amount:null,note:'通帳と現金の出し入れから入れてください'},
+  ];
+  const shopName=(db.settings&&db.settings.shopName)||'';
+  const numOrUnrecorded=v=>v==null?'未記録':yenF(v);
+  const lines=[];
+  lines.push(year+'年分 青色申告決算書用まとめ'+(shopName?'（'+shopName+'）':''));
+  lines.push('※このサイトの記録から集計した目安です。青色申告決算書（損益計算書・月別売上・貸借対照表）の項目名・並びに合わせているので、e-Taxや会計ソフトに上から写せます。');
+  lines.push('※金額は税込です。青色申告特別控除・専従者給与などは含んでいません。');
+  lines.push('');
+  lines.push('【損益計算書】');
+  lines.push('売上（収入）金額：'+yenF(salesTotal));
+  lines.push('　お客様購入分：'+yenF(customerTotal)+'（注文'+customerCount+'件＋支払い済み追加請求）');
+  lines.push('　取引先販売分：'+yenF(tradeTotal)+'（'+tradeCount+'件）');
+  lines.push('売上原価');
+  lines.push('期首棚卸高：'+numOrUnrecorded(opening)+(opening==null?'（棚卸し欄で記録してください）':''));
+  lines.push('仕入金額：'+yenF(purchaseUsed));
+  lines.push('　内訳：レシート保管の仕入 '+yenF(receipts.purchase.total)+'（'+receipts.purchase.count+'件）'
+    +'／棚卸し欄の仕入合計 '+(recordedPurchase==null?'未記録':yenF(recordedPurchase)));
+  lines.push('期末棚卸高：'+numOrUnrecorded(closing)
+    +(closingProvisional?'（自動記録・未確認。棚卸し欄で目視確認して確定してください）':'')
+    +(closing==null?'（棚卸し欄で記録してください）':''));
+  lines.push('差引原価（期首棚卸高＋仕入金額−期末棚卸高）：'
+    +(costOfSales==null?'未記録（期首・期末の記録がそろうと計算できます）':yenF(costOfSales)));
+  lines.push('差引金額（売上−差引原価）：'
+    +(grossProfit==null?'未記録':yenF(grossProfit)));
+  lines.push('経費（科目別・決算書の並び順）');
+  if(expenses.length) for(const x of expenses)
+    lines.push('　'+x.label+'：'+yenF(x.amount)+(x.note?'（'+x.note+'）':'')
+      +(x.label==='支払手数料'?' ※決算書の空欄科目に「支払手数料」と書いて入れてください':''));
+  else lines.push('　（経費の記録はありません）');
+  lines.push('経費計：'+yenF(expenseTotal));
+  lines.push('所得金額の目安（差引金額−経費計）：'
+    +(incomeEstimate==null?'未記録（期首・期末の記録がそろうと計算できます）':yenF(incomeEstimate)));
+  lines.push('');
+  lines.push('【月別売上（決算書の月別売上欄用）】');
+  lines.push('月／お客様購入分／取引先販売分／合計');
+  for(const m of months)
+    lines.push('　'+Number(m.month.slice(5,7))+'月：'+yenF(m.customer)+'／'+yenF(m.trade)+'／'+yenF(m.total));
+  lines.push('　計：'+yenF(customerTotal)+'／'+yenF(tradeTotal)+'／'+yenF(salesTotal));
+  lines.push('');
+  lines.push('【貸借対照表の元になる数字（'+yearEnd+'時点・分かる範囲）】');
+  for(const x of balanceSheet)
+    lines.push('　'+x.label+'：'+(x.amount==null?'未記録':yenF(x.amount))+'（'+x.note+'）');
+  lines.push('　※期首（'+year+'年1月1日）の棚卸資産は期首棚卸高 '+numOrUnrecorded(opening)+' です。その他の期首残高は前年の決算書から写してください。');
+  lines.push('');
+  lines.push('【根拠・注意】');
+  lines.push('・お客様購入分：支払い済み注文（店頭＋オンライン、支払い日の日本時間で集計、送料・梱包料・消費税込み、ポイント利用分は差し引いた実際に受け取る額）＋支払い済み追加請求。');
+  lines.push('・取引先販売分：取引先販売記録の日付で集計。');
+  lines.push('・仕入金額の根拠：'+purchaseSource+'。');
+  lines.push('・期首棚卸高・期末棚卸高：棚卸し・在庫金額欄の'+year+'年の記録。');
+  lines.push('・経費：レシート保管（備品・送料）の購入日が'+year+'年の分を科目に振り分けたもの＋決済手数料（'+feeSource+'）。科目はレシート登録時に選べます。選んでいない分は、送料は荷造運賃、備品は品目・用途の言葉（交通費・駐車場など）から自動で振り分け、それ以外は消耗品費にしています。');
+  lines.push('・貸借対照表：現金はレジ現金記録、棚卸資産は期末棚卸高、売掛金は未払い注文・追加請求、預り金はポイント残高から出しています。預金・未払金・元入金などはこのサイトでは分からないため未記録です。');
+  if(excludedCount) lines.push('・キャンセル・未払い・返金済みの注文 '+excludedCount+'件（'+yenF(excludedTotal)+'）は売上に入れていません。');
+  if(undated.count) lines.push('・購入日が入っていないレシート '+undated.count+'件（'+yenF(undated.total)+'）は、年が分からないためこのまとめに入れていません。購入日を入れると入ります。');
+  lines.push('・このサイト以外の売上・仕入・経費（現金払いの交通費など）は含まれていません。ある場合は別に足してください。');
+  lines.push('・お客様の氏名・住所・電話・メールは入れていません。');
+  return {year,shopName,salesTotal,customerTotal,customerCount,tradeTotal,tradeCount,months,
+    opening,purchaseUsed,recordedPurchase,receiptPurchase:receipts.purchase,
+    closing,closingProvisional,costOfSales,grossProfit,
+    expenses,expenseTotal,incomeEstimate,fees,feeSource,balanceSheet,
+    receipts,undated,excludedCount,excludedTotal,text:lines.join('\n')};
+}
+route('GET', '/api/admin/tax-summary', async (req, res) => {
+  if (!needOwner(req, res)) return;
+  const year=parseInt(new URL(req.url,'http://localhost').searchParams.get('year'),10);
+  if(!(year>=2000&&year<=2100)) return send(res,400,{ok:false,error:'年を指定してください'});
+  const summary=await taxSummary(year);
+  send(res,200,{ok:true,year,summary,text:summary.text});
 });
 
 /* §200 売上コピー（全部入り・オーナーのみ） */
