@@ -864,6 +864,7 @@ function defaultDB() {
     purchaseReceipts: [], inquiries: [], additionalCharges: [], // 追加請求（注文への追加分請求。公開APIには出さない） // お問い合わせ・店舗からのメッセージ（サイト内完結・メール送信なし。公開APIには出さない） // レシート保管（仕入／備品。店舗管理のみ。公開API・お客様画面には出さない）
     inventoryRecords: [], // §195 棚卸し記録（年ごとの期首・期末在庫額・仕入合計・内訳。オーナーのみ・公開APIに出さない）
     tradeSales: [], // §196 取引先販売記録（横流し先の店名・許可番号・品目・数量・金額。オーナーのみ・公開APIに出さない）
+    tradeShops: [], // §196改良 取引先の店の登録（店名・許可番号・備考。オーナーのみ・公開APIに出さない）
     shelves: [], // §198 保管場所の登録（棚・ケースとそのバーコード。管理のみ・公開APIに出さない）
     coupons: [], couponUsages: [], // クーポン（バーコードK…）と使用履歴（§163。公開APIには出さない）
     lotteryCampaigns: [], lotteryDraws: [], lotteryTickets: [], // 店頭抽選キャンペーン・応募履歴・ランダム発行番号（§164・§165）
@@ -8974,9 +8975,10 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.settings.label72295 = { offsetX: 0, offsetY: 0, start: 1 }; // ラベル調整も初期値に戻す
   for (const p of (db.products||[])) { p.storageLocation=''; p.storageCase=''; p.storageShelfId=''; p.storageCaseId=''; } /* §197・§198 譲渡リセットで保管場所も消す */
   db.shelves=[]; if(db.settings){db.settings.shelfBarcodeSeq=0;db.settings.caseBarcodeSeq=0;} /* §198 棚・ケース登録も消す */
+  db.tradeShops=[]; /* §196改良 譲渡リセットで取引先の店の登録も消す */
   for (const r of (db.inventoryRecords||[])) delete r.checkState; /* §197 棚卸しチェック状態も消す */
   if (wipe) {
-    db.products = []; db.orders = []; db.members = []; db.inventoryRecords = []; db.tradeSales = []; db.shelves = []; /* §195・§196・§198 譲渡リセットで棚卸し・取引先販売・棚登録も消す */ db.pointLedger = []; db.linkActivity = []; db.linkStockMirror = [];
+    db.products = []; db.orders = []; db.members = []; db.inventoryRecords = []; db.tradeSales = []; db.tradeShops = []; db.shelves = []; /* §195・§196・§198 譲渡リセットで棚卸し・取引先販売・店登録・棚登録も消す */ db.pointLedger = []; db.linkActivity = []; db.linkStockMirror = [];
     db.inquiries = []; db.settings.inquirySeq = 0; // お問い合わせ・メッセージも全消去（データ保持モードでは店舗の記録として残る）
     db.additionalCharges = []; db.settings.additionalChargeSeq = 0; // 追加請求も全消去（データ保持モードでは店舗の記録として残る）
     db.auctions = []; db.lotteries = []; db.notices = []; // 抽選・応募も全消去（複製先に引き継がない）
@@ -9088,7 +9090,7 @@ route('POST', '/api/admin/clone-reset', async (req, res) => {
   s.pointEarnRate300Migrated = true; // 残したポイント付与レートを移行で上書きしない
   db.rankTiers = keptRankTiers;
   /* --- 個人・店舗データの消去 --- */
-  db.products = []; db.orders = []; db.purchaseReceipts = []; db.inventoryRecords = []; db.tradeSales = []; db.shelves = []; /* §195・§196・§198 譲渡リセットで棚卸し・取引先販売・棚登録も消す */ db.inquiries = [];
+  db.products = []; db.orders = []; db.purchaseReceipts = []; db.inventoryRecords = []; db.tradeSales = []; db.tradeShops = []; db.shelves = []; /* §195・§196・§198 譲渡リセットで棚卸し・取引先販売・店登録・棚登録も消す */ db.inquiries = [];
   db.lotteries = []; db.auctions = []; db.notices = []; db.additionalCharges = [];
   db.coupons = []; db.couponUsages = []; // クーポンは店舗固有のため複製先に引き継がない（§163）
   db.printJobs = []; db.labelHistory = []; db.markdownHistory = [];
@@ -13206,6 +13208,48 @@ route('POST', '/api/admin/inventory/record-closing', async (req, res) => {
    これは販売側の記録で、§195棚卸しの仕入合計の参考表示には混ぜない。
    在庫数は変えない（記録のみ）。公開API・お客様画面には出さない */
 function ensureTradeSales(){ if(!Array.isArray(db.tradeSales)) db.tradeSales=[]; return db.tradeSales; }
+/* §196改良 取引先の店の登録（店名・許可番号・備考）。
+   記録入力で選ぶと店名と許可番号が自動で入る。店を消しても過去記録は残る */
+function ensureTradeShops(){ if(!Array.isArray(db.tradeShops)) db.tradeShops=[]; return db.tradeShops; }
+function tradeShopView(sh){
+  return {id:sh.id,name:sh.name||'',licenseNumber:sh.licenseNumber||'',memo:sh.memo||'',
+    createdAt:sh.createdAt||null,updatedAt:sh.updatedAt||null};
+}
+function tradeShopsView(){
+  return ensureTradeShops().map(tradeShopView)
+    .sort((a,b)=>String(a.name).localeCompare(String(b.name),'ja'));
+}
+/* 品目候補の照合用：ひらがな→カタカナ、全角半角・大文字小文字を吸収する。
+   「ひ」と打っても「ヒ」で始まる品目・商品が候補に出る */
+function kanaNormalize(v){
+  return String(v||'').normalize('NFKC').toLowerCase()
+    .replace(/[ぁ-ゖ]/g,c=>String.fromCharCode(c.charCodeAt(0)+0x60))
+    .replace(/\s+/g,'');
+}
+function tradeItemSuggestions(q){
+  const nq=kanaNormalize(q);
+  if(!nq) return [];
+  const found=new Map(); /* 正規化した名前 -> {name,productId,count,lastAt,starts} */
+  const add=(name,productId,at)=>{
+    name=String(name||'').trim().slice(0,200);
+    if(!name) return;
+    const key=kanaNormalize(name);
+    if(!key.includes(nq)) return;
+    const cur=found.get(key);
+    if(cur){ cur.count++; if(productId&&!cur.productId)cur.productId=productId;
+      if(String(at||'')>String(cur.lastAt||''))cur.lastAt=at||''; }
+    else found.set(key,{name,productId:productId||'',count:1,lastAt:at||'',
+      starts:key.startsWith(nq)?1:0});
+  };
+  for(const r of ensureTradeSales())
+    for(const x of tradeSaleItems(r)) add(x.name,x.productId,r.date||r.createdAt);
+  for(const p of (db.products||[])) add(p.name,p.id,'');
+  return [...found.values()]
+    .sort((a,b)=>b.starts-a.starts||b.count-a.count
+      ||String(b.lastAt).localeCompare(String(a.lastAt))
+      ||a.name.localeCompare(b.name,'ja'))
+    .slice(0,20).map(x=>({name:x.name,productId:x.productId}));
+}
 /* 品目明細：商品選択（productIdで紐付け）＋自由記述の両方、複数商品可。
    旧形式（item/productId/quantity単一）も明細1件として読める */
 function tradeSaleItems(r){
@@ -13227,7 +13271,7 @@ function tradeSaleImageFiles(r){ return receiptImageFiles(r); }
 function tradeSaleView(r){
   const items=tradeSaleItems(r);
   const files=tradeSaleImageFiles(r);
-  return {id:r.id,date:r.date||'',shopName:r.shopName||'',licenseNumber:r.licenseNumber||'',
+  return {id:r.id,date:r.date||'',shopId:r.shopId||'',shopName:r.shopName||'',licenseNumber:r.licenseNumber||'',
     item:tradeSaleItemLabel(r),items,
     productId:(items[0]&&items[0].productId)||r.productId||'',
     quantity:items.reduce((a,x)=>a+x.quantity,0)||Math.max(0,parseInt(r.quantity,10)||0),
@@ -13615,11 +13659,46 @@ route('POST', '/api/admin/shelves/delete', async (req, res) => {
   send(res,200,{ok:true,shelves:shelfRegistryView()});
 });
 
+/* §196改良 品目候補（過去記録＋商品名。1文字でも出る。ひらがな・カタカナ吸収） */
+route('GET', '/api/admin/trade-sales/item-suggestions', async (req, res) => {
+  if (!needOwner(req, res)) return;
+  const q=new URL(req.url,'http://localhost').searchParams.get('q')||'';
+  send(res,200,{ok:true,suggestions:tradeItemSuggestions(q)});
+});
+/* §196改良 取引先の店の登録・編集（オーナーのみ） */
+route('POST', '/api/admin/trade-sales/shops', async (req, res) => {
+  if (!needOwner(req, res)) return;
+  const b=await readBody(req);
+  const name=String(b.name||b.shopName||'').trim().slice(0,100);
+  if(!name) return send(res,400,{ok:false,error:'店名を入れてください'});
+  const licenseNumber=String(b.licenseNumber||'').trim().slice(0,50);
+  const memo=String(b.memo||'').trim().slice(0,500);
+  const list=ensureTradeShops();
+  let shop=b.id?list.find(x=>x.id===b.id):null;
+  if(b.id&&!shop) return send(res,404,{ok:false,error:'登録した店が見つかりません'});
+  if(list.some(x=>x!==shop&&String(x.name||'').trim()===name))
+    return send(res,400,{ok:false,error:'同じ店名が既に登録されています'});
+  const now=new Date().toISOString();
+  if(!shop){ shop={id:uid(),createdAt:now}; list.push(shop); }
+  Object.assign(shop,{name,licenseNumber,memo,updatedAt:now});
+  saveDB();
+  send(res,200,{ok:true,shop:tradeShopView(shop),shops:tradeShopsView()});
+});
+route('POST', '/api/admin/trade-sales/shops/delete', async (req, res) => {
+  if (!needOwner(req, res)) return;
+  const b=await readBody(req);
+  const list=ensureTradeShops();
+  const idx=list.findIndex(x=>x.id===b.id);
+  if(idx<0) return send(res,404,{ok:false,error:'登録した店が見つかりません'});
+  list.splice(idx,1); /* 過去の記録はそのまま残す */
+  saveDB();
+  send(res,200,{ok:true,shops:tradeShopsView()});
+});
 route('GET', '/api/admin/trade-sales', async (req, res) => {
   if (!needOwner(req, res)) return;
   const list=ensureTradeSales().map(tradeSaleView)
     .sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(b.createdAt||'').localeCompare(String(a.createdAt||'')));
-  send(res,200,{ok:true,records:list,totals:tradeSaleTotals(list),
+  send(res,200,{ok:true,records:list,shops:tradeShopsView(),totals:tradeSaleTotals(list),
     products:(db.products||[]).map(p=>({id:p.id,name:p.name||'',stock:productStockTotal(p)}))
       .sort((a,b)=>String(a.name).localeCompare(String(b.name),'ja'))});
 });
@@ -13639,9 +13718,13 @@ route('POST', '/api/admin/trade-sales', async (req, res) => {
   const date=String(b.date||'').trim();
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||Number.isNaN(Date.parse(date+'T00:00:00Z')))
     return send(res,400,{ok:false,error:'日付を入れてください'});
-  const shopName=String(b.shopName||'').trim().slice(0,100);
+  /* 登録済みの店を選んだ場合は店名・許可番号を登録から自動で入れる */
+  const shopId=String(b.shopId||'').trim();
+  const regShop=shopId?ensureTradeShops().find(x=>x.id===shopId):null;
+  if(shopId&&!regShop) return send(res,404,{ok:false,error:'登録した店が見つかりません'});
+  const shopName=(String(b.shopName||'').trim()||(regShop?regShop.name:'')).slice(0,100);
   if(!shopName) return send(res,400,{ok:false,error:'相手の店名を入れてください'});
-  const licenseNumber=String(b.licenseNumber||'').trim().slice(0,50);
+  const licenseNumber=(String(b.licenseNumber||'').trim()||(regShop?regShop.licenseNumber:'')).slice(0,50);
   /* 品目明細：商品を選ぶ・自由に書くの両方、複数可。旧形式の単一品目も受ける */
   let rawItems=Array.isArray(b.items)?b.items.filter(x=>x&&typeof x==='object'):[];
   if(!rawItems.length&&(b.item||b.productId))
@@ -13688,7 +13771,7 @@ route('POST', '/api/admin/trade-sales', async (req, res) => {
     try{ savedFiles=saveReceiptImages('trade-'+rec.id,newImages); }
     catch(e){ return send(res,e.status||400,{ok:false,error:e.message}); }
   }
-  Object.assign(rec,{date,shopName,licenseNumber,items,
+  Object.assign(rec,{date,shopId:regShop?regShop.id:'',shopName,licenseNumber,items,
     item:items.map(x=>x.name+(x.quantity>1?'×'+x.quantity:'')).join('、'),
     productId:items[0].productId||'',
     quantity:items.reduce((a,x)=>a+x.quantity,0),
