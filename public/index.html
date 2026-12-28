@@ -1878,6 +1878,8 @@ tr.memberExact td{background:var(--acc-soft)}
           <label>お礼メッセージ（500文字まで・改行可。空欄で表示なし）</label><textarea id="sThankYou" rows="3" maxlength="500" placeholder="例：ご購入ありがとうございました。またのご利用をお待ちしております。"></textarea>
           <p class="mut">領収書（A4印刷・プリンター送信）・注文完了画面・注文詳細・店頭レシートの下部に表示されます。空欄にすると、どこにも表示されません。</p>
           <label>梱包についてのお知らせ（500文字まで・改行可。空欄で表示なし）</label><textarea id="sPackingNotice" rows="3" maxlength="500" placeholder="例：梱包には、段ボールなどの梱包材を再利用する場合があります。あらかじめご了承ください。"></textarea>
+          <label>年末年始の配送案内（商品ページ・購入手続きに表示。500文字まで・改行可。空欄で表示なし）</label><textarea id="sDeliveryNotice" rows="3" maxlength="500"></textarea>
+          <label>配送案内の表示終了日（この日を過ぎたら自動で消えます）</label><input id="sDeliveryNoticeUntil" type="date">
           <p class="mut">注文画面（注文ボタンの前）・注文詳細・利用規約（第6条 配送）・商品詳細に表示されます。空欄にすると、どこにも表示されません。</p>
           <label>領収書・レシートの店用控え</label>
           <label style="font-weight:400"><input type="checkbox" id="sReceiptStoreCopy" style="width:auto"> 領収書は店用控えも印刷する（1回でお客様用＋店用控えの2枚。初期値は有効）</label>
@@ -2474,6 +2476,7 @@ function thankYouHtml(){const m=thankYouMessageText();return m?`<div class="than
    HTMLはエスケープし、改行はCSS（pre-line）で保持する。空なら何も出さない */
 function packingNoticeText(){const m=pub?(pub.packingNotice!=null?pub.packingNotice:(pub.shop?pub.shop.packingNotice:'')):'';return typeof m==='string'?m.trim():'';}
 function packingNoticeHtml(){const m=packingNoticeText();return m?`<div class="packingNote">${esc(m)}</div>`:'';}
+function deliveryNoticeHtml(){const m=pub&&typeof pub.deliveryNotice==='string'?pub.deliveryNotice.trim():'';return m?`<div class="packingNote">🚚 ${esc(m)}</div>`:'';}
 const fmtDate=s=>s?new Date(s).toLocaleString('ja-JP'):'';
 /* CODE128_START */
 /* Code 128（コードセットB）バーコードの自前エンコーダ。外部CDN・ライブラリは使わない。
@@ -2901,7 +2904,7 @@ async function loadPublic(){
     : 'この店舗ではオンライン決済を行っていません。ご注文後、お支払い方法は店舗からの案内をお待ちください。')
     +'お支払い完了までは在庫は確保されません。売り切れた場合は自動キャンセルとなります。未払いのまま'+Number(pub.unpaidOrderExpiryHours||48)+'時間を過ぎた注文も自動キャンセルとなります。';
   /* 梱包についてのお知らせを注文ボタン前（通常注文・落札分購入手続き）に表示する */
-  document.querySelectorAll('.packingNoteSlot').forEach(el=>el.innerHTML=packingNoticeHtml());
+  document.querySelectorAll('.packingNoteSlot').forEach(el=>el.innerHTML=deliveryNoticeHtml()+packingNoticeHtml());
   /* ログイン中なら自分のランクを取得してから商品を描く（ランク制限の購入可否表示用） */
   if(memberToken&&!myMember){
     try{const r=await api('/api/member/me',{headers:mHead()});myMember=r.member;updateNoticeOrders(r.orders);setCustomerUnreadBadge(r.messageUnreadCount);loadCustomerNotices();}
@@ -3315,7 +3318,7 @@ function showDetail(id,variantId){
     <p class="mut" style="margin:4px 0">状態は人の目で確認しているため、感じ方に個人差があり、実際の状態と異なる場合があります。</p>
     ${packContentsHtml(p)}
     ${p.description?`<p style="white-space:pre-wrap">${esc(p.description)}</p>`:''}
-    ${packingNoticeHtml()}
+    ${deliveryNoticeHtml()}${packingNoticeHtml()}
   </div>
   ${related.length?`<h3>この商品を買った人はこんな商品も</h3>
   <div class="relatedRow">${related.map(r=>`
@@ -10376,7 +10379,7 @@ function renderAdminSettings(){
   const s=adminData.settings;
   $('#sName').value=s.shopName; renderShopIconAdmin(); $('#sHeaderDisplay').value=['logo','logoName','name'].includes(s.headerDisplay)?s.headerDisplay:'logo'; $('#sAddress').value=s.address; $('#sHours').value=s.hours;
   $('#sPhone').value=s.phone||''; $('#sInvoice').value=s.invoiceNumber||'';
-  $('#sLegal').value=s.legal; $('#sThankYou').value=s.thankYouMessage||''; $('#sPackingNotice').value=s.packingNotice||''; $('#sShipFrom').value=s.shipFrom;
+  $('#sLegal').value=s.legal; $('#sThankYou').value=s.thankYouMessage||''; $('#sPackingNotice').value=s.packingNotice||''; $('#sDeliveryNotice').value=s.deliveryNotice||''; $('#sDeliveryNoticeUntil').value=s.deliveryNoticeUntil||''; $('#sShipFrom').value=s.shipFrom;
   $('#sReceiptStoreCopy').checked=s.receiptStoreCopyEnabled!==false; $('#sRegisterReceiptStoreCopy').checked=s.registerReceiptStoreCopyEnabled===true; $('#sRankingEnabled').checked=s.rankingEnabled!==false; $('#sDeliveryTimeSlotEnabled').checked=s.deliveryTimeSlotEnabled!==false;
   $('#sOrigin').innerHTML=adminData.prefectures.map(p=>`<option ${p===s.originPrefecture?'selected':''}>${p}</option>`).join('');
   $('#sFreeTh').value=s.freeShippingThreshold; $('#sSmallTotalTh').value=Number(s.smallDeliveryTotalQtyThreshold||0); $('#sSizeUpEnabled').checked=s.sizeUpEnabled!==false; $('#sUnpaidExpiryHours').value=Number(s.unpaidOrderExpiryHours||48); $('#sStripeFeeRate').value=(s.stripeFeeRatePercent!=null?s.stripeFeeRatePercent:3.6);
@@ -10585,7 +10588,7 @@ $('#sIconDel').onclick=async()=>{
 };
 $('#sSave').onclick=async()=>{
   try{
-    await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value.trim(),headerDisplay:$('#sHeaderDisplay').value,address:$('#sAddress').value,hours:$('#sHours').value,phone:$('#sPhone').value.trim(),invoiceNumber:$('#sInvoice').value.trim(),legal:$('#sLegal').value,thankYouMessage:$('#sThankYou').value,packingNotice:$('#sPackingNotice').value,receiptStoreCopyEnabled:$('#sReceiptStoreCopy').checked,registerReceiptStoreCopyEnabled:$('#sRegisterReceiptStoreCopy').checked,rankingEnabled:$('#sRankingEnabled').checked,deliveryTimeSlotEnabled:$('#sDeliveryTimeSlotEnabled').checked,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0),smallDeliveryTotalQtyThreshold:Number($('#sSmallTotalTh').value||0),sizeUpEnabled:$('#sSizeUpEnabled').checked,unpaidOrderExpiryHours:Number($('#sUnpaidExpiryHours').value||48),stripeFeeRatePercent:Number($('#sStripeFeeRate').value||0),taxMode:$('#sTaxMode').value,pointsEnabled:$('#sPointsEnabled').checked,pointEarnAmount:Number($('#sPointEarnAmount').value||0),pointEarnPoints:Number($('#sPointEarnPoints').value||0),onlinePointsEarnEnabled:$('#sOnlinePointsEarn').checked,onlinePointsRedeemEnabled:$('#sOnlinePointsRedeem').checked,pointRedeemMin:Number($('#sPointRedeemMin').value||0),pointRedeemMaxPercent:Number($('#sPointRedeemMaxPercent').value||0)})});
+    await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value.trim(),headerDisplay:$('#sHeaderDisplay').value,address:$('#sAddress').value,hours:$('#sHours').value,phone:$('#sPhone').value.trim(),invoiceNumber:$('#sInvoice').value.trim(),legal:$('#sLegal').value,thankYouMessage:$('#sThankYou').value,packingNotice:$('#sPackingNotice').value,deliveryNotice:$('#sDeliveryNotice').value,deliveryNoticeUntil:$('#sDeliveryNoticeUntil').value,receiptStoreCopyEnabled:$('#sReceiptStoreCopy').checked,registerReceiptStoreCopyEnabled:$('#sRegisterReceiptStoreCopy').checked,rankingEnabled:$('#sRankingEnabled').checked,deliveryTimeSlotEnabled:$('#sDeliveryTimeSlotEnabled').checked,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0),smallDeliveryTotalQtyThreshold:Number($('#sSmallTotalTh').value||0),sizeUpEnabled:$('#sSizeUpEnabled').checked,unpaidOrderExpiryHours:Number($('#sUnpaidExpiryHours').value||48),stripeFeeRatePercent:Number($('#sStripeFeeRate').value||0),taxMode:$('#sTaxMode').value,pointsEnabled:$('#sPointsEnabled').checked,pointEarnAmount:Number($('#sPointEarnAmount').value||0),pointEarnPoints:Number($('#sPointEarnPoints').value||0),onlinePointsEarnEnabled:$('#sOnlinePointsEarn').checked,onlinePointsRedeemEnabled:$('#sOnlinePointsRedeem').checked,pointRedeemMin:Number($('#sPointRedeemMin').value||0),pointRedeemMaxPercent:Number($('#sPointRedeemMaxPercent').value||0)})});
     msg('設定を保存しました',1); reloadAdminKeepingPlace(); loadPublic();
   }catch(e){msg(e.message);}
 };
