@@ -1,7 +1,8 @@
 'use strict';
 /* トレカ販売サイト（ECサイト / standalone）— 買取サイトと同じ構成で動作する。
-   決済は Stripe Checkout。シークレットキーは管理画面から設定でき（DBに保存）、
-   環境変数 STRIPE_SECRET_KEY はフォールバックとして使う。
+   決済は管理画面で Stripe／Square を選べる（§186）。オンラインは Stripe Checkout か
+   Square 決済リンク、店頭レジは Stripe Terminal か Square Terminal。キー／トークンは
+   管理画面から設定でき（DBに保存）、環境変数はフォールバックとして使う。
    キーが無い／決済が無効の場合は「注文のみ」モード（注文を受け付け、支払いは店舗からの案内）。
    送料は発送元（兵庫県）から届け先の都道府県（地域区分）ごとに変わる送料表方式。 */
 const http = require('http');
@@ -72,6 +73,108 @@ function stripeTerminalClient() {
 }
 function stripeTerminalConfigured() {
   return !!(db && db.settings.stripeTerminalEnabled === true && db.settings.stripeTerminalReaderId && stripeKeySource().key);
+}
+/* ---- §186 Square 決済（オンライン＝決済リンク／店頭＝Square Terminal） ----
+   管理画面で Stripe／Square を選ぶ（settings.paymentProvider）。選んだ方が
+   オンライン決済と店頭レジのカード払いの両方に使われる。ただし切り替え前に
+   作られた未払い注文・追加請求は、記録された決済方法（payMethod）の方で
+   支払い・検証・返金を続ける（キーは両方保持したまま）。
+   アクセストークンはサーバー側でのみ保持し、末尾4文字以外は返さない。
+   接続先は本番 connect.squareup.com／テスト connect.squareupsandbox.com。
+   環境変数 SQUARE_API_BASE_URL は起動時にだけ読み、ローカル検証用に使う
+   （http は localhost のときだけ許可。Stripe と同じ考え方） */
+const SQUARE_API_BASE_OVERRIDE = (() => {
+  const raw = process.env.SQUARE_API_BASE_URL;
+  if (!raw) return null;
+  try {
+    const u = new URL(raw);
+    const local = ['localhost', '127.0.0.1', '::1'].includes(u.hostname);
+    if (u.protocol !== 'https:' && !(u.protocol === 'http:' && local)) return null;
+    return raw.replace(/\/+$/, '');
+  } catch { return null; }
+})();
+function squareTokenSource() {
+  if (db && db.settings.squareAccessToken) return { token: db.settings.squareAccessToken, source: 'admin' };
+  if (process.env.SQUARE_ACCESS_TOKEN) return { token: process.env.SQUARE_ACCESS_TOKEN, source: 'env' };
+  return { token: null, source: null };
+}
+function squareLocationId() {
+  return (db && db.settings.squareLocationId) || process.env.SQUARE_LOCATION_ID || '';
+}
+function squareEnvironment() {
+  return db && db.settings.squareEnvironment === 'sandbox' ? 'sandbox' : 'production';
+}
+function squareApiBase(envOverride) {
+  if (SQUARE_API_BASE_OVERRIDE) return SQUARE_API_BASE_OVERRIDE;
+  return (envOverride || squareEnvironment()) === 'sandbox'
+    ? 'https://connect.squareupsandbox.com' : 'https://connect.squareup.com';
+}
+/* Square API 呼び出し。失敗時は errors[0].detail を message にした Error を投げる */
+function squareApi(method, apiPath, body, opts) {
+  const o = opts || {};
+  const token = o.token || squareTokenSource().token;
+  if (!token) return Promise.reject(new Error('Squareアクセストークンが設定されていません'));
+  const url = new URL(squareApiBase(o.environment) + apiPath);
+  const payload = body === undefined ? null : JSON.stringify(body);
+  const lib = url.protocol === 'http:' ? http : https;
+  return new Promise((resolve, reject) => {
+    const req = lib.request({
+      hostname: url.hostname,
+      port: url.port ? Number(url.port) : (url.protocol === 'http:' ? 80 : 443),
+      path: url.pathname + url.search,
+      method,
+      headers: {
+        Authorization: 'Bearer ' + token,
+        'Square-Version': '2024-10-17',
+        'Content-Type': 'application/json',
+        ...(payload ? { 'Content-Length': Buffer.byteLength(payload) } : {}),
+      },
+      timeout: 20000,
+    }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => {
+        let data = null;
+        try { data = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { data = {}; }
+        if (res.statusCode >= 200 && res.statusCode < 300) return resolve(data);
+        const errs = data && Array.isArray(data.errors) ? data.errors : [];
+        const detail = errs.map((e) => e.detail || e.code || '').filter(Boolean).join('／');
+        const err = new Error(detail || ('Square APIエラー（HTTP ' + res.statusCode + '）'));
+        err.squareStatus = res.statusCode;
+        err.squareErrors = errs;
+        reject(err);
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error('Squareへの接続がタイムアウトしました')));
+    req.on('error', reject);
+    if (payload) req.write(payload);
+    req.end();
+  });
+}
+const squareConfigured = () => !!(squareTokenSource().token && squareLocationId());
+function squareEnabled() {
+  return !!(db && db.settings.squarePaymentsEnabled !== false && squareConfigured());
+}
+function squareTerminalConfigured() {
+  return !!(db && db.settings.squareTerminalEnabled === true && db.settings.squareTerminalDeviceId && squareTokenSource().token);
+}
+/* 選ばれている決済方法（'stripe' | 'square'）。旧データ・不正値は Stripe */
+function paymentProvider() {
+  return db && db.settings.paymentProvider === 'square' ? 'square' : 'stripe';
+}
+const paymentProviderName = (provider) => (provider === 'square' ? 'Square' : 'Stripe');
+/* オンライン決済が使えるか（選んだ方で判定）。stripeEnabled は Stripe 専用のまま残し、
+   注文・追加請求・公開APIはこちらの onlinePaymentEnabled を使う */
+function onlinePaymentEnabled() {
+  return paymentProvider() === 'square' ? squareEnabled() : stripeEnabled();
+}
+/* 店頭レジのカード端末が使えるか（選んだ方で判定） */
+function terminalConfigured() {
+  return paymentProvider() === 'square' ? squareTerminalConfigured() : stripeTerminalConfigured();
+}
+const TERMINAL_PAYMENT_METHOD_SQUARE = 'Square Terminal（カード）';
+function terminalPaymentMethodLabel() {
+  return paymentProvider() === 'square' ? TERMINAL_PAYMENT_METHOD_SQUARE : TERMINAL_PAYMENT_METHOD;
 }
 
 const ORDER_STATUSES = ['注文受付', '支払い済み', '発送済み', '完了', 'キャンセル'];
@@ -694,6 +797,13 @@ function defaultDB() {
       stripeTerminalEnabled: false, // Stripe Terminal（店頭カード決済・S700等）の有効／無効
       stripeTerminalReaderId: '',  // 登録済みリーダーのID（tmr_…。サーバー側のみ保持）
       stripeTerminalLocationId: '', // リーダーの所在地ID（tml_…）
+      paymentProvider: 'stripe', // §186 決済方法の選択（'stripe' | 'square'。オンライン・店頭レジ共通）
+      squareAccessToken: '',     // Square アクセストークン（サーバー側のみ保持）
+      squareLocationId: '',      // Square 店舗（ロケーション）ID
+      squareEnvironment: 'production', // 'production'（本番）| 'sandbox'（テスト）
+      squarePaymentsEnabled: true, // Square決済の有効／無効
+      squareTerminalEnabled: false, // Square Terminal（店頭カード決済）の有効／無効
+      squareTerminalDeviceId: '',   // ペアリング済み Square Terminal のデバイスID
       adminPassHash: null, orderSeq: 0, memberSeq: 0, // 会員番号の連番カウンタ（退会しても戻さない）
       productBarcodeSeq: 0, // 商品バーコードの連番カウンタ（商品を削除しても戻さない）
       couponBarcodeSeq: 0, // クーポンバーコード（K…）の連番カウンタ（削除しても戻さない・§163）
@@ -830,9 +940,14 @@ function loadDB() {
         createdAt: typeof c.createdAt === 'string' ? c.createdAt : new Date(0).toISOString(),
         paidAt: status === 'paid' && typeof c.paidAt === 'string' ? c.paidAt : null,
         cancelledAt: status === 'cancelled' && typeof c.cancelledAt === 'string' ? c.cancelledAt : null,
-        payMethod: status === 'paid' && ['stripe', 'manual'].includes(c.payMethod) ? c.payMethod : null,
+        payMethod: status === 'paid' && ['stripe', 'square', 'manual'].includes(c.payMethod) ? c.payMethod : null,
+        payProvider: ['stripe', 'square'].includes(c.payProvider) ? c.payProvider : null,
         stripeSessionId: typeof c.stripeSessionId === 'string' && c.stripeSessionId ? c.stripeSessionId : null,
         stripePaymentIntentId: typeof c.stripePaymentIntentId === 'string' && c.stripePaymentIntentId ? c.stripePaymentIntentId : null,
+        squarePaymentLinkId: typeof c.squarePaymentLinkId === 'string' && c.squarePaymentLinkId ? c.squarePaymentLinkId : null,
+        squareOrderId: typeof c.squareOrderId === 'string' && c.squareOrderId ? c.squareOrderId : null,
+        squarePaymentId: typeof c.squarePaymentId === 'string' && c.squarePaymentId ? c.squarePaymentId : null,
+        squarePaymentLinkUrl: typeof c.squarePaymentLinkUrl === 'string' && c.squarePaymentLinkUrl ? c.squarePaymentLinkUrl : null,
         messageThreadId: typeof c.messageThreadId === 'string' && c.messageThreadId ? c.messageThreadId : null,
         // オンライン追加請求のポイント付与記録（旧請求は対象外として補完する）
         onlinePointsEligible: c.onlinePointsEligible === true,
@@ -933,6 +1048,14 @@ function loadDB() {
     if (typeof db.settings.stripeTerminalEnabled !== 'boolean') db.settings.stripeTerminalEnabled = false;
     if (typeof db.settings.stripeTerminalReaderId !== 'string' || (db.settings.stripeTerminalReaderId && !/^tmr_[A-Za-z0-9]+$/.test(db.settings.stripeTerminalReaderId))) db.settings.stripeTerminalReaderId = '';
     if (typeof db.settings.stripeTerminalLocationId !== 'string' || (db.settings.stripeTerminalLocationId && !/^tml_[A-Za-z0-9]+$/.test(db.settings.stripeTerminalLocationId))) db.settings.stripeTerminalLocationId = '';
+    // §186 Square 設定は後から追加した項目。旧データ・不正値は未設定・Stripe選択にする
+    if (!['stripe', 'square'].includes(db.settings.paymentProvider)) db.settings.paymentProvider = 'stripe';
+    if (typeof db.settings.squareAccessToken !== 'string') db.settings.squareAccessToken = '';
+    if (typeof db.settings.squareLocationId !== 'string') db.settings.squareLocationId = '';
+    if (!['production', 'sandbox'].includes(db.settings.squareEnvironment)) db.settings.squareEnvironment = 'production';
+    if (typeof db.settings.squarePaymentsEnabled !== 'boolean') db.settings.squarePaymentsEnabled = true;
+    if (typeof db.settings.squareTerminalEnabled !== 'boolean') db.settings.squareTerminalEnabled = false;
+    if (typeof db.settings.squareTerminalDeviceId !== 'string') db.settings.squareTerminalDeviceId = '';
     let migrated = false;
     // セッション有効期限（30日）：期限が無い旧セッションは作成時刻＋30日で補完し、期限切れは破棄する
     const nowMs = Date.now();
@@ -1142,6 +1265,12 @@ function loadDB() {
       if (o.stripeSessionId === undefined) { o.stripeSessionId = null; migrated = true; }
       if (o.stripePaymentIntentId === undefined) { o.stripePaymentIntentId = null; migrated = true; }
       if (o.stripeRefundId === undefined) { o.stripeRefundId = null; migrated = true; }
+      // §186 Square の記録は後から追加した項目。旧注文は未記録で補完する
+      if (o.squarePaymentLinkId === undefined) { o.squarePaymentLinkId = null; migrated = true; }
+      if (o.squareOrderId === undefined) { o.squareOrderId = null; migrated = true; }
+      if (o.squarePaymentId === undefined) { o.squarePaymentId = null; migrated = true; }
+      if (o.squarePaymentLinkUrl === undefined) { o.squarePaymentLinkUrl = null; migrated = true; }
+      if (o.squareRefundId === undefined) { o.squareRefundId = null; migrated = true; }
       if (o.paidAt === undefined) { o.paidAt = null; migrated = true; }
       if (o.deliveryMethodId === undefined) { o.deliveryMethodId = null; migrated = true; }
       if (o.deliveryMethodName === undefined) { o.deliveryMethodName = ''; migrated = true; }
@@ -1533,9 +1662,9 @@ function staffForbidden(method,path,actor){
   if(method==='DELETE') return true; /* 削除系はすべてオーナーのみ */
   if(/^\/api\/admin\/(staff|change-password|transfer-reset|duplicate-reset|clone-reset|selective-delete|maintenance|security)(\/|$)/.test(path)) return true;
   if(/^\/(api\/admin)\/(settings|rank-tiers|shop-icon)(\/|$)/.test(path)&&method!=='GET') return true;
-  if(/^\/api\/admin\/(email|link|stripe|cloudprnt|cash-register)(\/|$)/.test(path)){
+  if(/^\/api\/admin\/(email|link|stripe|square|payment|cloudprnt|cash-register)(\/|$)/.test(path)){
     /* 日常業務（印刷・レジ開く・金種記録・連携在庫の公開切替）は可、設定・キーは不可 */
-    if(method==='GET') return /^\/api\/admin\/(email|link|stripe)(\/|$)/.test(path);
+    if(method==='GET') return /^\/api\/admin\/(email|link|stripe|square|payment)(\/|$)/.test(path);
     /* §170 バグ点検：日常業務でもスタッフ権限（印刷／レジ）が無ければ止める。
        以前はここで無条件に通していたため、権限を外したスタッフでも
        API直接で印刷・ドロワー開放・金種記録ができてしまった */
@@ -2319,9 +2448,14 @@ function orderStockShortage(order) {
    失敗しても業務は止めない（ベストエフォート）。既に支払われていた場合は
    検証API側で返金処理に倒す */
 function expireOrderStripeSessionQuiet(order) {
-  const stripe = stripeClient();
-  if (!stripe || !order.stripeSessionId) return;
-  stripe.checkout.sessions.expire(order.stripeSessionId).catch(() => {});
+  const stripe = stripeClientForKey(stripeKeySource().key);
+  if (stripe && order.stripeSessionId) {
+    stripe.checkout.sessions.expire(order.stripeSessionId).catch(() => {});
+  }
+  // §186 Square 決済リンクも無効化する（自動キャンセル後の支払い防止）
+  if (order.squarePaymentLinkId && squareTokenSource().token) {
+    squareApi('DELETE', '/v2/online-checkout/payment-links/' + encodeURIComponent(order.squarePaymentLinkId)).catch(() => {});
+  }
 }
 /* 未払い注文の強制キャンセル（売り切れ／支払い期限切れ）。
    在庫を減らしていた注文（旧方式の残り等）は戻し、お客様へメッセージを送る。
@@ -2947,6 +3081,7 @@ function additionalChargeCustomerView(c) {
     amount: yen(c.amount), reason: c.reason || '', status: c.status,
     createdAt: c.createdAt, paidAt: c.paidAt || null, cancelledAt: c.cancelledAt || null,
     payMethod: c.payMethod || null,
+    payProvider: c.payProvider || null,
     pointsGranted: Number(c.pointsGranted) > 0 && !c.pointsGrantRevokedAt ? Number(c.pointsGranted) : 0,
   };
 }
@@ -2957,6 +3092,8 @@ function additionalChargeAdminView(c) {
     memberId: c.memberId || null,
     stripeSessionId: c.stripeSessionId || null,
     stripePaymentIntentId: c.stripePaymentIntentId || null,
+    squareOrderId: c.squareOrderId || null,
+    squarePaymentId: c.squarePaymentId || null,
     messageThreadId: c.messageThreadId || null,
   };
 }
@@ -3026,6 +3163,10 @@ function orderPublic(o) {
   delete c.stripeSessionId;
   delete c.stripePaymentIntentId;
   delete c.stripeRefundId;
+  delete c.squarePaymentLinkId;
+  delete c.squareOrderId;
+  delete c.squarePaymentLinkUrl;
+  delete c.squareRefundId;
   delete c.refundError; // 返金失敗の詳細は店舗管理向け（お客様には要返金の有無だけ出す）
   delete c.packedAt; // 梱包済みは管理画面だけの作業メモ（マイページ・注文照会・公開APIには出さない）
   delete c.salesRecordPrintedAt;
@@ -3040,6 +3181,8 @@ function orderAdminView(o) {
   const c = { ...o };
   enrichOrderPackDetails(c,true); // 福袋・オリパの中身明細＋還元率（店側だけ）
   delete c.stripeSessionId;
+  delete c.squarePaymentLinkId;
+  delete c.squarePaymentLinkUrl;
   c.paymentDeadlineAt = paymentDeadlineAt(o);
   // 紐付いた送料レシート（店舗管理のみ。注文ごとの発送実費が見えるように）
   const srs = o.channel === 'store' ? [] : shippingReceiptsOfOrder(o.id);
@@ -4079,7 +4222,7 @@ function orderPaymentLabel(o) {
   if (o.channel === 'store') return o.paymentMethod || '現金';
   if (o.payMethod === 'points') return 'ポイント払い';
   if (o.payMethod === 'coupon') return 'クーポン割引で0円';
-  return o.payMethod === 'stripe' ? 'クレジットカード払い' : '銀行振込等';
+  return ['stripe', 'square'].includes(o.payMethod) ? 'クレジットカード払い' : '銀行振込等';
 }
 function orderMemberNumberOf(o) {
   if (o.memberNumber) return o.memberNumber;
@@ -6135,7 +6278,8 @@ route('GET', '/api/public', async (req, res) => {
     unpaidOrderExpiryHours: unpaidOrderExpiryHours(), // 未払い注文の支払い期限（注文画面の注意書き用）
     prefectures: PREFECTURES,
     areas: AREAS,
-    stripeEnabled: stripeEnabled(),
+    stripeEnabled: onlinePaymentEnabled(), // 互換用（選んだ決済方法で判定）
+    paymentEnabled: onlinePaymentEnabled(), paymentProvider: paymentProvider(),
     points: pointSettingsView(), // ポイント設定のみ（残高は含めない。獲得予定・利用条件の表示用）
     memberRegisterEmailVerify: regVerifyActive(), // 会員登録時に認証コードを送るか（登録画面の案内表示用）
     rankingEnabled: rankingEnabled(), // ランキングページを表示するか（メニューの表示切替用）
@@ -7824,7 +7968,7 @@ route('POST', '/api/orders', async (req, res) => {
      送料・梱包料金は対象に含めない */
   const pointsEarnBase = discountedInclBase + discountedExclBase + Math.floor(discountedExclBase / 10);
   const orderTotal = Math.max(0, subtotal - couponDiscount - pointsUsed + shippingFee + packingFee + taxAmount);
-  if ((pointsUsed + pointsOnlyPoints + couponDiscount) > 0 && stripeEnabled() && orderTotal > 0 && orderTotal < 50) {
+  if ((pointsUsed + pointsOnlyPoints + couponDiscount) > 0 && onlinePaymentEnabled() && orderTotal > 0 && orderTotal < 50) {
     return send(res, 400, { ok: false, error: 'カード決済は50円からです。使用ポイントを減らして合計を50円以上にするか、クーポン・ポイントで全額（送料・梱包料金含む）をお支払いください' });
   }
   db.settings.orderSeq += 1;
@@ -7848,8 +7992,8 @@ route('POST', '/api/orders', async (req, res) => {
     status: '注文受付',
     payMethod: (orderTotal === 0 && (pointsUsed + pointsOnlyPoints) > 0) ? 'points'
       : (orderTotal === 0 && couponDiscount > 0) ? 'coupon'
-      : (stripeEnabled() ? 'stripe' : 'order-only'),
-    paid: false, paidAt: null, stripeSessionId: null, stockDeducted: false,
+      : (onlinePaymentEnabled() ? paymentProvider() : 'order-only'),
+    paid: false, paidAt: null, stripeSessionId: null, squarePaymentLinkId: null, squareOrderId: null, squarePaymentId: null, squarePaymentLinkUrl: null, squareRefundId: null, stockDeducted: false,
     cancelReason: '', cancelledAt: null, autoCancelled: false,
     refundRequired: false, refundError: '', refundedAt: null,
     packedAt: null, // 梱包済み日時（管理画面だけの作業メモ。お客様には出さない）
@@ -7890,16 +8034,14 @@ route('POST', '/api/orders', async (req, res) => {
       if (a && !auctionActiveOrder(a)) { a.orderId = order.id; saveDB(); }
     }
   }
-  const resp = { ok: true, number: order.number, order: orderPublic(order), stripeEnabled: stripeEnabled() };
-  // Stripe有効時は、注文確定と同時に Checkout セッションを作成して決済URLを返す
-  // （画面側はこのURLへ自動で遷移し、お客様がボタンを押す必要はない）。
-  // セッション作成に失敗しても注文自体は残し、理由（checkoutError）を返して、
+  const resp = { ok: true, number: order.number, order: orderPublic(order), stripeEnabled: onlinePaymentEnabled(), paymentEnabled: onlinePaymentEnabled(), paymentProvider: paymentProvider() };
+  // 決済有効時は、注文確定と同時に決済ページ（Stripe Checkout／Square決済リンク）を
+  // 作成して決済URLを返す（画面側はこのURLへ自動で遷移し、お客様がボタンを押す必要はない）。
+  // 作成に失敗しても注文自体は残し、理由（checkoutError）を返して、
   // 完了画面の「支払いに進む」ボタンから後で支払えるようにする
-  const stripe = order.total > 0 ? stripeClient() : null;
-  if (stripe) {
+  if (order.total > 0 && onlinePaymentEnabled()) {
     try {
-      const session = await createCheckoutSession(stripe, reqOrigin(req), order);
-      resp.checkoutUrl = session.url;
+      resp.checkoutUrl = await createOrderCheckoutUrl(reqOrigin(req), order);
     } catch (e) {
       resp.checkoutError = '決済の開始に失敗しました：' + e.message;
     }
@@ -7919,10 +8061,81 @@ route('POST', '/api/orders/lookup', async (req, res) => {
   for (const t of threads) t.customerUnread = false;
   if (messageUnreadCount) saveDB();
   send(res, 200, {
-    ok: true, order: orderPublic(o), stripeEnabled: stripeEnabled(),
+    ok: true, order: orderPublic(o), stripeEnabled: onlinePaymentEnabled(), paymentEnabled: onlinePaymentEnabled(), paymentProvider: paymentProvider(),
     messages: threads.map(inquiryCustomerView), messageUnreadCount,
   });
 });
+/* §186 Square 決済リンクを作成し、注文にリンクID・Square注文ID・URLを記録する。
+   金額は注文の総合計（税込）をそのまま請求する。支払い後は redirect_url へ戻り、
+   検証APIが Square 注文を取得して支払い済みか確認する（Webhookは使わない） */
+async function createSquarePaymentLink(origin, name, amount, redirectPath, paymentNote) {
+  const data = await squareApi('POST', '/v2/online-checkout/payment-links', {
+    idempotency_key: crypto.randomUUID(),
+    quick_pay: {
+      name: String(name).slice(0, 255),
+      price_money: { amount: yen(amount), currency: 'JPY' },
+      location_id: squareLocationId(),
+    },
+    checkout_options: { redirect_url: origin + redirectPath },
+    payment_note: String(paymentNote || '').slice(0, 500),
+  });
+  const link = data && data.payment_link;
+  if (!link || !link.url) throw new Error('Square決済リンクを作成できませんでした');
+  return link;
+}
+/* Square 注文を取得し、支払い済みか判定する。支払い前は DRAFT、支払い後は
+   OPEN／COMPLETED になり tenders に支払いが入る。金額・通貨も照合する */
+async function squareOrderPayment(squareOrderId, expectedAmount) {
+  const data = await squareApi('GET', '/v2/orders/' + encodeURIComponent(squareOrderId));
+  const order = data && data.order;
+  if (!order) return { paid: false, order: null, paymentId: null };
+  const tenders = Array.isArray(order.tenders) ? order.tenders : [];
+  const tenderTotal = tenders.reduce((sum, t) => sum + yen(t.amount_money && t.amount_money.amount), 0);
+  const totalOk = !order.total_money || yen(order.total_money.amount) === yen(expectedAmount);
+  const paid = ['OPEN', 'COMPLETED'].includes(order.state) && tenderTotal >= yen(expectedAmount) && totalOk;
+  const paymentId = tenders.length ? (tenders[0].payment_id || tenders[0].id || null) : null;
+  return { paid, order, paymentId };
+}
+/* Square へ返金する（売り切れキャンセル・店頭販売取消）。返金IDを返す */
+async function squareRefund(paymentId, amount, idempotencyKey) {
+  const data = await squareApi('POST', '/v2/refunds', {
+    idempotency_key: idempotencyKey,
+    payment_id: paymentId,
+    amount_money: { amount: yen(amount), currency: 'JPY' },
+    reason: 'requested_by_customer',
+  });
+  const refund = data && data.refund;
+  if (!refund || !refund.id) throw new Error('Square返金を作成できませんでした');
+  return refund;
+}
+async function createSquareOrderCheckout(origin, o) {
+  const link = await createSquarePaymentLink(
+    origin,
+    (db.settings.shopName || 'カードショップ') + ' 注文 ' + o.number,
+    o.total,
+    '/?paid=1&number=' + encodeURIComponent(o.number) + '&provider=square',
+    '注文番号 ' + o.number);
+  o.squarePaymentLinkId = link.id || null;
+  o.squareOrderId = link.order_id || null;
+  o.squarePaymentLinkUrl = link.url;
+  saveDB();
+  return link.url;
+}
+/* 注文の決済URLを作る（記録された決済方法の方で作る。切り替え前の未払い注文は
+   元の方法のまま支払える） */
+async function createOrderCheckoutUrl(origin, o) {
+  const provider = ['stripe', 'square'].includes(o.payMethod) ? o.payMethod : paymentProvider();
+  if (provider === 'square') {
+    if (!squareEnabled() && !(squareTokenSource().token && squareLocationId())) throw new Error('Square決済が設定されていません');
+    o.payMethod = 'square';
+    return createSquareOrderCheckout(origin, o);
+  }
+  const stripe = stripeClientForKey(stripeKeySource().key);
+  if (!stripe) throw new Error('Stripe決済が設定されていません');
+  o.payMethod = 'stripe';
+  const session = await createCheckoutSession(stripe, origin, o);
+  return session.url;
+}
 /* Stripe Checkout セッションを作成し、注文にセッションIDを記録する。
    注文確定時の自動遷移（POST /api/orders）と、完了画面・注文状況確認からの
    手動の支払い開始（POST /api/orders/checkout）で共用する */
@@ -7990,28 +8203,25 @@ async function createCheckoutSession(stripe, origin, o) {
    強制キャンセルする。返金に失敗したら注文に「要返金」フラグを立てて
    管理画面で分かるようにし、在庫はマイナスにしない。
    戻り値：{ paid, cancelled, refunded, refundRequired } */
-async function settlePaidOrderSession(stripe, o, session) {
+/* 支払い済み注文の確定処理の共通部（§186 Stripe／Square 共用）。
+   doRefund は返金IDを返す非同期関数、refundField は記録先（stripeRefundId／squareRefundId） */
+async function settlePaidOrder(o, doRefund, refundField) {
   if (o.paid && o.status !== 'キャンセル') {
     return { paid: true, cancelled: false, refunded: false, refundRequired: false };
   }
-  if (o.stripeRefundId) {
+  if (o.stripeRefundId || o.squareRefundId) {
     return { paid: false, cancelled: true, refunded: true, refundRequired: false };
   }
   const shortage = o.stockDeducted ? null : orderStockShortage(o);
   if (o.status === 'キャンセル' || shortage) {
-    // 既に受け取ったお金は返す。返金先はセッションの PaymentIntent
-    const paymentIntentId = typeof session.payment_intent === 'string' ? session.payment_intent : null;
+    // 既に受け取ったお金は返す
     let refund = null;
     let refundError = '';
-    if (paymentIntentId) {
-      try {
-        refund = await stripe.refunds.create(
-          { payment_intent: paymentIntentId, reason: 'requested_by_customer' },
-          { idempotencyKey: 'order-soldout-refund-' + o.id });
-      } catch (e) { refundError = String(e && e.message || e); }
-    } else {
-      refundError = '決済IDが取得できませんでした';
-    }
+    try {
+      const refundId = await doRefund();
+      if (refundId) refund = { id: refundId };
+      else refundError = '決済IDが取得できませんでした';
+    } catch (e) { refundError = String(e && e.message || e); }
     restoreStock(o); // 在庫を減らしていた場合だけ戻す（通常は未払いのため減らしていない）
     restoreOrderPointsUsed(o, '売り切れキャンセル'); // 確保していた利用ポイントを返す
     revokeOnlineOrderPoints(o, '売り切れキャンセル');
@@ -8020,7 +8230,7 @@ async function settlePaidOrderSession(stripe, o, session) {
     o.autoCancelled = true;
     o.cancelledAt = o.cancelledAt || new Date().toISOString();
     if (refund) {
-      o.stripeRefundId = refund.id;
+      o[refundField] = refund.id;
       o.refundedAt = new Date().toISOString();
       o.refundRequired = false;
       o.refundError = '';
@@ -8055,12 +8265,28 @@ emailOrderPaid(o); // メール通知（支払い完了）
   saveDB();
   return { paid: true, cancelled: false, refunded: false, refundRequired: false };
 }
-/* Stripe Checkout セッションの作成（未払い注文のみ）。成功URLに戻った際に検証して支払い済みにする。
+async function settlePaidOrderSession(stripe, o, session) {
+  return settlePaidOrder(o, async () => {
+    const paymentIntentId = typeof session.payment_intent === 'string' ? session.payment_intent : null;
+    if (!paymentIntentId) return null;
+    const refund = await stripe.refunds.create(
+      { payment_intent: paymentIntentId, reason: 'requested_by_customer' },
+      { idempotencyKey: 'order-soldout-refund-' + o.id });
+    return refund.id;
+  }, 'stripeRefundId');
+}
+async function settlePaidOrderSquare(o, paymentId) {
+  if (paymentId) o.squarePaymentId = paymentId;
+  return settlePaidOrder(o, async () => {
+    if (!paymentId) return null;
+    const refund = await squareRefund(paymentId, o.total, 'order-soldout-refund-' + o.id);
+    return refund.id;
+  }, 'squareRefundId');
+}
+/* 決済ページの作成（未払い注文のみ）。成功URLに戻った際に検証して支払い済みにする。
    未払いの間は在庫を確保していないため、支払い開始時点で売り切れていたら
    セッションを作らずに強制キャンセルして理由を返す */
 route('POST', '/api/orders/checkout', async (req, res) => {
-  const stripe = stripeClient();
-  if (!stripe) return send(res, 400, { ok: false, error: 'オンライン決済は現在利用できません' });
   const b = await readBody(req);
   const o = findCustomerOrder(req, b.number, b.phone);
   if (!o) return send(res, 404, { ok: false, error: '注文が見つかりません' });
@@ -8068,36 +8294,55 @@ route('POST', '/api/orders/checkout', async (req, res) => {
   if (yen(o.total) === 0 && orderTotalPointsDeducted(o) > 0 && o.status !== 'キャンセル') {
     return send(res, 400, { ok: false, error: 'この注文はポイントでお支払い済みです', order: orderPublic(o) });
   }
-  // 既に開いているセッションがあれば再利用する（二重の決済リンクで二重に払わせない）。
+  const provider = ['stripe', 'square'].includes(o.payMethod) ? o.payMethod : paymentProvider();
+  const providerReady = provider === 'square'
+    ? !!(squareTokenSource().token && squareLocationId())
+    : !!stripeKeySource().key;
+  if (!providerReady) return send(res, 400, { ok: false, error: 'オンライン決済は現在利用できません' });
+  const settledResponse = (settled) => {
+    if (settled.paid) return send(res, 400, { ok: false, error: 'この注文はお支払い済みです', order: orderPublic(o) });
+    return send(res, 400, {
+      ok: false, cancelled: true, refunded: settled.refunded, refundRequired: settled.refundRequired,
+      error: settled.refunded
+        ? '売り切れのため注文は自動キャンセルとなり、お支払い分は返金手続きを行いました'
+        : '売り切れのため注文は自動キャンセルとなりました。お支払い分は返金手続きを行います',
+      order: orderPublic(o),
+    });
+  };
+  const soldOutResponse = () => {
+    forceCancelUnpaidOrder(o, 'soldout'); saveDB();
+    return send(res, 400, {
+      ok: false, cancelled: true,
+      error: '売り切れのため、注文は自動的にキャンセルとなりました。お支払いは完了していません',
+      order: orderPublic(o),
+    });
+  };
+  // 既に開いている決済ページがあれば再利用する（二重の決済リンクで二重に払わせない）。
   // 既に支払われていた場合はここで確定処理に倒す（売り切れなら返金＋キャンセル）
-  if (o.stripeSessionId) {
+  if (provider === 'stripe' && o.stripeSessionId) {
+    const stripe = stripeClientForKey(stripeKeySource().key);
     try {
       const existing = await stripe.checkout.sessions.retrieve(o.stripeSessionId);
       if (existing && existing.payment_status === 'paid'
         && existing.metadata && existing.metadata.orderId === o.id) {
-        const settled = await settlePaidOrderSession(stripe, o, existing);
-        if (settled.paid) return send(res, 400, { ok: false, error: 'この注文はお支払い済みです', order: orderPublic(o) });
-        return send(res, 400, {
-          ok: false, cancelled: true, refunded: settled.refunded, refundRequired: settled.refundRequired,
-          error: settled.refunded
-            ? '売り切れのため注文は自動キャンセルとなり、お支払い分は返金手続きを行いました'
-            : '売り切れのため注文は自動キャンセルとなりました。お支払い分は返金手続きを行います',
-          order: orderPublic(o),
-        });
+        return settledResponse(await settlePaidOrderSession(stripe, o, existing));
       }
       if (existing && existing.status === 'open' && existing.url && o.status !== 'キャンセル') {
-        // 開いたままのセッションでも、売り切れていたら払わせずにキャンセルする
-        if (!isAuctionOrder(o) && orderStockShortage(o)) {
-          forceCancelUnpaidOrder(o, 'soldout'); saveDB();
-          return send(res, 400, {
-            ok: false, cancelled: true,
-            error: '売り切れのため、注文は自動的にキャンセルとなりました。お支払いは完了していません',
-            order: orderPublic(o),
-          });
-        }
+        if (!isAuctionOrder(o) && orderStockShortage(o)) return soldOutResponse();
         return send(res, 200, { ok: true, url: existing.url });
       }
     } catch (e) { /* 取得できなければ新しいセッションを作る */ }
+  }
+  if (provider === 'square' && o.squareOrderId) {
+    try {
+      const check = await squareOrderPayment(o.squareOrderId, o.total);
+      if (check.paid) return settledResponse(await settlePaidOrderSquare(o, check.paymentId));
+      if (o.squarePaymentLinkUrl && o.status !== 'キャンセル'
+        && check.order && check.order.state === 'DRAFT') {
+        if (!isAuctionOrder(o) && orderStockShortage(o)) return soldOutResponse();
+        return send(res, 200, { ok: true, url: o.squarePaymentLinkUrl });
+      }
+    } catch (e) { /* 取得できなければ新しいリンクを作る */ }
   }
   if (o.status === 'キャンセル') {
     return send(res, 400, {
@@ -8107,33 +8352,44 @@ route('POST', '/api/orders/checkout', async (req, res) => {
     });
   }
   // 支払い時点で在庫が不足していないか再確認する（未払いの間は在庫を確保していないため）。
-  // 売り切れていたら決済セッションを作らず、強制キャンセルしてお客様へ知らせる
-  if (!isAuctionOrder(o) && orderStockShortage(o)) {
-    forceCancelUnpaidOrder(o, 'soldout'); saveDB();
-    return send(res, 400, {
-      ok: false, cancelled: true,
-      error: '売り切れのため、注文は自動的にキャンセルとなりました。お支払いは完了していません',
-      order: orderPublic(o),
-    });
-  }
+  // 売り切れていたら決済ページを作らず、強制キャンセルしてお客様へ知らせる
+  if (!isAuctionOrder(o) && orderStockShortage(o)) return soldOutResponse();
   try {
-    const session = await createCheckoutSession(stripe, reqOrigin(req), o);
-    send(res, 200, { ok: true, url: session.url });
+    const url = await createOrderCheckoutUrl(reqOrigin(req), o);
+    send(res, 200, { ok: true, url });
   } catch (e) {
     send(res, 502, { ok: false, error: '決済の開始に失敗しました：' + e.message });
   }
 });
-/* Stripe の成功URLから戻った際の検証：Webhookは使わず、セッションを取得して支払いを確認する。
-   session_id 自体が推測困難なため、注文番号＋session_id の一致をもって本人の戻りとみなす。
-   支払いの間に売り切れていた場合・既にキャンセルされていた場合は、自動返金して
-   強制キャンセルする（settlePaidOrderSession） */
+/* 決済ページの成功URLから戻った際の検証：Webhookは使わず、決済側へ問い合わせて
+   支払いを確認する。Stripeは session_id、Squareは注文に記録した Square注文ID の
+   一致をもって本人の戻りとみなす。支払いの間に売り切れていた場合・既に
+   キャンセルされていた場合は、自動返金して強制キャンセルする */
 route('POST', '/api/orders/verify-payment', async (req, res) => {
-  const stripe = stripeClient();
-  if (!stripe) return send(res, 400, { ok: false, error: 'オンライン決済は現在利用できません' });
   const b = await readBody(req);
   const o = db.orders.find((x) => x.number === String(b.number || '').trim());
-  if (!o || !b.sessionId || o.stripeSessionId !== b.sessionId) return send(res, 404, { ok: false, error: '決済情報が見つかりません' });
+  if (!o) return send(res, 404, { ok: false, error: '決済情報が見つかりません' });
   try {
+    if (o.payMethod === 'square' || b.provider === 'square') {
+      if (!o.squareOrderId) return send(res, 404, { ok: false, error: '決済情報が見つかりません' });
+      // Squareが戻りURLへ付ける order_id が来た場合は、記録と一致するときだけ進める
+      if (b.squareOrderId && b.squareOrderId !== o.squareOrderId) {
+        return send(res, 404, { ok: false, error: '決済情報が見つかりません' });
+      }
+      const check = await squareOrderPayment(o.squareOrderId, o.total);
+      if (check.paid) {
+        const settled = await settlePaidOrderSquare(o, check.paymentId);
+        return send(res, 200, {
+          ok: true, paid: settled.paid, cancelled: settled.cancelled,
+          refunded: settled.refunded, refundRequired: settled.refundRequired,
+          order: orderPublic(o),
+        });
+      }
+      return send(res, 200, { ok: true, paid: false, cancelled: o.status === 'キャンセル', order: orderPublic(o) });
+    }
+    const stripe = stripeClientForKey(stripeKeySource().key);
+    if (!stripe) return send(res, 400, { ok: false, error: 'オンライン決済は現在利用できません' });
+    if (!b.sessionId || o.stripeSessionId !== b.sessionId) return send(res, 404, { ok: false, error: '決済情報が見つかりません' });
     const session = await stripe.checkout.sessions.retrieve(b.sessionId);
     if (session.payment_status === 'paid' && session.metadata && session.metadata.orderId === o.id) {
       const settled = await settlePaidOrderSession(stripe, o, session);
@@ -8149,13 +8405,17 @@ route('POST', '/api/orders/verify-payment', async (req, res) => {
   }
 });
 
-/* ---- 追加請求（店舗管理：作成・取消・入金確認／お客様：Stripe決済） ---- */
+/* ---- 追加請求（店舗管理：作成・取消・入金確認／お客様：オンライン決済） ---- */
 /* 開いたままのStripeセッションを失効させる（取消・手動入金確認後の二重支払い防止）。
    失敗しても業務は止めない（ベストエフォート） */
 async function expireAdditionalChargeSession(charge) {
-  const stripe = stripeClient();
-  if (!stripe || !charge.stripeSessionId) return;
-  try { await stripe.checkout.sessions.expire(charge.stripeSessionId); } catch {}
+  const stripe = stripeClientForKey(stripeKeySource().key);
+  if (stripe && charge.stripeSessionId) {
+    try { await stripe.checkout.sessions.expire(charge.stripeSessionId); } catch {}
+  }
+  if (charge.squarePaymentLinkId && squareTokenSource().token) {
+    try { await squareApi('DELETE', '/v2/online-checkout/payment-links/' + encodeURIComponent(charge.squarePaymentLinkId)); } catch {}
+  }
 }
 /* 追加請求の作成（店舗管理のみ）。金額は税込・50〜999,999円、理由必須。
    作成と同時に注文紐付けの店舗メッセージを自動送信する（sendMessage=false で止められる） */
@@ -8190,13 +8450,13 @@ route('POST', '/api/admin/orders/:id/additional-charges', async (req, res, p) =>
     memberId: order.memberId || null,
     amount, reason, status: 'unpaid',
     createdAt: new Date().toISOString(), paidAt: null, cancelledAt: null,
-    payMethod: null, stripeSessionId: null, stripePaymentIntentId: null, messageThreadId: null,
+    payMethod: null, payProvider: null, stripeSessionId: null, stripePaymentIntentId: null, squarePaymentLinkId: null, squareOrderId: null, squarePaymentId: null, squarePaymentLinkUrl: null, messageThreadId: null,
     onlinePointsEligible: !!order.memberId, pointsGranted: 0, pointEntryId: null,
     pointsGrantRevokedAt: null, pointsEarnSnapshot: pointsEarnSnapshot(),
   };
   db.additionalCharges.push(charge);
   if (b.sendMessage !== false) {
-    const payNote = stripeEnabled()
+    const payNote = onlinePaymentEnabled()
       ? 'お支払いは、注文詳細（マイページ、または注文状況の確認）の「追加分を支払う」ボタンからカード決済でお願いいたします。'
       : 'お支払い方法は店舗からの案内に従ってください。';
     const t = sendOrderShopMessage(order, `追加請求のお願い（注文番号 ${order.number}）`,
@@ -8213,7 +8473,7 @@ route('POST', '/api/admin/additional-charges/:id/cancel', async (req, res, p) =>
   if (!needAdmin(req, res)) return;
   const charge = ensureAdditionalCharges().find((c) => c.id === p.id);
   if (!charge) return send(res, 404, { ok: false, error: '追加請求が見つかりません' });
-  if (charge.status === 'paid') return send(res, 400, { ok: false, error: '支払い済みの追加請求は取り消せません。返金が必要な場合はStripeダッシュボード等でご対応ください' });
+  if (charge.status === 'paid') return send(res, 400, { ok: false, error: '支払い済みの追加請求は取り消せません。返金が必要な場合は決済サービスのダッシュボード等でご対応ください' });
   if (charge.status === 'cancelled') return send(res, 400, { ok: false, error: 'この追加請求は既に取り消されています' });
   await expireAdditionalChargeSession(charge);
   if (charge.status === 'cancelled') return send(res, 409, { ok: false, code: 'conflict', error: 'この追加請求は既に取り消されています' });
@@ -8249,12 +8509,11 @@ route('POST', '/api/admin/additional-charges/:id/mark-paid', async (req, res, p)
   saveDB();
   send(res, 200, { ok: true, charge: additionalChargeAdminView(charge), order: order ? orderAdminView(order) : null });
 });
-/* 追加請求の Stripe Checkout 開始（お客様本人：会員ログイン、または注文番号＋電話番号）。
+/* 追加請求の決済開始（お客様本人：会員ログイン、または注文番号＋電話番号）。
    金額はサーバー側の請求レコードから取り、クライアント指定は受け付けない。
-   既に開いているセッションがあればそれを再利用し、二重の決済リンクを作らない */
+   既に開いている決済ページがあればそれを再利用し、二重の決済リンクを作らない。
+   決済方法は開始した時点で記録し、途中で切り替えてもその方法で検証できる */
 route('POST', '/api/orders/additional-charges/checkout', async (req, res) => {
-  const stripe = stripeClient();
-  if (!stripe) return send(res, 400, { ok: false, error: 'オンライン決済は現在利用できません。お支払い方法は店舗からの案内をお待ちください' });
   const b = await readBody(req);
   const order = findCustomerOrder(req, b.number, b.phone);
   if (!order) return send(res, 404, { ok: false, error: '注文が見つかりません。注文番号と電話番号をご確認ください' });
@@ -8263,24 +8522,55 @@ route('POST', '/api/orders/additional-charges/checkout', async (req, res) => {
   if (charge.status === 'paid') return send(res, 400, { ok: false, error: 'この追加請求はお支払い済みです' });
   if (charge.status === 'cancelled') return send(res, 400, { ok: false, error: 'この追加請求は取り消されています' });
   if (order.status === 'キャンセル') return send(res, 400, { ok: false, error: 'キャンセルされた注文の追加請求はお支払いできません' });
+  const provider = ['stripe', 'square'].includes(charge.payProvider) ? charge.payProvider : paymentProvider();
+  const providerReady = provider === 'square'
+    ? !!(squareTokenSource().token && squareLocationId())
+    : !!stripeKeySource().key;
+  if (!providerReady) return send(res, 400, { ok: false, error: 'オンライン決済は現在利用できません。お支払い方法は店舗からの案内をお待ちください' });
+  const markPaid = (paymentId) => {
+    charge.status = 'paid';
+    charge.paidAt = charge.paidAt || new Date().toISOString();
+    charge.payMethod = provider;
+    charge.payProvider = provider;
+    if (provider === 'square') charge.squarePaymentId = paymentId || charge.squarePaymentId;
+    else charge.stripePaymentIntentId = paymentId || charge.stripePaymentIntentId;
+    grantAdditionalChargePoints(charge, order);
+    saveDB();
+  };
   try {
+    const origin = reqOrigin(req);
+    if (provider === 'square') {
+      if (charge.squareOrderId) {
+        const check = await squareOrderPayment(charge.squareOrderId, charge.amount);
+        if (check.paid) { markPaid(check.paymentId); return send(res, 400, { ok: false, error: 'この追加請求はお支払い済みです' }); }
+        if (charge.squarePaymentLinkUrl && check.order && check.order.state === 'DRAFT') {
+          return send(res, 200, { ok: true, url: charge.squarePaymentLinkUrl });
+        }
+      }
+      const link = await createSquarePaymentLink(
+        origin,
+        (db.settings.shopName || 'カードショップ') + ' 追加請求 ' + charge.number,
+        charge.amount,
+        '/?paid=1&number=' + encodeURIComponent(order.number) + '&charge_id=' + encodeURIComponent(charge.id) + '&provider=square',
+        '追加請求 ' + charge.number + '（注文番号 ' + order.number + '）');
+      charge.payProvider = 'square';
+      charge.squarePaymentLinkId = link.id || null;
+      charge.squareOrderId = link.order_id || null;
+      charge.squarePaymentLinkUrl = link.url;
+      saveDB();
+      return send(res, 200, { ok: true, url: link.url });
+    }
+    const stripe = stripeClientForKey(stripeKeySource().key);
     if (charge.stripeSessionId) {
       const existing = await stripe.checkout.sessions.retrieve(charge.stripeSessionId);
       if (existing && existing.status === 'open' && existing.url) {
         return send(res, 200, { ok: true, url: existing.url });
       }
       if (existing && existing.payment_status === 'paid') {
-        // 既に支払われているのに未反映の場合は、ここで支払い済みに確定する（二重請求防止）
-        charge.status = 'paid';
-        charge.paidAt = charge.paidAt || new Date().toISOString();
-        charge.payMethod = 'stripe';
-        charge.stripePaymentIntentId = typeof existing.payment_intent === 'string' ? existing.payment_intent : charge.stripePaymentIntentId;
-        grantAdditionalChargePoints(charge, order);
-        saveDB();
+        markPaid(typeof existing.payment_intent === 'string' ? existing.payment_intent : null);
         return send(res, 400, { ok: false, error: 'この追加請求はお支払い済みです' });
       }
     }
-    const origin = reqOrigin(req);
     const session = await stripe.checkout.sessions.create({
       mode: 'payment',
       line_items: [{
@@ -8292,6 +8582,7 @@ route('POST', '/api/orders/additional-charges/checkout', async (req, res) => {
       cancel_url: origin + '/?paid=0&number=' + encodeURIComponent(order.number) + '&charge_id=' + encodeURIComponent(charge.id),
       metadata: { type: 'additionalCharge', chargeId: charge.id, orderId: order.id, orderNumber: order.number },
     });
+    charge.payProvider = 'stripe';
     charge.stripeSessionId = session.id;
     saveDB();
     send(res, 200, { ok: true, url: session.url });
@@ -8299,23 +8590,43 @@ route('POST', '/api/orders/additional-charges/checkout', async (req, res) => {
     send(res, 502, { ok: false, error: '決済の開始に失敗しました：' + e.message });
   }
 });
-/* 追加請求の支払い検証（Stripe成功URLからの戻り）。Webhookは使わず、
-   セッションを取得して支払い・金額・紐付けを確認してから支払い済みにする。
-   session_id 自体が推測困難なため、注文番号＋charge_id＋session_id の一致を本人の戻りとみなす。
+/* 追加請求の支払い検証（決済ページからの戻り）。Webhookは使わず、決済側へ
+   問い合わせて支払い・金額・紐付けを確認してから支払い済みにする。
    既に支払い済みなら冪等に成功を返す（二重計上しない） */
 route('POST', '/api/orders/additional-charges/verify', async (req, res) => {
-  const stripe = stripeClient();
-  if (!stripe) return send(res, 400, { ok: false, error: 'オンライン決済は現在利用できません' });
   const b = await readBody(req);
   const order = db.orders.find((x) => x.number === String(b.number || '').trim());
   const charge = order ? ensureAdditionalCharges().find((c) => c.id === String(b.chargeId || '') && c.orderId === order.id) : null;
-  if (!order || !charge || !b.sessionId || charge.stripeSessionId !== b.sessionId) {
+  if (!order || !charge) {
     return send(res, 404, { ok: false, error: '決済情報が見つかりません' });
   }
   if (charge.status === 'paid') {
     return send(res, 200, { ok: true, paid: true, charge: additionalChargeCustomerView(charge), order: orderPublic(order) });
   }
   try {
+    if (charge.payProvider === 'square' || b.provider === 'square') {
+      if (!charge.squareOrderId) return send(res, 404, { ok: false, error: '決済情報が見つかりません' });
+      if (b.squareOrderId && b.squareOrderId !== charge.squareOrderId) {
+        return send(res, 404, { ok: false, error: '決済情報が見つかりません' });
+      }
+      const check = await squareOrderPayment(charge.squareOrderId, charge.amount);
+      if (check.paid && charge.status === 'unpaid') {
+        charge.status = 'paid';
+        charge.paidAt = new Date().toISOString();
+        charge.payMethod = 'square';
+        charge.payProvider = 'square';
+        charge.squarePaymentId = check.paymentId;
+        grantAdditionalChargePoints(charge, order);
+        saveDB();
+        return send(res, 200, { ok: true, paid: true, charge: additionalChargeCustomerView(charge), order: orderPublic(order) });
+      }
+      return send(res, 200, { ok: true, paid: false, charge: additionalChargeCustomerView(charge), order: orderPublic(order) });
+    }
+    const stripe = stripeClientForKey(stripeKeySource().key);
+    if (!stripe) return send(res, 400, { ok: false, error: 'オンライン決済は現在利用できません' });
+    if (!b.sessionId || charge.stripeSessionId !== b.sessionId) {
+      return send(res, 404, { ok: false, error: '決済情報が見つかりません' });
+    }
     const session = await stripe.checkout.sessions.retrieve(b.sessionId);
     const metaOk = session.metadata && session.metadata.type === 'additionalCharge'
       && session.metadata.chargeId === charge.id && session.metadata.orderId === order.id;
@@ -8324,6 +8635,7 @@ route('POST', '/api/orders/additional-charges/verify', async (req, res) => {
       charge.status = 'paid';
       charge.paidAt = new Date().toISOString();
       charge.payMethod = 'stripe';
+      charge.payProvider = 'stripe';
       charge.stripePaymentIntentId = typeof session.payment_intent === 'string' ? session.payment_intent : null;
       grantAdditionalChargePoints(charge, order);
       saveDB();
@@ -8511,6 +8823,14 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.settings.stripeTerminalEnabled = false;
   db.settings.stripeTerminalReaderId = '';
   db.settings.stripeTerminalLocationId = '';
+  // §186 Square のトークン・店舗・端末登録も所有者に紐付くため必ず消去し、決済方法はStripeに戻す
+  db.settings.paymentProvider = 'stripe';
+  db.settings.squareAccessToken = '';
+  db.settings.squareLocationId = '';
+  db.settings.squareEnvironment = 'production';
+  db.settings.squarePaymentsEnabled = true;
+  db.settings.squareTerminalEnabled = false;
+  db.settings.squareTerminalDeviceId = '';
   deleteUploadFile(db.settings.shopIcon); db.settings.shopIcon = ''; deleteUploadFile(db.settings.shopIconSquare); db.settings.shopIconSquare = ''; deleteUploadFile(db.settings.shopIconSquareAdmin); db.settings.shopIconSquareAdmin = '';
   db.settings.shopName = 'カードショップ';
   db.settings.address = ''; db.settings.hours = ''; db.settings.legal = '';
@@ -8587,7 +8907,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
    会員登録メール認証ON/OFF・ラベル72295調整などの「設定」は残し、商品・注文・
    レシート・メッセージ・抽選・オークション・お知らせ・追加請求・印刷ジョブ・
    各種履歴／ログ・仮登録・セッションと、店舗名・住所・特商法表示・インボイス
-   番号・店舗アイコン・Stripeキー／Terminal登録・ResendのAPIキー／送信元／
+   番号・店舗アイコン・Stripe／Squareキー・Terminal登録・ResendのAPIキー／送信元／
    店舗宛て通知先／サイトURL・連携の相手URL／トークン／キュー／SSO／会員連携
    （OFFに戻す）・CloudPRNT登録／トークン、管理パスワードを消去する。
    利用規約は固定文（保存設定なし）のためそのまま。商品カテゴリは保存設定が
@@ -8646,6 +8966,9 @@ route('POST', '/api/admin/clone-reset', async (req, res) => {
   s.adminPassHash = null; db.staffAccounts = []; if (db.settings) db.settings.maintenance = { enabled: false, message: '', since: null }; db.adminOperationLog = []; db.adminKnownDevices = []; db.adminDeviceAlerts = []; // 次に開いた方が新しい管理パスワードを設定する（譲渡用リセットと同じ）
   s.stripeSecretKey = '';
   s.stripeTerminalEnabled = false; s.stripeTerminalReaderId = ''; s.stripeTerminalLocationId = '';
+  s.paymentProvider = 'stripe'; s.squareAccessToken = ''; s.squareLocationId = '';
+  s.squareEnvironment = 'production'; s.squarePaymentsEnabled = true;
+  s.squareTerminalEnabled = false; s.squareTerminalDeviceId = '';
   s.cloudPrnt = defaultCloudPrntSettings();
   ensureCashRegister(); db.cashEntries = []; // レジ現金の記録は消去（金種入力のON/OFF設定だけ残す）
   s.email = keptEmail; db.emailLog = []; emailQueue.length = 0;
@@ -9152,7 +9475,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
     rankTiers: rankTiersView(),
     deliveryMethods: (s.deliveryMethods || []).map(deliveryMethodPublic),
     areas: AREA_NAMES, prefectures: PREFECTURES,
-    statuses: ORDER_STATUSES, stripeEnabled: stripeEnabled(),
+    statuses: ORDER_STATUSES, stripeEnabled: onlinePaymentEnabled(), paymentEnabled: onlinePaymentEnabled(), paymentProvider: paymentProvider(),
     inquiryUnreadCount: inquiryAdminUnreadCount(), // 管理メニューの未読バッジ用
     messageUnreadCount: inquiryAdminUnreadCount(),
   });
@@ -9440,7 +9763,7 @@ function prepareRegisterSale(b, actor) {
    在庫を減らして、会員が紐付いていれば購入金額（税込合計）に応じてポイントを付与する。
    確定直前に在庫を再確認し、不足していれば何も変更せずに { error } を返す
    （Stripe Terminal の支払い待ちの間に在庫が動いた場合の二重販売防止） */
-function finalizeRegisterSale(prep, paymentMethod, stripePaymentIntentId) {
+function finalizeRegisterSale(prep, paymentMethod, paymentIds) {
   const stockQtyByVariant = new Map();
   for (const it of prep.items) {
     const prod = db.products.find((x) => x.id === it.productId);
@@ -9482,7 +9805,10 @@ function finalizeRegisterSale(prep, paymentMethod, stripePaymentIntentId) {
     status: '完了', // 店頭で受け渡し済みのため完了として履歴に入る
     payMethod: 'store', paymentMethod,
     paid: true, paidAt: new Date().toISOString(), stripeSessionId: null,
-    stripePaymentIntentId: stripePaymentIntentId || null, stripeRefundId: null, stockDeducted: false,
+    stripePaymentIntentId: (paymentIds && paymentIds.stripePaymentIntentId) || null, stripeRefundId: null,
+    squarePaymentLinkId: null, squareOrderId: null,
+    squarePaymentId: (paymentIds && paymentIds.squarePaymentId) || null, squarePaymentLinkUrl: null, squareRefundId: null,
+    stockDeducted: false,
     pointsGranted: 0, pointEntryId: null, pointsUsed: 0, pointsOnlyPoints,
     coupon: prep.coupon ? couponSnapshot(prep.coupon, prep.couponDiscount) : null,
     couponDiscount: Math.max(0, parseInt(prep.couponDiscount, 10) || 0),
@@ -9566,7 +9892,7 @@ function terminalErrorMessage(e) {
 }
 function terminalCheckoutView(c) {
   return {
-    checkoutKey: c.key, paymentIntentId: c.paymentIntentId, amount: c.amount,
+    checkoutKey: c.key, provider: c.provider || 'stripe', paymentIntentId: c.paymentIntentId || null, amount: c.amount,
     status: c.status, // waiting（端末で支払い待ち）/ processing / succeeded / failed / canceled
     message: c.message || '',
     order: c.order ? orderAdminView(c.order) : null,
@@ -9575,8 +9901,53 @@ function terminalCheckoutView(c) {
 }
 /* チェックアウトの現在状態をStripeに問い合わせ、成功していれば店頭販売を確定する（1回だけ）。
    確定時に在庫不足だった場合は自動で返金し、販売は記録しない */
+/* §186 Square Terminal チェックアウトの状態確認。COMPLETED で販売を確定し、
+   在庫不足で確定できない場合は Square へ自動返金する */
+async function refreshSquareTerminalCheckout(c) {
+  let data;
+  try { data = await squareApi('GET', '/v2/terminals/checkouts/' + encodeURIComponent(c.squareCheckoutId)); }
+  catch (e) { c.message = squareErrorMessage(e); return c; }
+  const checkout = data && data.checkout;
+  if (!checkout) { c.message = 'Square Terminalの状態を取得できませんでした'; return c; }
+  if (checkout.status === 'COMPLETED') {
+    const paymentId = (checkout.payment_ids && checkout.payment_ids[0]) || null;
+    if (!c.order) {
+      const done = finalizeRegisterSale(c.prep, TERMINAL_PAYMENT_METHOD_SQUARE, { squarePaymentId: paymentId });
+      if (done.error) {
+        try {
+          const refund = await squareRefund(paymentId, c.amount, 'pos-terminal-stock-refund-' + c.key);
+          c.status = 'failed';
+          c.message = '支払いは完了しましたが、' + done.error + ' 代金は自動で返金しました（返金ID：' + refund.id + '）。';
+        } catch (e2) {
+          c.status = 'failed';
+          c.message = '支払いは完了しましたが在庫不足で販売を確定できず、自動返金も失敗しました。Squareダッシュボードで返金してください（決済ID：' + paymentId + '）。';
+        }
+        return c;
+      }
+      c.order = done.order; c.member = done.member; c.points = done.points;
+    }
+    c.status = 'succeeded'; c.message = '';
+    return c;
+  }
+  if (checkout.status === 'CANCELED') {
+    c.status = 'canceled';
+    c.message = checkout.cancel_reason === 'TIMED_OUT'
+      ? '端末の支払いが時間切れでキャンセルされました。明細はそのままです。もう一度お試しください'
+      : '支払いがキャンセルされました。明細はそのままです';
+    return c;
+  }
+  c.status = checkout.status === 'IN_PROGRESS' ? 'processing' : 'waiting';
+  return c;
+}
+function squareErrorMessage(e) {
+  const msg = e && e.message ? String(e.message) : '';
+  if (e && (e.squareStatus === 401 || e.squareStatus === 403)) return 'Squareアクセストークンが正しくありません。Square設定を確認してください';
+  if (/device|terminal/i.test(msg) && /not found|unavailable|offline/i.test(msg)) return 'Square Terminalが見つからないかオフラインです。電源とWi-Fi接続、ペアリングを確認してください';
+  return 'Squareでエラーが発生しました：' + (msg || '不明なエラー');
+}
 async function refreshTerminalCheckout(c) {
   if (c.status === 'succeeded' || c.status === 'failed' || c.status === 'canceled') return c;
+  if (c.provider === 'square') return refreshSquareTerminalCheckout(c);
   const stripe = stripeTerminalClient() || stripeClientForKey(stripeKeySource().key);
   if (!stripe) { c.status = 'failed'; c.message = 'Stripeキーが設定されていません'; return c; }
   let pi;
@@ -9584,7 +9955,7 @@ async function refreshTerminalCheckout(c) {
   catch (e) { c.message = terminalErrorMessage(e); return c; } // 一時的な取得失敗では状態を確定させない
   if (pi.status === 'succeeded') {
     if (!c.order) {
-      const done = finalizeRegisterSale(c.prep, TERMINAL_PAYMENT_METHOD, pi.id);
+      const done = finalizeRegisterSale(c.prep, TERMINAL_PAYMENT_METHOD, { stripePaymentIntentId: pi.id });
       if (done.error) {
         // 支払い済みなのに在庫不足で確定できない場合は、自動返金して販売を記録しない
         try {
@@ -9643,14 +10014,43 @@ route('POST', '/api/admin/register/terminal/checkout', async (req, res) => {
       return send(res, 409, { ok: false, error: '別のカード会計が支払い待ちです。端末の支払いを完了するか、キャンセルしてからお試しください' });
     }
   }
-  if (!stripeTerminalConfigured()) {
-    return send(res, 400, { ok: false, error: 'Stripe Terminalが設定されていません。店舗情報のStripe設定で、Terminalを有効にしてリーダーを登録してください' });
+  const provider = paymentProvider();
+  if (!terminalConfigured()) {
+    return send(res, 400, { ok: false, error: provider === 'square'
+      ? 'Square Terminalが設定されていません。店舗情報のSquare設定で、Terminalを有効にして端末をペアリングしてください'
+      : 'Stripe Terminalが設定されていません。店舗情報のStripe設定で、Terminalを有効にしてリーダーを登録してください' });
   }
   const prep = prepareRegisterSale(b, req.adminActor);
   if (prep.error) return send(res, prep.errorStatus || 400, { ok: false, error: prep.error });
   if (prep.priceAdjustmentLogNote) req.adminLogNote = prep.priceAdjustmentLogNote;
-  if (prep.total < TERMINAL_MIN_AMOUNT) {
-    return send(res, 400, { ok: false, error: `Stripe Terminalの最低請求額は${TERMINAL_MIN_AMOUNT}円です（合計 ${prep.total} 円）。現金など他の支払い方法をお使いください` });
+  const minAmount = provider === 'square' ? 1 : TERMINAL_MIN_AMOUNT;
+  if (prep.total < minAmount) {
+    return send(res, 400, { ok: false, error: `${paymentProviderName(provider)} Terminalの最低請求額は${minAmount}円です（合計 ${prep.total} 円）。現金など他の支払い方法をお使いください` });
+  }
+  if (provider === 'square') {
+    let data;
+    try {
+      data = await squareApi('POST', '/v2/terminals/checkouts', {
+        idempotency_key: 'pos-terminal-' + checkoutKey,
+        checkout: {
+          amount_money: { amount: prep.total, currency: 'JPY' },
+          device_options: { device_id: db.settings.squareTerminalDeviceId, skip_receipt_screen: false },
+          reference_id: checkoutKey.slice(0, 40),
+          note: (db.settings.shopName || 'カードショップ') + ' 店頭販売',
+          payment_options: { autocomplete: true },
+        },
+      });
+    } catch (e) { return send(res, 502, { ok: false, error: squareErrorMessage(e) }); }
+    const checkout = data && data.checkout;
+    if (!checkout || !checkout.id) return send(res, 502, { ok: false, error: 'Square Terminalへ金額を送れませんでした' });
+    const c = {
+      key: checkoutKey, provider: 'square', squareCheckoutId: checkout.id, paymentIntentId: null,
+      amount: prep.total, prep, status: 'waiting', message: '', order: null, member: null, points: null,
+      createdAt: Date.now(),
+    };
+    terminalCheckouts.set(checkoutKey, c);
+    if (checkout.status === 'COMPLETED' || checkout.status === 'CANCELED') await refreshTerminalCheckout(c);
+    return send(res, 200, { ok: true, checkout: terminalCheckoutView(c) });
   }
   const stripe = stripeTerminalClient();
   const readerId = db.settings.stripeTerminalReaderId;
@@ -9671,7 +10071,7 @@ route('POST', '/api/admin/register/terminal/checkout', async (req, res) => {
     }, { idempotencyKey: 'pos-terminal-pi-' + checkoutKey });
   } catch (e) { return send(res, 502, { ok: false, error: terminalErrorMessage(e) }); }
   const c = {
-    key: checkoutKey, paymentIntentId: pi.id, readerId, amount: prep.total,
+    key: checkoutKey, provider: 'stripe', paymentIntentId: pi.id, readerId, amount: prep.total,
     prep, status: 'waiting', message: '', order: null, member: null, points: null,
     createdAt: Date.now(),
   };
@@ -9704,10 +10104,14 @@ route('POST', '/api/admin/register/terminal/checkout/:key/cancel', async (req, r
   if (c.status === 'failed' || c.status === 'canceled') {
     return send(res, 200, { ok: true, checkout: terminalCheckoutView(c) });
   }
-  const stripe = stripeTerminalClient() || stripeClientForKey(stripeKeySource().key);
-  if (stripe) {
-    try { await stripe.terminal.readers.cancelAction(c.readerId); } catch {}
-    try { await stripe.paymentIntents.cancel(c.paymentIntentId); } catch {}
+  if (c.provider === 'square') {
+    try { await squareApi('POST', '/v2/terminals/checkouts/' + encodeURIComponent(c.squareCheckoutId) + '/cancel', {}); } catch {}
+  } else {
+    const stripe = stripeTerminalClient() || stripeClientForKey(stripeKeySource().key);
+    if (stripe) {
+      try { await stripe.terminal.readers.cancelAction(c.readerId); } catch {}
+      try { await stripe.paymentIntents.cancel(c.paymentIntentId); } catch {}
+    }
   }
   // キャンセル直前に支払いが完了していた場合は、確定側に倒す
   await refreshTerminalCheckout(c);
@@ -9718,7 +10122,7 @@ route('POST', '/api/admin/register/terminal/checkout/:key/cancel', async (req, r
    ステータスをキャンセルにする。ポイントは全額を取り消すため、既に使われていた場合は
    残高がマイナスになることがある（次回以降の付与で相殺される）。退会済み会員は
    退会時に残高が失効済みのため、二重取消を避けてポイント取消を行わない。
-   Stripe Terminal で支払われた販売は、先にStripeへ返金を試み、返金に失敗したら
+   カード端末で支払われた販売は、先に決済サービスへ返金を試み、返金に失敗したら
    取消自体を行わずに理由を返す（返金なしで在庫だけ戻る状態を作らない） */
 route('POST', '/api/admin/register/sale/:id/void', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
@@ -9726,6 +10130,16 @@ route('POST', '/api/admin/register/sale/:id/void', async (req, res, p) => {
   if (!o || o.channel !== 'store') return send(res, 404, { ok: false, error: '店頭販売の記録が見つかりません' });
   if (o.status === 'キャンセル') return send(res, 400, { ok: false, error: 'この店頭販売は既に取消済みです' });
   let refund = null;
+  if (o.squarePaymentId && !o.squareRefundId) {
+    if (!squareTokenSource().token) return send(res, 400, { ok: false, error: 'Squareアクセストークンが設定されていないため返金できません。Square設定を確認してから取り消してください' });
+    try {
+      refund = await squareRefund(o.squarePaymentId, o.total, 'pos-void-refund-' + o.id);
+    } catch (e) {
+      return send(res, 502, { ok: false, error: 'Squareへの返金に失敗したため、取消を行いませんでした。' + squareErrorMessage(e) });
+    }
+    o.squareRefundId = refund.id;
+    o.refundedAt = new Date().toISOString();
+  }
   if (o.stripePaymentIntentId && !o.stripeRefundId) {
     const stripe = stripeClientForKey(stripeKeySource().key);
     if (!stripe) return send(res, 400, { ok: false, error: 'Stripeキーが設定されていないため返金できません。Stripe設定を確認してから取り消してください' });
@@ -9771,7 +10185,7 @@ route('POST', '/api/admin/register/sale/:id/void', async (req, res, p) => {
   saveDB();
   send(res, 200, {
     ok: true, order: orderAdminView(o), pointsReversed,
-    refunded: !!o.stripeRefundId, stripeRefundId: o.stripeRefundId || null,
+    refunded: !!(o.stripeRefundId || o.squareRefundId), stripeRefundId: o.stripeRefundId || null, squareRefundId: o.squareRefundId || null,
     member: member ? adminMemberView(member) : null,
     balance: member ? pointBalanceOf(member.id) : null,
   });
@@ -10224,6 +10638,29 @@ route('POST', '/api/admin/products/:id/price', async (req, res, p) => {
   }
   if (effectivePrice(prod) !== before) recordPriceChange(prod, '価格を変更', before, effectivePrice(prod));
   saveDB();
+  send(res, 200, { ok: true, product: adminProduct(prod) });
+});
+/* §189 在庫欄：在庫数だけをその場で変更する（状態ごと）。
+   オリパ・福袋は残り口数と連動するためここでは変えられない */
+route('POST', '/api/admin/products/:id/stock', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const prod = db.products.find((x) => x.id === p.id);
+  if (!prod) return send(res, 404, { ok: false, error: '商品が見つかりません' });
+  if (prod.prizeFor) return send(res, 400, { ok: false, error: 'オークション落札分の在庫は変更できません' });
+  if (prod.productType) return send(res, 400, { ok: false, error: 'オリパ・福袋の在庫は商品管理の編集で変更してください' });
+  const b = await readBody(req);
+  const stock = Number(b.stock);
+  if (!Number.isInteger(stock) || stock < 0 || stock > 999999) {
+    return send(res, 400, { ok: false, error: '在庫は0〜999,999の整数で入力してください' });
+  }
+  ensureProductVariants(prod);
+  const variant = b.variantId ? prod.variants.find((v) => v.id === b.variantId) : prod.variants[0];
+  if (!variant) return send(res, 404, { ok: false, error: '状態が見つかりません' });
+  variant.stock = stock;
+  syncProductAggregates(prod);
+  cancelUnfulfillableUnpaidOrders(null);
+  saveDB();
+  linkPushStock(prod);
   send(res, 200, { ok: true, product: adminProduct(prod) });
 });
 /* ---- レシート保管 API（仕入／備品／送料・店舗管理のみ） ---- */
@@ -11448,6 +11885,125 @@ route('POST', '/api/admin/stripe/test', async (req, res) => {
   }
 });
 
+/* ---- §186 決済方法の選択・Square 設定（管理画面） ----
+   トークンはDBにのみ保持し、レスポンスには設定有無・出所・末尾4文字だけを出す */
+function paymentStatusView() {
+  return {
+    provider: paymentProvider(),
+    onlineEnabled: onlinePaymentEnabled(),
+    terminalConfigured: terminalConfigured(),
+    terminalLabel: terminalPaymentMethodLabel(),
+  };
+}
+route('GET', '/api/admin/payment', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  send(res, 200, { ok: true, payment: paymentStatusView() });
+});
+route('PUT', '/api/admin/payment', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  if (!['stripe', 'square'].includes(b.provider)) {
+    return send(res, 400, { ok: false, error: '決済方法は Stripe か Square を選んでください' });
+  }
+  db.settings.paymentProvider = b.provider;
+  saveDB();
+  send(res, 200, { ok: true, payment: paymentStatusView() });
+});
+function squareStatusView() {
+  const { token, source } = squareTokenSource();
+  const s = db.settings;
+  return {
+    configured: !!token,
+    source,
+    last4: token ? String(token).slice(-4) : null,
+    locationId: squareLocationId(),
+    environment: squareEnvironment(),
+    enabled: s.squarePaymentsEnabled !== false,
+    active: squareEnabled(),
+    terminal: {
+      enabled: s.squareTerminalEnabled === true,
+      deviceId: s.squareTerminalDeviceId || '',
+      configured: squareTerminalConfigured(),
+    },
+  };
+}
+route('GET', '/api/admin/square', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  send(res, 200, { ok: true, square: squareStatusView(), payment: paymentStatusView() });
+});
+route('PUT', '/api/admin/square', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  if (b.clearToken === true) db.settings.squareAccessToken = '';
+  else if (b.accessToken !== undefined && String(b.accessToken).trim() !== '') {
+    const token = String(b.accessToken).trim();
+    if (token.length < 10 || /\s/.test(token)) return send(res, 400, { ok: false, error: 'Squareアクセストークンを入力してください（空白は含められません）' });
+    db.settings.squareAccessToken = token;
+  }
+  if (b.locationId !== undefined) db.settings.squareLocationId = String(b.locationId || '').trim().slice(0, 64);
+  if (b.environment !== undefined) {
+    if (!['production', 'sandbox'].includes(b.environment)) return send(res, 400, { ok: false, error: '環境は本番かテストを選んでください' });
+    db.settings.squareEnvironment = b.environment;
+  }
+  if (b.enabled !== undefined) db.settings.squarePaymentsEnabled = !!b.enabled;
+  if (b.terminalEnabled !== undefined) db.settings.squareTerminalEnabled = !!b.terminalEnabled;
+  if (b.terminalDeviceId !== undefined) db.settings.squareTerminalDeviceId = String(b.terminalDeviceId || '').trim().slice(0, 128);
+  saveDB();
+  send(res, 200, { ok: true, square: squareStatusView(), payment: paymentStatusView() });
+});
+/* 接続テスト＋店舗（ロケーション）一覧：保存済みトークン（入力中の新しいトークン・環境が
+   あればそちら）で Square API に接続し、選べる店舗を返す */
+route('POST', '/api/admin/square/test', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  const token = b.accessToken && String(b.accessToken).trim() ? String(b.accessToken).trim() : squareTokenSource().token;
+  if (!token) return send(res, 400, { ok: false, error: 'Squareアクセストークンが設定されていません' });
+  const environment = ['production', 'sandbox'].includes(b.environment) ? b.environment : squareEnvironment();
+  try {
+    const data = await squareApi('GET', '/v2/locations', undefined, { token, environment });
+    const locations = (data.locations || []).map((l) => ({
+      id: l.id, name: l.name || '', status: l.status || '',
+      address: l.address ? [l.address.postal_code, l.address.administrative_district_level_1, l.address.locality, l.address.address_line_1].filter(Boolean).join(' ') : '',
+    }));
+    send(res, 200, { ok: true, connected: true, environment, locations });
+  } catch (e) {
+    send(res, 400, { ok: false, connected: false, error: 'Squareに接続できませんでした：' + squareErrorMessage(e) });
+  }
+});
+/* Square Terminal ペアリング用デバイスコード発行：端末のサインイン画面で
+   「デバイスコード」を選び、表示されたコードを入力するとペアリングされる */
+route('POST', '/api/admin/square/terminal/device-code', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  if (!squareTokenSource().token) return send(res, 400, { ok: false, error: '先にSquareアクセストークンを設定してください' });
+  try {
+    const data = await squareApi('POST', '/v2/devices/codes', {
+      idempotency_key: crypto.randomUUID(),
+      device_code: { name: (db.settings.shopName || 'カードショップ') + ' 店頭レジ', product_type: 'TERMINAL_API' },
+    });
+    const dc = data && data.device_code;
+    if (!dc || !dc.code) return send(res, 502, { ok: false, error: 'デバイスコードを発行できませんでした' });
+    send(res, 200, { ok: true, code: dc.code, status: dc.status || '', pairBy: dc.pair_by || null });
+  } catch (e) { send(res, 502, { ok: false, error: squareErrorMessage(e) }); }
+});
+/* ペアリング状態の確認：PAIRED になったデバイスコードからデバイスIDを取り、
+   店頭レジで使う端末として保存する */
+route('GET', '/api/admin/square/terminal/device-codes', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  if (!squareTokenSource().token) return send(res, 400, { ok: false, error: '先にSquareアクセストークンを設定してください' });
+  try {
+    const data = await squareApi('GET', '/v2/devices/codes?product_type=TERMINAL_API');
+    const codes = (data.device_codes || []).map((dc) => ({
+      code: dc.code || '', status: dc.status || '', deviceId: dc.device_id || '', name: dc.name || '',
+    }));
+    const paired = codes.filter((dc) => dc.status === 'PAIRED' && dc.deviceId);
+    if (paired.length && db.settings.squareTerminalDeviceId !== paired[paired.length - 1].deviceId) {
+      db.settings.squareTerminalDeviceId = paired[paired.length - 1].deviceId;
+      saveDB();
+    }
+    send(res, 200, { ok: true, codes, square: squareStatusView(), payment: paymentStatusView() });
+  } catch (e) { send(res, 502, { ok: false, error: squareErrorMessage(e) }); }
+});
+
 /* ---- Stripe Terminal 設定（管理画面） ----
    オンライン決済と同じシークレットキーを使う。リーダーID・所在地IDはサーバー側のみ保持し、
    管理画面には設定状態として返す（キー自体は返さない）。譲渡用リセットで消去される。
@@ -12130,10 +12686,11 @@ async function fetchStripeNetByDay(from, to) {
 function salesPaymentLabel(o) {
   if (o.channel === 'store') return o.paymentMethod || '現金';
   if (o.payMethod === 'stripe') return 'Stripe（オンライン決済）';
+  if (o.payMethod === 'square') return 'Square（オンライン決済）';
   return '店舗案内（注文のみ）';
 }
 async function salesAnalytics(params, forceGranularity) {
-  const eligible = db.orders.filter((o) => o.paid && o.status !== 'キャンセル' && !o.voidedAt && !o.stripeRefundId);
+  const eligible = db.orders.filter((o) => o.paid && o.status !== 'キャンセル' && !o.voidedAt && !o.stripeRefundId && !o.squareRefundId);
   const dated = eligible
     .map((o) => ({ o, date: analyticsJstDate(o.paidAt || o.createdAt) }))
     .filter((x) => x.date);
@@ -12141,16 +12698,16 @@ async function salesAnalytics(params, forceGranularity) {
   const paidCharges = ensureAdditionalCharges()
     .filter((c) => c.status === 'paid')
     .map((c) => ({ c, order: db.orders.find((o) => o.id === c.orderId), date: analyticsJstDate(c.paidAt || c.createdAt) }))
-    .filter((x) => x.date && x.order && x.order.status !== 'キャンセル' && !x.order.voidedAt && !x.order.stripeRefundId);
+    .filter((x) => x.date && x.order && x.order.status !== 'キャンセル' && !x.order.voidedAt && !x.order.stripeRefundId && !x.order.squareRefundId);
   const allDates = [...dated.map((x) => x.date), ...paidCharges.map((x) => x.date)].sort();
   const earliest = allDates.length ? allDates[0] : null;
   const range = analyticsPeriod(params, earliest);
   if (range.error) return range;
   if (forceGranularity) range.granularity = forceGranularity;
   const inRange = dated.filter((x) => x.date >= range.from && x.date <= range.to);
-  const series = analyticsBuckets(range).map((b) => ({ ...b, total: 0, count: 0, store: 0, online: 0, stripeGross: 0, fee: 0, refund: 0, net: 0 }));
+  const series = analyticsBuckets(range).map((b) => ({ ...b, total: 0, count: 0, store: 0, online: 0, stripeGross: 0, squareGross: 0, fee: 0, refund: 0, net: 0 }));
   const byKey = new Map(series.map((b) => [b.key, b]));
-  const kpi = { total: 0, count: 0, storeTotal: 0, storeCount: 0, onlineTotal: 0, onlineCount: 0, stripeSiteGross: 0, pointsDiscount: 0, pointsDiscountCount: 0, pointsOnlyPoints: 0, pointsOnlyCount: 0, pointsOnlyQty: 0 };
+  const kpi = { total: 0, count: 0, storeTotal: 0, storeCount: 0, onlineTotal: 0, onlineCount: 0, stripeSiteGross: 0, squareSiteGross: 0, pointsDiscount: 0, pointsDiscountCount: 0, pointsOnlyPoints: 0, pointsOnlyCount: 0, pointsOnlyQty: 0 };
   const paymentMap = new Map();
   const categoryMap = new Map();
   const productMap = new Map();
@@ -12169,12 +12726,15 @@ async function salesAnalytics(params, forceGranularity) {
     if (store) { kpi.storeTotal += total; kpi.storeCount += 1; }
     else { kpi.onlineTotal += total; kpi.onlineCount += 1; }
     const isStripe = o.payMethod === 'stripe' || (store && o.paymentMethod === TERMINAL_PAYMENT_METHOD);
+    const isSquare = o.payMethod === 'square' || (store && o.paymentMethod === TERMINAL_PAYMENT_METHOD_SQUARE);
     if (isStripe) kpi.stripeSiteGross += total;
+    if (isSquare) kpi.squareSiteGross += total;
     const bucket = byKey.get(analyticsBucketKey(range, date));
     if (bucket) {
       bucket.total += total; bucket.count += 1;
       if (store) bucket.store += total; else bucket.online += total;
       if (isStripe) bucket.stripeGross += total;
+      if (isSquare) bucket.squareGross += total;
     }
     const payLabel = salesPaymentLabel(o);
     const pay = paymentMap.get(payLabel) || { label: payLabel, total: 0, count: 0 };
@@ -12203,9 +12763,10 @@ async function salesAnalytics(params, forceGranularity) {
     kpi.total += amount;
     kpi.onlineTotal += amount;
     if (c.payMethod === 'stripe') kpi.stripeSiteGross += amount;
+    if (c.payMethod === 'square') kpi.squareSiteGross += amount;
     const bucket = byKey.get(analyticsBucketKey(range, date));
-    if (bucket) { bucket.total += amount; bucket.online += amount; if (c.payMethod === 'stripe') bucket.stripeGross += amount; }
-    const payLabel = c.payMethod === 'stripe' ? '追加請求（Stripe）' : '追加請求（店舗案内）';
+    if (bucket) { bucket.total += amount; bucket.online += amount; if (c.payMethod === 'stripe') bucket.stripeGross += amount; if (c.payMethod === 'square') bucket.squareGross += amount; }
+    const payLabel = c.payMethod === 'stripe' ? '追加請求（Stripe）' : c.payMethod === 'square' ? '追加請求（Square）' : '追加請求（店舗案内）';
     const pay = paymentMap.get(payLabel) || { label: payLabel, total: 0, count: 0 };
     pay.total += amount; pay.count += 1;
     paymentMap.set(payLabel, pay);
@@ -12225,9 +12786,11 @@ async function salesAnalytics(params, forceGranularity) {
   const feeRate = stripeFeeRatePercent();
   let netInfo = null;
   try {
-    const api = await fetchStripeNetByDay(range.from, range.to);
+    const api = kpi.stripeSiteGross > 0 ? await fetchStripeNetByDay(range.from, range.to) : null;
     if (api) {
-      const nonStripeGross = kpi.total - kpi.stripeSiteGross;
+      // Stripe分は実額、Square分は概算手数料率で引く（§186）
+      const nonCardGross = kpi.total - kpi.stripeSiteGross - kpi.squareSiteGross;
+      const squareFees = Math.round(kpi.squareSiteGross * feeRate / 100);
       for (const b of series) {
         // 日別／月別バケットへStripe側の手数料・返金・純額を寄せる
         let fee = 0, refund = 0, stripeNet = 0;
@@ -12237,21 +12800,23 @@ async function salesAnalytics(params, forceGranularity) {
           stripeNet += day.net;
           fee += (day.gross - day.refunds - day.disputes) - day.net;
         }
-        b.fee = fee; b.refund = refund;
-        b.net = (b.total - b.stripeGross) + stripeNet;
+        const bSquareFee = Math.round((b.squareGross || 0) * feeRate / 100);
+        b.fee = fee + bSquareFee; b.refund = refund;
+        b.net = (b.total - b.stripeGross - (b.squareGross || 0)) + stripeNet + (b.squareGross || 0) - bSquareFee;
       }
       netInfo = {
-        source: 'stripe', feeRatePercent: feeRate, error: '',
-        fees: api.fees, refunds: api.totals.refunds, disputes: api.totals.disputes,
+        source: kpi.squareSiteGross > 0 ? 'mixed' : 'stripe', feeRatePercent: feeRate, error: '',
+        fees: api.fees + squareFees, refunds: api.totals.refunds, disputes: api.totals.disputes,
         stripeGross: api.totals.gross, stripeNet: api.totals.net, stripeCount: api.totals.count,
-        total: nonStripeGross + api.totals.net,
+        squareGross: kpi.squareSiteGross, squareFees,
+        total: nonCardGross + api.totals.net + kpi.squareSiteGross - squareFees,
       };
     }
   } catch (e) {
     netInfo = { source: 'estimate', feeRatePercent: feeRate, error: 'Stripeの実手数料を取得できませんでした（' + String(e && e.message || e) + '）。概算で表示しています' };
   }
   if (!netInfo) {
-    netInfo = { source: 'estimate', feeRatePercent: feeRate, error: stripeKeySource().key ? '' : 'Stripeキーが未設定のため概算で表示しています' };
+    netInfo = { source: 'estimate', feeRatePercent: feeRate, error: (kpi.stripeSiteGross > 0 && !stripeKeySource().key) ? 'Stripeキーが未設定のため概算で表示しています' : '' };
   }
   if (netInfo.source === 'estimate') {
     // サイト内で分かる返金済み注文（総売上には入っていない）の額を返金欄に出す。
@@ -12259,7 +12824,7 @@ async function salesAnalytics(params, forceGranularity) {
     const refundedByBucket = new Map();
     let refundedTotal = 0;
     for (const o of db.orders) {
-      if (!o.stripeRefundId || o.payMethod !== 'stripe') continue;
+      if (!((o.stripeRefundId && o.payMethod === 'stripe') || (o.squareRefundId && o.payMethod === 'square'))) continue;
       const date = analyticsJstDate(o.paidAt || o.createdAt);
       if (!date || date < range.from || date > range.to) continue;
       refundedTotal += yen(o.total);
@@ -12269,15 +12834,16 @@ async function salesAnalytics(params, forceGranularity) {
     let fees = 0;
     for (const b of series) {
       const refunded = refundedByBucket.get(b.key) || 0;
-      b.fee = Math.round((b.stripeGross + refunded) * feeRate / 100);
+      b.fee = Math.round((b.stripeGross + (b.squareGross || 0) + refunded) * feeRate / 100);
       b.refund = refunded;
       b.net = b.total - b.fee;
       fees += b.fee;
     }
     netInfo = {
       ...netInfo, fees, refunds: refundedTotal, disputes: 0,
-      stripeGross: kpi.stripeSiteGross + refundedTotal,
-      stripeNet: kpi.stripeSiteGross - fees, stripeCount: 0,
+      stripeGross: kpi.stripeSiteGross + kpi.squareSiteGross + refundedTotal,
+      stripeNet: kpi.stripeSiteGross + kpi.squareSiteGross - fees, stripeCount: 0,
+      squareGross: kpi.squareSiteGross,
       total: kpi.total - fees,
     };
   }
@@ -12318,7 +12884,7 @@ route('GET', '/api/admin/analytics/sales.csv', async (req, res) => {
   const daily = days <= 1096 ? await salesAnalytics(dailyParams, 'day') : result;
   const rows = daily.series.map((b) => [b.key, b.total, b.count, b.store, b.online, b.fee || 0, b.refund || 0, b.net != null ? b.net : b.total]);
   const escCsv = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-  const csv = '﻿' + [['日付', '総売上（税込）', '注文件数', '店頭売上', 'オンライン売上', 'Stripe手数料', '返金', '純売上'], ...rows]
+  const csv = '﻿' + [['日付', '総売上（税込）', '注文件数', '店頭売上', 'オンライン売上', '決済手数料', '返金', '純売上'], ...rows]
     .map((r) => r.map(escCsv).join(',')).join('\r\n') + '\r\n';
   res.writeHead(200, {
     'Content-Type': 'text/csv; charset=utf-8',
@@ -12543,5 +13109,5 @@ const unpaidOrderTimer = setInterval(() => {
   try { processLotteries(); } catch (e) { console.error('抽選の定期処理に失敗しました:', e); }
 }, 60 * 1000);
 if (unpaidOrderTimer.unref) unpaidOrderTimer.unref();
-server.listen(PORT, () => console.log(`ec site listening on ${PORT}, data: ${DATA_DIR}, stripe: ${stripeEnabled() ? 'enabled' : 'order-only mode'}`));
+server.listen(PORT, () => console.log(`ec site listening on ${PORT}, data: ${DATA_DIR}, payment: ${onlinePaymentEnabled() ? paymentProvider() : 'order-only mode'}`));
 process.on('SIGTERM', () => { try { saveNow(); } catch {} process.exit(0); });
