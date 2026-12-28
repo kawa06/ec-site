@@ -1235,6 +1235,8 @@ tr.memberExact td{background:var(--acc-soft)}
           <label>商品名</label><input id="soName" placeholder="例：店頭限定パック">
           <div class="row"><div style="flex:1"><label>価格（円）</label><input id="soPrice" type="number" min="0" step="1" inputmode="numeric" placeholder="例：500"></div><div style="flex:1"><label>在庫数（枚数）</label><input id="soStock" type="number" min="0" step="1" inputmode="numeric" value="1"></div></div>
           <div class="row"><div style="flex:1"><label>カテゴリ（任意）</label><input id="soCat" placeholder="例：ポケモン"></div><div style="flex:1"><label>状態（任意）</label><input id="soCondition" placeholder="例：美品"></div></div>
+          <label>商品画像（任意・選ぶと切り取り調整が開きます）</label><input id="soImage" type="file" accept="image/jpeg,image/png">
+          <label>画像URLから読み込む（任意・入力した場合はファイルより優先されます）</label><input id="soImageUrl" placeholder="https://example.com/product.jpg">
           <button type="button" class="btn primary" id="soIssue">バーコードを発行</button>
           <div id="soResult" style="margin-top:8px"></div>
           <p class="mut">発行した商品は下の登録済み商品の「店頭専用」タブに入ります。価格・在庫の変更や状態を増やすときは、そこの「編集」からできます（状態ごとにバーコードが分かれます）。</p>
@@ -6539,7 +6541,7 @@ function buildImagePdfBlob(pages){
    （PDFそのものを印刷するので左下フッターなし・用紙いっぱい・全ページ）。
    それ以外（PC等）は開いたら自動でPDFの印刷画面を出す。
    キャンセルしてもこのページは消えず、何度でも出し直せる */
-function buildPdfPrintDocument(pdfUrl,title,returnUrl){
+function buildPdfPrintDocument(pdfUrl,title,returnUrl,hideClose){
   const t=esc(title||'印刷');
   return `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -6556,7 +6558,7 @@ html,body{margin:0;padding:0;background:#e8e8e8;font-family:-apple-system,BlinkM
 <div class="pdfToolbar"><span class="pdfTitle">${t}</span>
 <button type="button" id="pdfPrintBtn">印刷する</button>
 <button type="button" id="pdfOpenBtn">PDFを開く</button>
-<button type="button" id="pdfCloseBtn">閉じる（戻る）</button>
+${hideClose?'':'<button type="button" id="pdfCloseBtn">閉じる（戻る）</button>'}
 <div id="pdfMsg"></div></div>
 <iframe id="pdfFrame" title="${t}" src="${escAttr(pdfUrl)}"></iframe>
 <script>
@@ -6588,7 +6590,7 @@ document.getElementById("pdfPrintBtn").onclick=function(){
   if(!tryFramePrint())location.href=PDF_URL;
 };
 document.getElementById("pdfOpenBtn").onclick=function(){location.href=PDF_URL;};
-document.getElementById("pdfCloseBtn").onclick=function(){
+var pdfCloseBtn=document.getElementById("pdfCloseBtn");if(pdfCloseBtn)pdfCloseBtn.onclick=function(){
   if(window.opener){window.close();setTimeout(function(){location.href=RETURN_URL;},400);}
   else{location.href=RETURN_URL;}
 };
@@ -6601,12 +6603,12 @@ if(isIOS){
 <\/script></body></html>`;
 }
 const pdfPrintBlobUrls=[];
-function openPdfPrint(blob,win,title){
+function openPdfPrint(blob,win,title,hideClose){
   const pdfUrl=URL.createObjectURL(blob);
   pdfPrintBlobUrls.push(pdfUrl); /* 開いている間は消さない */
   let url=pdfUrl;
   try{
-    url=URL.createObjectURL(new Blob([buildPdfPrintDocument(pdfUrl,title,location.href)],{type:'text/html;charset=utf-8'}));
+    url=URL.createObjectURL(new Blob([buildPdfPrintDocument(pdfUrl,title,location.href,hideClose)],{type:'text/html;charset=utf-8'}));
     pdfPrintBlobUrls.push(url);
   }catch(e){url=pdfUrl;}
   if(win&&!win.closed){try{win.location.href=url;return true;}catch(e){}}
@@ -6713,8 +6715,86 @@ function aoneLabelHtml(p,siteTaxMode){
   const name=String(p.name||'').slice(0,40);
   return `<div class="aoName">${esc(name)}</div>${code128Svg(p.barcode)}<div class="aoBottom"><span class="aoPrice">${yen(price)}${excl?'（税別）':''}</span><span class="aoNumber">${esc(p.barcode)}</span></div>`;
 }
-/* 商品バーコードラベルの印刷（A4・3列グリッド／QL／エーワン72295。ブラウザ印刷／PDF保存） */
-function printLabels(products){
+
+/* §192 ラベル印刷はPDFで開く（iPhoneで印刷ページの「印刷する」が
+   反応しないため。PDFなら共有→プリントで印刷できる） */
+function drawBarcodeCanvas(ctx,code,x,y,w,h){
+  const values=code128Values(code); if(!values)return;
+  let modules=20;
+  for(const v of values)for(const ch of CODE128_PATTERNS[v])modules+=Number(ch);
+  const unit=w/modules; ctx.fillStyle='#000';
+  let cx=x+10*unit;
+  for(const v of values){
+    const pat=CODE128_PATTERNS[v];
+    for(let i=0;i<pat.length;i++){
+      const bw=Number(pat[i])*unit;
+      if(i%2===0)ctx.fillRect(cx,y,Math.max(bw,1),h);
+      cx+=bw;
+    }
+  }
+}
+function drawLabelCell(ctx,p,x,y,w,h,siteTaxMode,compact){
+  const price=p.salePrice!=null?Number(p.salePrice):Number(p.price||0);
+  const excl=(p.taxMode==='excl')||((p.taxMode!=='incl')&&siteTaxMode==='excl');
+  const priceText=p.pointsOnly?pointsText(p.requiredPoints)+'限定':yen(price)+(excl?'（税別）':'');
+  ctx.save();
+  ctx.strokeStyle='#bbb'; ctx.lineWidth=Math.max(1,h*0.012);
+  if(!compact)ctx.strokeRect(x,y,w,h);
+  ctx.fillStyle='#111'; ctx.textAlign='center';
+  const pad=w*0.05;
+  let name=String(p.name||'');
+  ctx.font='700 '+Math.round(h*(compact?0.16:0.13))+'px -apple-system,"Hiragino Kaku Gothic ProN",sans-serif';
+  while(name.length>1&&ctx.measureText(name).width>w-pad*2)name=name.slice(0,-1);
+  ctx.fillText(name,x+w/2,y+h*(compact?0.2:0.17));
+  ctx.font='800 '+Math.round(h*(compact?0.2:0.16))+'px -apple-system,sans-serif';
+  ctx.fillText(priceText,x+w/2,y+h*(compact?0.42:0.36));
+  drawBarcodeCanvas(ctx,p.barcode,x+pad,y+h*(compact?0.48:0.44),w-pad*2,h*(compact?0.34:0.36));
+  ctx.font='700 '+Math.round(h*(compact?0.15:0.12))+'px ui-monospace,Menlo,monospace';
+  ctx.fillText(p.barcode,x+w/2,y+h*(compact?0.97:0.94));
+  ctx.restore();
+}
+async function buildLabelPdfBlob(list,size,siteTaxMode){
+  const MM=11.81; /* 300dpi */
+  const pages=[];
+  const makePage=(wMm,hMm)=>{
+    const cv=document.createElement('canvas');
+    cv.width=Math.round(wMm*MM); cv.height=Math.round(hMm*MM);
+    const ctx=cv.getContext('2d');
+    ctx.fillStyle='#fff'; ctx.fillRect(0,0,cv.width,cv.height);
+    return {cv,ctx,pageW:wMm*72/25.4,pageH:hMm*72/25.4};
+  };
+  if(size==='ql29'||size==='ql100'){
+    const hMm=size==='ql29'?29:100;
+    for(const p of list){
+      const pg=makePage(62,hMm);
+      drawLabelCell(pg.ctx,p,2*MM,1*MM,58*MM,(hMm-2)*MM,siteTaxMode,size==='ql29');
+      pages.push(pg);
+    }
+  }else if(size==='aone72295'){
+    const adj=aone72295Adj(); let pg=null,curPage=-1;
+    list.forEach((p,i)=>{
+      const pos=aone72295Pos(i,adj);
+      if(pos.page!==curPage){pg=makePage(210,297);pages.push(pg);curPage=pos.page;}
+      drawLabelCell(pg.ctx,p,pos.left*MM,pos.top*MM,35*MM,12*MM,siteTaxMode,true);
+    });
+  }else{
+    const margin=15,gap=4,cellW=(210-margin*2-gap*2)/3,cellH=40,rows=6,perPage=rows*3;
+    list.forEach((p,i)=>{
+      if(i%perPage===0)pages.push(makePage(210,297));
+      const pg=pages[pages.length-1],slot=i%perPage;
+      const col=slot%3,row=Math.floor(slot/3);
+      drawLabelCell(pg.ctx,p,(margin+col*(cellW+gap))*MM,(margin+row*(cellH+gap))*MM,cellW*MM,cellH*MM,siteTaxMode,false);
+    });
+  }
+  const imgs=[];
+  for(const pg of pages){
+    const img=await canvasJpegBytes(pg.cv,0.95);
+    imgs.push({...img,pageW:pg.pageW,pageH:pg.pageH});
+  }
+  return buildImagePdfBlob(imgs);
+}
+/* 商品バーコードラベルの印刷（A4・3列グリッド／QL／エーワン72295。PDFで開く） */
+async function printLabels(products){
   const siteTax=adminData&&adminData.settings?adminData.settings.taxMode:'incl';
   /* 同じ商品は1枚だけ（在庫数分は印刷しない）。一度に最大200件 */
   const seen=new Set();
@@ -6735,9 +6815,15 @@ function printLabels(products){
     :size==='ql100'?{page:'62mm 100mm',padding:'0',previewWidth:'62mm'}
     :size==='aone72295'?{page:'A4 portrait',padding:'0',previewWidth:'210mm'}
     :{page:'A4 portrait',padding:'15mm',previewWidth:'210mm'};
-  msg('ラベル'+list.length+'件の印刷ページを開きました',true);
-  if(!openStandalonePrint({title:'商品バーコードラベル',kind:'labels',areaId:'labelPrint',bodyClass:'print-labels',
-    cls:size==='a4'?'':size,...labelPage,hideClose:true,html}))pendingLabelPrint=null;
+  const win=openPrintWindow();
+  try{
+    const blob=await buildLabelPdfBlob(list,size,siteTax);
+    openPdfPrint(blob,win,'商品バーコードラベル',true);
+    msg('ラベル'+list.length+'件の印刷ページを開きました。「印刷する」から印刷してください',true);
+  }catch(e){
+    if(!openStandalonePrint({win,title:'商品バーコードラベル',kind:'labels',areaId:'labelPrint',bodyClass:'print-labels',
+      cls:size==='a4'?'':size,...labelPage,hideClose:true,html}))pendingLabelPrint=null;
+  }
 }
 bindAone72295Adj('aLabelSize');
 window.printProductLabel=(id,variantId)=>{
@@ -6834,6 +6920,12 @@ function renderStockSection(){
       <button type="button" class="btn" style="min-width:48px;min-height:48px;font-size:20px" onclick="changeStock('${it.id}','${escAttr(it.variantId)}',${Number(it.stock||0)+1})">＋</button>
       <button type="button" class="btn primary" onclick="saveStockInput('${it.id}','${escAttr(it.variantId)}','${escAttr(it.key)}')">保存</button>
       <button type="button" class="btn" onclick="goEditProduct('${it.id}')">編集</button>
+    </div>
+    <div class="row" style="align-items:center;flex-wrap:nowrap;margin-top:6px">
+      <span class="mut">入荷</span>
+      <input type="number" min="1" step="1" inputmode="numeric" placeholder="増やす数" id="stAdd-${escAttr(it.key)}" style="width:96px;margin:0;text-align:center">
+      <span>点</span>
+      <button type="button" class="btn" onclick="addStock('${it.id}','${escAttr(it.variantId)}','${escAttr(it.key)}',${Number(it.stock||0)})">在庫を増やす</button>
     </div>`}
   </div></div>`;}).join('');
 }
@@ -6854,6 +6946,12 @@ window.changeStock=async(id,variantId,stock)=>{
     renderStockSection(); renderAdminProducts(); loadPublic();
     msg('在庫を'+stock+'点にしました',1);
   }catch(e){msg(e.message);}
+};
+window.addStock=(id,variantId,key,current)=>{
+  const el=document.getElementById('stAdd-'+key);
+  const add=el?Number(el.value):NaN;
+  if(!Number.isInteger(add)||add<1){msg('増やす数を1以上の整数で入力してください');return;}
+  changeStock(id,variantId,current+add);
 };
 window.saveStockInput=(id,variantId,key)=>{
   const el=document.getElementById('st-'+key);
@@ -7091,17 +7189,26 @@ $('#soIssue').onclick=async()=>{
   if(!Number.isInteger(price)||price<0){msg('価格は0以上の整数で入力してください');return;}
   if(!Number.isInteger(stock)||stock<0){msg('在庫数は0以上の整数で入力してください');return;}
   try{
-    const r=await api('/api/admin/products',{method:'POST',headers:aHead(),body:JSON.stringify({
-      name,category:$('#soCat').value.trim(),storeOnly:true,active:false,
-      variants:[{name:$('#soCondition').value.trim(),price,salePrice:null,stock}]})});
+    const soUrl=$('#soImageUrl').value.trim();
+    const soFile=$('#soImage').files[0];
+    let soImageData=null;
+    if(soFile&&!soUrl){
+      soImageData=await openCropEditor(soFile);
+      if(!soImageData){msg('画像の設定をキャンセルしました（バーコードは発行していません）');return;}
+    }
+    const soBody={name,category:$('#soCat').value.trim(),storeOnly:true,active:false,
+      variants:[{name:$('#soCondition').value.trim(),price,salePrice:null,stock}]};
+    if(soUrl)soBody.imageUrl=soUrl;
+    const r=await api('/api/admin/products',{method:'POST',headers:aHead(),body:JSON.stringify(soBody)});
     const p=r.product;
+    if(soImageData){await uploadProductImageData(p.id,soImageData);p.image=soImageData;}
     $('#soResult').innerHTML='<div class="ok">発行しました：<b>'+esc(p.name)+'</b>／'+yen(p.effectivePrice)+'／在庫 '+p.stock+'点<br>'
       +'<span data-barcode-zoom="'+escAttr(p.barcode)+'" data-barcode-label="'+escAttr(p.name)+'" role="button" tabindex="0" title="タップで大きく表示">'+code128Svg(p.barcode)
       +'<div class="productBarcode">'+esc(p.barcode)+'</div></span>'
       +'<div class="row" style="margin-top:6px"><button type="button" class="btn primary" onclick="printProductLabel(\''+p.id+'\')">ラベル印刷</button>'
       +(cloudPrntEnabled('label')?'<button type="button" class="btn" onclick="queueProductLabel(\''+p.id+'\')">プリンターへ送信</button>':'')
       +'</div><span class="mut">商品リストには載っていません。店頭レジでこのバーコードを読み取ると会計できます。</span></div>';
-    $('#soName').value='';$('#soPrice').value='';$('#soStock').value=1;$('#soCat').value='';$('#soCondition').value='';
+    $('#soName').value='';$('#soPrice').value='';$('#soStock').value=1;$('#soCat').value='';$('#soCondition').value='';$('#soImage').value='';$('#soImageUrl').value='';
     productTab='storeonly';
     await reloadAdminKeepingPlace(); loadPublic();
     msg('店頭専用バーコードを発行しました（'+p.barcode+'）',1);
