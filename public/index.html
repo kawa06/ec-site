@@ -1003,7 +1003,7 @@ tr.memberExact td{background:var(--acc-soft)}
       <label>郵便番号（任意）</label><input id="rPostal">
       <label>都道府県（任意）</label><select id="rPrefecture"><option value="">選択してください</option></select>
       <label>住所（任意）</label><input id="rAddress">
-      <label>パスワード（4文字以上）</label><input id="rPass" type="password">
+      <label>パスワード（8文字以上）</label><input id="rPass" type="password">
       <label><input type="checkbox" id="rAgree" style="width:auto"> <a href="#" onclick="show('terms');return false;">利用規約</a>と<a href="#" onclick="show('privacy');return false;">プライバシーポリシー</a>を確認し、同意します（必須）</label>
       <button class="btn primary" id="regBtn">登録する</button>
       <p class="mut hidden" id="regVerifyNote">登録時に、入力したメールアドレスへ6桁の認証コードを送ります。コードを入力すると登録が完了します。</p>
@@ -1193,6 +1193,7 @@ tr.memberExact td{background:var(--acc-soft)}
     <div id="adminAuth"></div>
     <div id="adminBody" class="hidden">
       <div class="card hidden" id="adminDeviceAlertBanner" style="border:2px solid #d90429;background:#fff5f5"></div>
+      <div class="card hidden" id="adminActorBanner" style="border:2px solid #222;display:flex;align-items:center;gap:10px;flex-wrap:wrap"></div>
       <div class="card hidden" id="adminInventoryBanner" style="border:3px solid #e8a100;background:#fff8e1"></div>
       <!-- 統一スキャン欄：商品バーコード（P…）を読むと店頭レジ（支払い画面）へ自動で移って明細に追加され、
            会員証（M…）を読むと会員詳細・ポイントが開く（会計中は会員を紐付けて支払い画面に留まる） -->
@@ -1210,8 +1211,9 @@ tr.memberExact td{background:var(--acc-soft)}
         <div class="card">
           <div class="regLayout">
             <div class="regMain">
-              <label for="regScanInput">バーコードを読み取る（商品・会員証・クーポン。続けて読み取れます）</label>
-              <input id="regScanInput" placeholder="商品 P…／会員 M…／クーポン K…" autocomplete="off" style="font-size:18px;height:52px">
+              <div id="regHandler"></div>
+              <label for="regScanInput">バーコードを読み取る（商品・会員証・クーポン・店員名札。続けて読み取れます）</label>
+              <input id="regScanInput" placeholder="商品 P…／会員 M…／クーポン K…／店員 STF-…" autocomplete="off" style="font-size:18px;height:52px">
               <p class="mut scanNote" id="regScanNote"></p>
               <div id="regMember"></div>
               <div id="regCoupon"></div>
@@ -1917,10 +1919,16 @@ tr.memberExact td{background:var(--acc-soft)}
       </div>
 
       <div id="aSecStoreLottery" class="hidden">
-        <h3 class="ltCreateTitle">店頭抽選を作る</h3>
+        <h3 class="ltCreateTitle">店頭キャンペーンを作る</h3>
         <div class="card ltCreateCard">
-          <p class="mut">店にQRポスターを貼り、お客様が読み込むとその抽選画面に直接入ります。応募方法はレシート番号／レシートなし／ランダム発行番号から選べます。結果はその場か、発表日に確認できる形にできます。</p>
-          <label>抽選名 *</label><input id="ltName" placeholder="例：オープン記念抽選">
+          <p class="mut">店にQRポスターを貼り、お客様が読み込むとそのキャンペーン画面に直接入ります。種類は抽選／先着／全員プレゼント、応募方法はレシート番号／レシートなし／ランダム発行番号から選べます。抽選の結果はその場か、発表日に確認できる形にできます。</p>
+          <label>キャンペーン名 *</label><input id="ltName" placeholder="例：オープン記念抽選">
+          <label>種類</label>
+          <div class="row" style="flex-wrap:wrap">
+            <label style="margin:0"><input type="radio" name="ltCampaignType" value="lottery" checked style="width:auto" onchange="updateLotteryTypeFields()"> 抽選</label>
+            <label style="margin:0"><input type="radio" name="ltCampaignType" value="first" style="width:auto" onchange="updateLotteryTypeFields()"> 先着（定員まで全員もらえる）</label>
+            <label style="margin:0"><input type="radio" name="ltCampaignType" value="everyone" style="width:auto" onchange="updateLotteryTypeFields()"> 全員プレゼント（期間内は全員もらえる）</label>
+          </div>
           <label>景品名 *</label><input id="ltPrizeName" placeholder="例：500円引きクーポン／オリパ1口">
           <div class="row" style="flex-wrap:wrap">
             <span><label>景品の種類</label><select id="ltPrizeType"><option value="item">景品交換バーコード</option><option value="couponAmount">クーポン（何円引き）</option><option value="couponPercent">クーポン（何％引き）</option></select></span>
@@ -1928,8 +1936,9 @@ tr.memberExact td{background:var(--acc-soft)}
             <span><label>クーポン有効日数</label><input id="ltCouponDays" type="number" min="1" step="1" value="30" style="width:120px"></span>
           </div>
           <div class="row" style="flex-wrap:wrap">
-            <span><label>当選確率（％）</label><input id="ltWinPercent" type="number" min="0" max="100" step="0.1" value="10" style="width:120px"></span>
-            <span><label>当選上限（人・0＝なし）</label><input id="ltMaxWinners" type="number" min="0" step="1" placeholder="0＝制限なし" style="width:150px"></span>
+            <span id="ltCapacityWrap" class="hidden"><label>先着の定員（人）*</label><input id="ltCapacity" type="number" min="1" step="1" placeholder="例：20" style="width:130px"></span>
+            <span id="ltWinPercentWrap"><label>当選確率（％）</label><input id="ltWinPercent" type="number" min="0" max="100" step="0.1" value="10" style="width:120px"></span>
+            <span id="ltMaxWinnersWrap"><label>当選上限（人・0＝なし）</label><input id="ltMaxWinners" type="number" min="0" step="1" placeholder="0＝制限なし" style="width:150px"></span>
             <span><label>何円以上の購入で1回</label><input id="ltMinPurchase" type="number" min="0" step="1" placeholder="例：3000" style="width:150px"></span>
           </div>
           <label>応募方法</label>
@@ -1967,7 +1976,7 @@ tr.memberExact td{background:var(--acc-soft)}
           <button type="button" class="btn primary" onclick="lookupLotteryReceipt()">表示する</button></div>
           <div id="ltReceiptResult" style="margin-top:10px"></div>
         </div>
-        <h3 class="ltListTitle">店頭抽選一覧</h3>
+        <h3 class="ltListTitle">店頭キャンペーン一覧</h3>
         <div id="aLotteryCampaigns"></div>
       </div>
       <div id="aSecInquiries">
@@ -2269,7 +2278,7 @@ tr.memberExact td{background:var(--acc-soft)}
                 <h3>管理パスワードの変更</h3>
         <div class="card">
           <label>現在のパスワード</label><input id="pwCur" type="password">
-          <label>新しいパスワード（4文字以上）</label><input id="pwNew" type="password">
+          <label>新しいパスワード（8文字以上）</label><input id="pwNew" type="password">
           <button class="btn" id="pwChange">パスワードを変更</button>
         </div>
         <h3>データの選択削除</h3>
@@ -2563,7 +2572,7 @@ function myEarnRate(){
   return {earnAmount:Math.max(1,Number(st.earnAmount||300)),earnPoints:Math.max(1,Number(st.earnPoints||1)),rankOverride:false};
 }
 /* ランクアイコン画像（設定時のみ。未設定・不正値は空文字で従来表示） */
-const rankIconHtml=(tier,cls)=>{const u=tier&&typeof tier.icon==='string'&&tier.icon.startsWith('/uploads/')?tier.icon:'';return u?`<img class="rankIcon${cls?' '+cls:''}" src="${escAttr(u)}" alt="">`:'';};
+const rankIconHtml=(tier,cls)=>{const u=tier&&typeof tier.icon==='string'&&/^\/uploads\/[A-Za-z0-9._-]+$/.test(tier.icon)?tier.icon:'';return u?`<img class="rankIcon${cls?' '+cls:''}" src="${escAttr(u)}" alt="">`:'';};
 function minRankLevelClient(minRank){
   if(!minRank)return -1;
   if(minRank==='member')return 0;
@@ -2650,13 +2659,13 @@ function msg(t,ok){
   if(!t){$('#msg').innerHTML='';return;}
   const adminView=$('#view-admin');
   if(adminView&&!adminView.classList.contains('hidden')){toast(t,ok);return;}
-  $('#msg').innerHTML=`<div class="${ok?'ok':'err'}">${t}</div>`;
+  $('#msg').innerHTML=`<div class="${ok?'ok':'err'}">${esc(t)}</div>`; /* 商品名等を含む文言でもHTMLとして解釈させない */
   window.scrollTo(0,0);
 }
 async function api(path,opts={}){const r=await fetch(path,{headers:{'Content-Type':'application/json',...(opts.headers||{})},...opts});const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(j.error||('HTTP '+r.status));e.status=r.status;Object.assign(e,j);throw e;}return j;}
 const mHead=()=>({Authorization:'Bearer '+memberToken});
 const aHead=()=>({Authorization:'Bearer '+adminToken});
-function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
 /* お礼メッセージ（店舗設定）。HTMLはエスケープし、改行はCSS（pre-line）で保持する。空なら何も出さない */
 function thankYouMessageText(){const m=pub?(pub.thankYouMessage!=null?pub.thankYouMessage:(pub.shop?pub.shop.thankYouMessage:'')):'';return typeof m==='string'?m.trim():'';}
 function thankYouHtml(){const m=thankYouMessageText();return m?`<div class="thankYouMsg">${esc(m)}</div>`:'';}
@@ -2788,6 +2797,7 @@ function scanRoute(code){
   const c=normalizeScanCode(code);
   /* §181 レシート番号（POS…／EC…）は商品（P…）より先に判定する。
      §183 抽選番号LT-…・応募受付番号EN-…・受付番号TO-…と買取サイトの番号も振り分ける */
+  if(/^STF[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{16}$/.test(c))return 'staff'; /* §204 店員バーコード */
   if(/^(POS|EC)\d+$/.test(c))return 'receipt';
   if(/^TO\d+$/.test(c))return 'inquiry';
   if(/^LT[A-Z0-9]{8}$/.test(c))return 'ticket';
@@ -2901,7 +2911,7 @@ function registerReceiptHtml(order,shop,points,copyLabel){
   const granted=points?Number(points.granted||0):Number(o.pointsGranted||0);
   const memberLines=o.memberNumber?`<div class="rrSep"></div><div>会員番号：${esc(o.memberNumber)}</div>${Number(o.pointsOnlyPoints||0)>0?`<div>ポイント限定商品の交換：${pointsText(o.pointsOnlyPoints)}</div>`:''}${granted>0?`<div>付与ポイント：${granted.toLocaleString('ja-JP')}ポイント</div>`:''}${points&&points.balance!=null?`<div>ポイント残高：${Number(points.balance).toLocaleString('ja-JP')}ポイント</div>`:''}`:'';
   return `<div class="regReceipt">
-    <div class="rrShop">${s.icon?`<img src="${esc(s.icon)}" alt="">`:''}${esc(s.name||'カードショップ')}</div>
+    <div class="rrShop">${s.icon?`<img src="${escAttr(s.icon)}" alt="">`:''}${esc(s.name||'カードショップ')}</div>
     ${s.address?`<div class="rrMeta">${esc(s.address)}</div>`:''}
     ${s.phone?`<div class="rrMeta">電話番号：${esc(s.phone)}</div>`:''}
     ${s.invoiceNumber?`<div class="rrMeta">登録番号：${esc(s.invoiceNumber)}</div>`:''}
@@ -2920,6 +2930,7 @@ function registerReceiptHtml(order,shop,points,copyLabel){
     </table>
     <div class="rrTotal">合計 ${yen(o.total||0)}</div>
     <div>支払い方法：${esc(o.paymentMethod||'現金')}</div>
+    <div>担当：${esc(o.registerHandler&&o.registerHandler.name?o.registerHandler.name:'担当者未記録')}</div>
     ${memberLines}
     ${(()=>{const m=s.thankYouMessage===undefined?'ありがとうございました':String(s.thankYouMessage||'').trim();return m?`<p class="rrNote">${esc(m)}</p>`:'';})()}
     ${o.number?`<div class="rrSep"></div><div class="rrBarcode"><div>レシート番号</div>${code128Svg(o.number)}<div class="rrBarcodeNum">${esc(o.number)}</div><div class="rrBarcodeNote">抽選・景品交換のときにこのバーコードをご提示ください</div></div>`:''}
@@ -3109,7 +3120,7 @@ async function loadPublic(){
 }
 
 /* ---- 商品リスト ---- */
-function escAttr(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');}
+function escAttr(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/'/g,'&#39;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
 function packLabel(p){return p.productType==='oripa'?'オリパ':p.productType==='fukubukuro'?'福袋':'';}
 function packProgressHtml(p){
   if(!p.productType||!p.packTotal)return '';
@@ -3120,9 +3131,9 @@ function packProgressHtml(p){
 function packContentsHtml(p){
   if(!p.productType)return '';
   let h=packProgressHtml(p);
-  if(p.productType==='fukubukuro'&&p.packContents&&p.packContents.length)h+='<h3>福袋の中身（全部入っています）</h3>'+p.packContents.map(t=>`<div class="packTier">${t.image?`<img src="${t.image}" alt="">`:''}<div style="flex:1"><b>${esc(t.name)}</b><br><span class="mut">${yen(t.value)}相当／${t.count}個入り</span></div></div>`).join('')+(p.packContentsValue?`<p><b>中身合計 ${yen(p.packContentsValue)}相当</b>／販売価格 ${yen(p.effectivePrice)}</p>`:'');
-  else if(p.packContents&&p.packContents.length)h+='<h3>当たり・中身</h3><p class="mut">残り本数が0のものは、もう入っていません。</p>'+p.packContents.map(t=>`<div class="packTier${(t.remainingCount!=null?t.remainingCount:t.count)<=0?' packSoldTier':''}">${t.image?`<img src="${t.image}" alt="">`:''}<div style="flex:1"><b>${esc(t.name)}</b>${t.isHit?' <span class="badge sale">当たり</span>':''}<br><span class="mut">${yen(t.value)}相当／全${t.count}本・残り${t.remainingCount!=null?t.remainingCount:t.count}本</span></div></div>`).join('');
-  if(p.lastOnePrize)h+=`<div class="packTier">${p.lastOnePrize.image?`<img src="${p.lastOnePrize.image}" alt="">`:''}<div><b>ラストワン賞：${esc(p.lastOnePrize.name)}</b><br><span class="mut">${yen(p.lastOnePrize.value)}相当（最後の1口に付きます）</span></div></div>`;
+  if(p.productType==='fukubukuro'&&p.packContents&&p.packContents.length)h+='<h3>福袋の中身（全部入っています）</h3>'+p.packContents.map(t=>`<div class="packTier">${t.image?`<img src="${escAttr(t.image)}" alt="">`:''}<div style="flex:1"><b>${esc(t.name)}</b><br><span class="mut">${yen(t.value)}相当／${t.count}個入り</span></div></div>`).join('')+(p.packContentsValue?`<p><b>中身合計 ${yen(p.packContentsValue)}相当</b>／販売価格 ${yen(p.effectivePrice)}</p>`:'');
+  else if(p.packContents&&p.packContents.length)h+='<h3>当たり・中身</h3><p class="mut">残り本数が0のものは、もう入っていません。</p>'+p.packContents.map(t=>`<div class="packTier${(t.remainingCount!=null?t.remainingCount:t.count)<=0?' packSoldTier':''}">${t.image?`<img src="${escAttr(t.image)}" alt="">`:''}<div style="flex:1"><b>${esc(t.name)}</b>${t.isHit?' <span class="badge sale">当たり</span>':''}<br><span class="mut">${yen(t.value)}相当／全${t.count}本・残り${t.remainingCount!=null?t.remainingCount:t.count}本</span></div></div>`).join('');
+  if(p.lastOnePrize)h+=`<div class="packTier">${p.lastOnePrize.image?`<img src="${escAttr(p.lastOnePrize.image)}" alt="">`:''}<div><b>ラストワン賞：${esc(p.lastOnePrize.name)}</b><br><span class="mut">${yen(p.lastOnePrize.value)}相当（最後の1口に付きます）</span></div></div>`;
   return h;
 }
 function badgesHtml(p){
@@ -3302,7 +3313,7 @@ function renderFavoritesInto(area){
   if(!list.length){area.innerHTML='<p class="mut">いいねした商品はまだありません。商品の星ボタンを押すとここに表示されます。</p>';return;}
   area.innerHTML='<div class="cardGrid">'+list.map(p=>`
     <div class="card${p.soldOut?' soldout':''}">
-      <div class="thumbWrap" onclick="showDetail('${p.id}')">${p.image?`<img class="thumb" loading="lazy" decoding="async" src="${p.image}" alt="">`:`<div class="thumbNone">${esc((p.name||'').slice(0,1))}</div>`}<div class="badgeRow">${badgesHtml(p)}</div>${likeBtnHtml(p)}</div>
+      <div class="thumbWrap" onclick="showDetail('${p.id}')">${p.image?`<img class="thumb" loading="lazy" decoding="async" src="${escAttr(p.image)}" alt="">`:`<div class="thumbNone">${esc((p.name||'').slice(0,1))}</div>`}<div class="badgeRow">${badgesHtml(p)}</div>${likeBtnHtml(p)}</div>
       <div class="cname">${esc(p.name)} <span class="mut">${esc(p.category||'')}</span></div>
       <div class="price">${listPriceHtml(p)}</div>
       <div class="sub">${packProgressHtml(p)}${stockHtml(p)}</div>
@@ -3375,7 +3386,7 @@ function renderProducts(){
     const block=purchaseBlockReason(p);
     const d=document.createElement('div'); d.className='card'+(p.soldOut?' soldout':'');
     const vs=variantsOfClient(p);
-    d.innerHTML=`<div class="thumbWrap">${p.image?`<img class="thumb" loading="lazy" decoding="async" src="${p.image}" alt="">`:`<div class="thumbNone">${esc((p.name||'').slice(0,1))}</div>`}<div class="badgeRow">${badgesHtml(p)}</div>${likeBtnHtml(p)}</div>
+    d.innerHTML=`<div class="thumbWrap">${p.image?`<img class="thumb" loading="lazy" decoding="async" src="${escAttr(p.image)}" alt="">`:`<div class="thumbNone">${esc((p.name||'').slice(0,1))}</div>`}<div class="badgeRow">${badgesHtml(p)}</div>${likeBtnHtml(p)}</div>
       <div class="cname">${esc(p.name)} <span class="mut">${esc(p.category||'')}</span></div>
       <div class="price">${listPriceHtml(p)}</div>
       <div class="sub">${packProgressHtml(p)}${stockHtml(p)}${vs.length>1?` <span class="mut">状態 ${vs.length}種／在庫合計 ${p.stock}点</span>`:(p.condition?` <span class="mut">状態：${esc(p.condition)}</span>`:'')}</div>
@@ -3476,17 +3487,17 @@ function showDetail(id,variantId){
   const maxQty=Math.max(1,Math.min(Number(sel.stock||0),Number(p.maxQtyPerOrder||0)>0?Number(p.maxQtyPerOrder):Number(sel.stock||0)));
   const seriesVal=p.series||'';
   const seriesCell=seriesVal
-    ? `<a href="#" onclick="applyAttrFilter('series',${JSON.stringify(seriesVal).replace(/"/g,'&quot;')});return false;">${esc(seriesVal)}</a>`
-    : (p.category?`<a href="#" onclick="applyCategoryFilter(${JSON.stringify(p.category).replace(/"/g,'&quot;')});return false;">${esc(p.category)}</a>`:'―');
+    ? `<a href="#" onclick="applyAttrFilter('series',${escAttr(JSON.stringify(seriesVal))});return false;">${esc(seriesVal)}</a>`
+    : (p.category?`<a href="#" onclick="applyCategoryFilter(${escAttr(JSON.stringify(p.category))});return false;">${esc(p.category)}</a>`:'―');
   const rarityCell=p.rarity
-    ? `<a href="#" onclick="applyAttrFilter('rarity',${JSON.stringify(p.rarity).replace(/"/g,'&quot;')});return false;">${esc(p.rarity)}</a>`:'―';
+    ? `<a href="#" onclick="applyAttrFilter('rarity',${escAttr(JSON.stringify(p.rarity))});return false;">${esc(p.rarity)}</a>`:'―';
   const earnHtml=isPointsOnly(p)
     ? `<p class="mut" style="margin:2px 0">ポイント限定商品です。お金では購入できず、${pointsText(requiredPointsOf(p))}で交換できます（会員ログイン必須。送料・梱包料金は通常どおりかかります）${myMember?'。現在の残高：'+pointsText(myPointsBalance!=null?myPointsBalance:Number(myMember.pointBalance||0)):''}</p>`
     : (()=>{const eff=Number(sel.effectivePrice||0);const base=itemTaxExcl(p)?eff+Math.floor(eff/10):eff;const fc=onlineEarnForecast(base);return fc!=null?`<p class="mut" style="margin:2px 0">獲得予定ポイント：${fc.toLocaleString('ja-JP')}ポイント（1点・オンライン注文のお支払い確定時に付与）</p>`:'';})();
   const related=relatedProducts(p);
   const area=$('#detailArea');
   area.innerHTML=`<div class="card">
-    ${p.image?`<img class="detail" src="${p.image}" alt="">`:''}${badgesHtml(p)}
+    ${p.image?`<img class="detail" src="${escAttr(p.image)}" alt="">`:''}${badgesHtml(p)}
     <table class="specTable">
       <tr><th>商品名</th><td><b>${esc(p.name)}</b></td></tr>
       <tr><th>レアリティ</th><td>${rarityCell}</td></tr>
@@ -3515,7 +3526,7 @@ function showDetail(id,variantId){
   ${related.length?`<h3>この商品を買った人はこんな商品も</h3>
   <div class="relatedRow">${related.map(r=>`
     <div class="relatedCard" onclick="showDetail('${r.id}')">
-      ${r.image?`<img loading="lazy" decoding="async" src="${r.image}" alt="">`:`<div class="thumbNone">${esc((r.name||'').slice(0,1))}</div>`}
+      ${r.image?`<img loading="lazy" decoding="async" src="${escAttr(r.image)}" alt="">`:`<div class="thumbNone">${esc((r.name||'').slice(0,1))}</div>`}
       ${likeBtnHtml(r)}
       <div class="cname">${esc(r.name)}</div>
       <div class="price">${listPriceHtml(r)}</div>
@@ -3756,7 +3767,7 @@ async function loadAuctions(){
     box.innerHTML='';
     auctionsCache.forEach(a=>{
       const d=document.createElement('div'); d.className='card'; d.style.marginBottom='10px';
-      d.innerHTML=`<div class="thumbWrap">${a.image?`<img class="thumb" loading="lazy" decoding="async" src="${a.image}" alt="">`:`<div class="thumbNone">${esc((a.title||'').slice(0,1))}</div>`}<div class="badgeRow">${auctionStatusBadge(a)}</div></div>
+      d.innerHTML=`<div class="thumbWrap">${a.image?`<img class="thumb" loading="lazy" decoding="async" src="${escAttr(a.image)}" alt="">`:`<div class="thumbNone">${esc((a.title||'').slice(0,1))}</div>`}<div class="badgeRow">${auctionStatusBadge(a)}</div></div>
         <div class="cname"><b>${esc(a.title)}</b></div>
         <div class="price">現在 ${yen(a.currentPrice)}${taxTag()}</div>
         <div class="sub">入札 ${a.bidCount} 件 ／ <span data-remain="${a.id}">${auctionRemainText(a)}</span>${a.buyNowPrice>0?` ／ 即決 ${yen(a.buyNowPrice)}`:''}</div>
@@ -3823,7 +3834,7 @@ async function refreshAuctionDetail(){
       var winnerEntry=mine;
     }
     box.innerHTML=`<div class="card">
-      ${a.image?`<img class="detail" src="${a.image}" alt="">`:''}
+      ${a.image?`<img class="detail" src="${escAttr(a.image)}" alt="">`:''}
       ${auctionStatusBadge(a)}
       <h2 style="margin-top:4px">${esc(a.title)}</h2>
       ${a.description?`<p style="white-space:pre-wrap">${esc(a.description)}</p>`:''}
@@ -3909,7 +3920,7 @@ function openPrizeCheckout(entry){
   prizeEntry=entry;
   appliedPrizeCoupon=null;
   $('#prizeInfo').innerHTML=`<div class="card">
-    ${entry.image?`<img class="thumb" src="${entry.image}" alt="">`:''}
+    ${entry.image?`<img class="thumb" src="${escAttr(entry.image)}" alt="">`:''}
     <div class="cname"><b>${esc(entry.prizeName||entry.title)}</b></div>
     <div class="price">${esc(entry.prizeLabel||'落札額')} ${yen(entry.prizePrice)}${taxTagFor({taxMode:entry.prizeTaxMode})}</div>
     ${entry.prizeExpiresAt?`<p class="mut" style="margin:4px 0 0">購入期限：${fmtDate(entry.prizeExpiresAt)} までにお手続きください。</p>`:''}
@@ -3997,14 +4008,14 @@ $('#prizeSubmit').onclick=async()=>{
     appliedPrizeCoupon=null;
     myMember=null; loadPublic();
     if(r.checkoutUrl){
-      $('#prizeResult').innerHTML=`<div class="ok">ご注文を受け付けました。注文番号：<b>${o.number}</b><br>そのままカード決済のページへ移動します…</div>`;
+      $('#prizeResult').innerHTML=`<div class="ok">ご注文を受け付けました。注文番号：<b>${esc(o.number)}</b><br>そのままカード決済のページへ移動します…</div>`;
       location.href=r.checkoutUrl;
       return;
     }
-    let html=`<div class="ok">ご注文を受け付けました。注文番号：<b>${o.number}</b><br>配送方法：${esc(o.deliveryMethodName)}${deliverySlotLineHtml(o)}<br>総合計：${yen(o.total)}（送料 ${yen(o.shippingFee)}${Number(o.packingFee||0)>0?`・梱包料金 ${yen(o.packingFee)}`:''} 込み）</div>`+thankYouHtml();
+    let html=`<div class="ok">ご注文を受け付けました。注文番号：<b>${esc(o.number)}</b><br>配送方法：${esc(o.deliveryMethodName)}${deliverySlotLineHtml(o)}<br>総合計：${yen(o.total)}（送料 ${yen(o.shippingFee)}${Number(o.packingFee||0)>0?`・梱包料金 ${yen(o.packingFee)}`:''} 込み）</div>`+thankYouHtml();
     if(r.stripeEnabled){
       html+=(r.checkoutError?`<div class="err">${esc(r.checkoutError)}</div>`:'')
-        +`<p>お支払いはまだ完了していません。下のボタンからカード決済にお進みください。</p><button class="btn primary" onclick="startCheckout('${o.number}','${esc(o.customer.phone)}')">カードで支払う（${yen(o.total)}）</button>`;
+        +`<p>お支払いはまだ完了していません。下のボタンからカード決済にお進みください。</p><button class="btn primary" onclick="startCheckout('${escAttr(o.number)}','${escAttr(o.customer.phone)}')">カードで支払う（${yen(o.total)}）</button>`;
     }else{
       html+=`<p>お支払い方法は、店舗からの案内をお待ちください。</p>`;
     }
@@ -4268,7 +4279,7 @@ function renderCart(){
       <td>1<span class="mut">（固定）</span></td>
       <td>${yen(line)+(excl?'（税別）':'')}</td><td><button class="btn" data-del-prize="${e.product.id}">削除</button></td></tr>`;
     }
-    return `<tr><td>${e.product.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${e.product.image}" alt="">`:''} ${esc(e.product.name)}${e.product.variantName?`<br><span class="mut">状態：${esc(e.product.variantName)}</span>`:''}<br>${limitBadgesHtml(e.product)}</td><td>${po?pointsText(requiredPointsOf(e.product)):yen(e.product.effectivePrice)+(excl?'（税別）':'')}</td>
+    return `<tr><td>${e.product.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${escAttr(e.product.image)}" alt="">`:''} ${esc(e.product.name)}${e.product.variantName?`<br><span class="mut">状態：${esc(e.product.variantName)}</span>`:''}<br>${limitBadgesHtml(e.product)}</td><td>${po?pointsText(requiredPointsOf(e.product)):yen(e.product.effectivePrice)+(excl?'（税別）':'')}</td>
     <td><input type="number" min="1" max="${Math.max(1,Math.min(e.product.stock,Number(e.product.maxQtyPerOrder||0)>0?Number(e.product.maxQtyPerOrder):e.product.stock))}" value="${e.qty}" style="width:76px" data-qty="${escAttr(e.key)}"></td>
     <td>${po?pointsText(requiredPointsOf(e.product)*e.qty):yen(line)+(excl?'（税別）':'')}</td><td><button class="btn" data-del="${escAttr(e.key)}">削除</button></td></tr>`;
   }).join('');
@@ -4371,14 +4382,14 @@ $('#submitOrder').onclick=async()=>{
     const o=r.order;
     // Stripe有効で決済URLが返ってきた場合は、ボタンを押さなくても自動で決済ページへ進む
     if(r.checkoutUrl){
-      $('#orderResult').innerHTML=`<div class="ok">ご注文を受け付けました。注文番号：<b>${o.number}</b><br>そのままカード決済のページへ移動します…</div>`;
+      $('#orderResult').innerHTML=`<div class="ok">ご注文を受け付けました。注文番号：<b>${esc(o.number)}</b><br>そのままカード決済のページへ移動します…</div>`;
       $('#cartArea').innerHTML='';
       $('#cartFormWrap').classList.add('hidden');
       window.scrollTo(0,document.body.scrollHeight);
       location.href=r.checkoutUrl;
       return;
     }
-    let html=`<div class="ok">ご注文を受け付けました。注文番号：<b>${o.number}</b><br>配送方法：${esc(o.deliveryMethodName)}${deliverySlotLineHtml(o)}<br>総合計：${yen(o.total)}（送料 ${yen(o.shippingFee)}${Number(o.packingFee||0)>0?`・梱包料金 ${yen(o.packingFee)}`:''} 込み）<br>注文状況は「注文状況の確認」から、注文番号と電話番号で確認できます。</div>`+thankYouHtml();
+    let html=`<div class="ok">ご注文を受け付けました。注文番号：<b>${esc(o.number)}</b><br>配送方法：${esc(o.deliveryMethodName)}${deliverySlotLineHtml(o)}<br>総合計：${yen(o.total)}（送料 ${yen(o.shippingFee)}${Number(o.packingFee||0)>0?`・梱包料金 ${yen(o.packingFee)}`:''} 込み）<br>注文状況は「注文状況の確認」から、注文番号と電話番号で確認できます。</div>`+thankYouHtml();
     if(r.stripeEnabled){
       // 決済ページへの自動遷移に失敗した場合：注文は残っているので、理由と従来の支払いボタンを出す
       html+=(r.checkoutError?`<div class="err">${esc(r.checkoutError)}</div>`:'')
@@ -4427,7 +4438,7 @@ function trackingLineHtml(o){
   if(!num)return '';
   const key=o.trackingCarrier||guessTrackingCarrier(o.deliveryMethodName);
   const c=TRACKING_CARRIERS[key];
-  const link=c?` <a href="${c.url(num)}" target="_blank" rel="noopener">配送状況を確認（${c.name}）</a>`:'';
+  const link=c?` <a href="${escAttr(c.url(num))}" target="_blank" rel="noopener">配送状況を確認（${esc(c.name)}）</a>`:'';
   return `<br>追跡番号：${esc(num)}${link}`;
 }
 
@@ -4987,8 +4998,8 @@ function packDetailSectionsHtml(o){
 /* ---- 注文詳細の表示（お客様向け） ---- */
 function orderHtml(o,allowPay){
   const items=(o.items||[]).map(it=>it.pointsOnly
-    ? `<tr><td>${it.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${it.image}" alt="">`:''} ${esc(it.name)} <span class="badge sale">${pointsText(it.requiredPoints)}限定</span></td><td>${pointsText(it.requiredPoints)}</td><td>${it.qty}</td><td>${pointsText(Number(it.requiredPoints||0)*Number(it.qty||0))}</td></tr>`
-    : `<tr><td>${it.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${it.image}" alt="">`:''} ${esc(it.name)}${priceAdjustmentDetailHtml(it)}</td><td>${yen(it.unitPrice)}${orderItemTaxExcl(o,it)?'（税別）':''}</td><td>${it.qty}</td><td>${yen(it.unitPrice*it.qty)}${orderItemTaxExcl(o,it)?'（税別）':''}</td></tr>`).join('');
+    ? `<tr><td>${it.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${escAttr(it.image)}" alt="">`:''} ${esc(it.name)} <span class="badge sale">${pointsText(it.requiredPoints)}限定</span></td><td>${pointsText(it.requiredPoints)}</td><td>${it.qty}</td><td>${pointsText(Number(it.requiredPoints||0)*Number(it.qty||0))}</td></tr>`
+    : `<tr><td>${it.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${escAttr(it.image)}" alt="">`:''} ${esc(it.name)}${priceAdjustmentDetailHtml(it)}</td><td>${yen(it.unitPrice)}${orderItemTaxExcl(o,it)?'（税別）':''}</td><td>${it.qty}</td><td>${yen(it.unitPrice*it.qty)}${orderItemTaxExcl(o,it)?'（税別）':''}</td></tr>`).join('');
   const payLine=o.status==='キャンセル'?'キャンセルされました'+(o.cancelReason?`（${esc(o.cancelReason)}）`:'')+(o.refundRequired?'／返金手続き中です':o.stripeRefundId||o.squareRefundId||o.refundedAt?'／返金手続き済みです':'')
     :o.paid?`お支払い済み${Number(o.additionalChargesUnpaidTotal||0)>0?'（追加請求のお支払いが残っています）':''}${o.paidAt?`（${fmtDate(o.paidAt)}）`:''}`
     :(pub.stripeEnabled&&['stripe','square'].includes(o.payMethod))?'お支払いが完了していません'
@@ -5004,7 +5015,7 @@ function orderHtml(o,allowPay){
     <table><tr><th>商品</th><th>価格</th><th>数量</th><th>小計</th></tr>${items}</table>
     ${packDetailSectionsHtml(o)}
     <p style="text-align:right">${orderPriceAdjustmentTotal(o)!==0?`変更前小計：${yen(o.originalSubtotal)}<br>${orderPriceAdjustmentTotal(o)>0?'レジ値引き':'レジ価格変更'}：${orderPriceAdjustmentTotal(o)>0?'−':'+'}${yen(Math.abs(orderPriceAdjustmentTotal(o)))}<br>`:''}商品小計：${yen(o.subtotal)}${orderSubtotalTaxSuffix(o)}<br>送料：${yen(o.shippingFee)}${orderShippingTaxSuffix(o)}<br>${orderPackingLine(o)}${orderPointsLines(o)}${orderTaxLine(o)}<b>総合計：${yen(o.total)}</b></p>
-    ${allowPay&&!o.paid&&pub.stripeEnabled&&['stripe','square'].includes(o.payMethod)&&o.status!=='キャンセル'?`<button class="btn primary" onclick="startCheckout('${o.number}','${esc(o.customer.phone)}')">カードで支払う（${yen(o.total)}）</button>`:''}
+    ${allowPay&&!o.paid&&pub.stripeEnabled&&['stripe','square'].includes(o.payMethod)&&o.status!=='キャンセル'?`<button class="btn primary" onclick="startCheckout('${escAttr(o.number)}','${escAttr(o.customer.phone)}')">カードで支払う（${yen(o.total)}）</button>`:''}
     ${additionalChargesHtml(o,allowPay)}
     ${o.channel==='store'?'':packingNoticeHtml()}
     ${thankYouHtml()}
@@ -5175,7 +5186,7 @@ async function loadMyAuctions(){
       else if(e.status==='開催中')state='<span class="badge">入札中（上回られました）</span>';
       else if(e.status==='開催前')state='<span class="badge">開催前</span>';
       else state='<span class="badge stop">終了</span>';
-      d.innerHTML=`${e.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${e.image}" alt="">`:''} <b>${esc(e.title)}</b><br>
+      d.innerHTML=`${e.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${escAttr(e.image)}" alt="">`:''} <b>${esc(e.title)}</b><br>
         ${state}<br>
         現在価格：${yen(e.currentPrice)} ／ あなたの最高入札額：${e.myMaxBid!=null?yen(e.myMaxBid):'―'} ／ 入札 ${e.bidCount} 件<br>
         <span class="mut">終了：${fmtDate(e.endsAt)}</span>
@@ -5708,6 +5719,306 @@ function staffPermEditorHtml(s,defs){
     <span class="mut">チェックを外した操作は、このスタッフの画面から隠れてサーバーでも止まります。設定変更・キー・データ削除は今までどおりオーナーのみです。</span>
   </details>`;
 }
+/* ---- 店員バーコード・名札（§204） ----
+   スタッフ・オーナーごとにバーコードを発行し、首にかける名札（名前大・店名・
+   バーコード）として印刷できる。管理ログイン済みの端末で読み取ると、その人の
+   権限に切り替わり、操作ログにも残る。バーコードだけでは新規ログインできない。
+   コードはオーナー画面にだけ表示され、名札・ラベルはいつでも再印刷できる */
+function staffBarcodeShopName(){
+  return (adminData&&adminData.settings&&adminData.settings.shopName)
+    ||(typeof pub!=='undefined'&&pub&&pub.shop&&pub.shop.name)||'カードショップ';
+}
+function renderAdminActorBanner(){
+  const el=document.getElementById('adminActorBanner'); if(!el)return;
+  const a=adminData&&adminData.actor;
+  if(!a){el.classList.add('hidden');el.innerHTML='';return;}
+  el.classList.remove('hidden');
+  el.innerHTML='<span style="font-size:15px">ログイン中／担当</span> <b style="font-size:24px">'+esc(a.name)+'</b>'
+    +'<span class="badge">'+(a.role==='owner'?'オーナー':'スタッフ')+'</span>'
+    +'<span class="mut">店員バーコードを読み取ると担当が切り替わります</span>';
+}
+function staffBarcodeRowHtml(s){
+  if(!s.barcodeIssued){
+    return '<div class="row" style="align-items:center;flex-wrap:wrap;margin:2px 0 6px"><span class="mut">店員バーコード：未発行</span>'
+      +'<button type="button" class="btn" onclick="issueStaffBarcode(\''+s.id+'\')">店員バーコードを発行</button></div>';
+  }
+  return '<div class="row" style="align-items:center;flex-wrap:wrap;margin:2px 0 6px"><span>店員バーコード：<b>'+esc(s.barcodeCode||'')+'</b></span>'
+    +'<button type="button" class="btn primary" onclick="printStaffNameplateById(\''+s.id+'\')">名札印刷（A4）</button>'
+    +'<button type="button" class="btn" onclick="printStaffBarcodeLabelById(\''+s.id+'\')">ラベル印刷</button>'
+    +'<button type="button" class="btn" onclick="issueStaffBarcode(\''+s.id+'\')">再発行</button>'
+    +'<button type="button" class="btn danger" onclick="disableStaffBarcode(\''+s.id+'\')">バーコード無効化</button></div>';
+}
+function staffBarcodeAdminHtml(r){
+  const issued=(r.staff||[]).filter(s=>s.barcodeIssued).length+(r.ownerBarcodeIssued?1:0);
+  return '<h4>店員バーコード・名札</h4>'
+    +'<p class="mut" style="margin:2px 0">一人ずつバーコードを発行して、首にかける名札に印刷できます。管理ログイン済みのレジ等で読み取ると、その人の権限に切り替わり、誰が操作したか操作ログに残ります。バーコードだけでは管理画面に入れないので、名札の写真を撮られても単独ではログインできません。</p>'
+    +'<div class="row" style="align-items:center;flex-wrap:wrap;margin:6px 0"><b>オーナー</b>'
+    +(r.ownerBarcodeIssued
+      ?'<span>店員バーコード：<b>'+esc(r.ownerBarcodeCode||'')+'</b></span>'
+        +'<button type="button" class="btn primary" onclick="printStaffNameplateById(\'owner\')">名札印刷（A4）</button>'
+        +'<button type="button" class="btn" onclick="printStaffBarcodeLabelById(\'owner\')">ラベル印刷</button>'
+        +'<button type="button" class="btn" onclick="issueOwnerBarcode()">再発行</button>'
+        +'<button type="button" class="btn danger" onclick="disableOwnerBarcode()">バーコード無効化</button>'
+      :'<span class="mut">店員バーコード：未発行</span><button type="button" class="btn" onclick="issueOwnerBarcode()">オーナーのバーコードを発行</button>')
+    +'</div>'
+    +'<label style="font-weight:400"><input type="checkbox" style="width:auto" '+(r.staffBarcodePasswordRequired?'checked':'')
+    +' onchange="setStaffBarcodePasswordRequired(this.checked)"> 切り替えのときに、その人のパスワード入力も必須にする（初期はバーコードのみで切り替え）</label>'
+    +(issued?'<div class="row" style="margin:8px 0"><button type="button" class="btn primary" onclick="printAllStaffNameplates()">発行済み全員分の名札を印刷（A4に4枚ずつ）</button></div>':'')
+    +'<p class="mut" style="margin:2px 0">名札はA4に95×60mmが4枚並ぶ形で印刷されます。切って、上の丸印に穴を開けてストラップを通してください。ラベル印刷は62×29mmラベル1枚分です。再発行すると前のバーコードは使えなくなります。</p>';
+}
+function staffBarcodePerson(id){
+  if(id==='owner'){
+    const st=window._staffBarcodeState||{};
+    return st.ownerBarcodeCode?{name:'オーナー',code:st.ownerBarcodeCode}:null;
+  }
+  const s=(window._staffAdminList||[]).find(x=>x.id===id);
+  return s&&s.barcodeCode?{name:s.name,code:s.barcodeCode}:null;
+}
+window.issueStaffBarcode=async(id)=>{
+  const s=(window._staffAdminList||[]).find(x=>x.id===id);
+  const name=s?s.name:'';
+  if(s&&s.barcodeIssued&&!confirm('「'+name+'」の店員バーコードを再発行しますか？\n今の名札・ラベルは使えなくなります。'))return;
+  try{
+    const r=await api('/api/admin/staff/'+id+'/barcode',{method:'POST',headers:aHead(),body:JSON.stringify({action:'issue'})});
+    msg('「'+name+'」の店員バーコードを発行しました',1);
+    await renderStaffAdmin();
+    showStaffBarcodePrint(name,r.code);
+  }catch(e){msg(e.message);}
+};
+window.disableStaffBarcode=async(id)=>{
+  const s=(window._staffAdminList||[]).find(x=>x.id===id);
+  if(!confirm('「'+(s?s.name:'')+'」の店員バーコードを無効化しますか？\n名札・ラベルを読み取っても切り替えできなくなります。'))return;
+  try{await api('/api/admin/staff/'+id+'/barcode',{method:'POST',headers:aHead(),body:JSON.stringify({action:'disable'})});
+    msg('店員バーコードを無効化しました',1);renderStaffAdmin();
+  }catch(e){msg(e.message);}
+};
+window.issueOwnerBarcode=async()=>{
+  const st=window._staffBarcodeState||{};
+  if(st.ownerBarcodeIssued&&!confirm('オーナーの店員バーコードを再発行しますか？\n今の名札・ラベルは使えなくなります。'))return;
+  try{
+    const r=await api('/api/admin/owner-barcode',{method:'POST',headers:aHead(),body:JSON.stringify({action:'issue'})});
+    msg('オーナーの店員バーコードを発行しました',1);
+    await renderStaffAdmin();
+    showStaffBarcodePrint('オーナー',r.code);
+  }catch(e){msg(e.message);}
+};
+window.disableOwnerBarcode=async()=>{
+  if(!confirm('オーナーの店員バーコードを無効化しますか？\n名札・ラベルを読み取ってもオーナーに戻れなくなります。'))return;
+  try{await api('/api/admin/owner-barcode',{method:'POST',headers:aHead(),body:JSON.stringify({action:'disable'})});
+    msg('オーナーの店員バーコードを無効化しました',1);renderStaffAdmin();
+  }catch(e){msg(e.message);}
+};
+window.setStaffBarcodePasswordRequired=async(checked)=>{
+  try{await api('/api/admin/staff-barcode/settings',{method:'POST',headers:aHead(),body:JSON.stringify({passwordRequired:!!checked})});
+    msg(checked?'切り替え時にパスワード入力を必須にしました':'切り替えはバーコードのみになりました',1);renderStaffAdmin();
+  }catch(e){msg(e.message);renderStaffAdmin();}
+};
+/* 発行直後の確認＋印刷（名札プレビュー） */
+function showStaffBarcodePrint(name,code){
+  window._staffBarcodePrint={name,code};
+  let el=document.getElementById('staffBarcodeOverlay');
+  if(el)el.remove();
+  el=document.createElement('div'); el.id='staffBarcodeOverlay';
+  el.style.cssText='position:fixed;inset:0;z-index:1200;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px';
+  el.innerHTML='<div style="background:#fff;color:#111;border-radius:14px;padding:18px;max-width:520px;width:100%;max-height:92dvh;overflow:auto">'
+    +'<h3 style="margin:0 0 10px">店員バーコードを発行しました</h3>'
+    +'<div style="border:2px dashed #999;border-radius:10px;padding:14px;text-align:center">'
+    +'<div style="font-size:15px;font-weight:700">'+esc(staffBarcodeShopName())+'</div>'
+    +'<div style="font-size:12px;letter-spacing:4px;color:#555">STAFF</div>'
+    +'<div style="font-size:44px;font-weight:900;line-height:1.25;margin:6px 0">'+esc(name)+'</div>'
+    +'<div style="max-width:360px;margin:0 auto">'+code128Svg(code)+'</div>'
+    +'<div style="font-family:ui-monospace,Menlo,monospace;font-weight:700;letter-spacing:1px">'+esc(code)+'</div></div>'
+    +'<p class="mut">名札印刷はA4に同じ名札が4枚並びます（切って使えます）。ラベル印刷は62×29mmラベル1枚分です。</p>'
+    +'<div class="row" style="flex-wrap:wrap;gap:8px">'
+    +'<button type="button" class="btn primary" style="font-size:17px;padding:14px 18px;font-weight:800" onclick="printStaffNameplateCurrent()">名札印刷（A4）</button>'
+    +'<button type="button" class="btn" style="font-size:17px;padding:14px 18px" onclick="printStaffBarcodeLabelCurrent()">ラベル印刷</button>'
+    +'<button type="button" class="btn" style="font-size:17px;padding:14px 18px" onclick="document.getElementById(\'staffBarcodeOverlay\').remove()">閉じる</button>'
+    +'</div></div>';
+  document.body.appendChild(el);
+}
+window.printStaffNameplateCurrent=()=>{const p=window._staffBarcodePrint;if(p)printStaffNameplates([p,p,p,p]);};
+window.printStaffBarcodeLabelCurrent=()=>{const p=window._staffBarcodePrint;if(p)printStaffBarcodeLabel(p);};
+window.printStaffNameplateById=(id)=>{const p=staffBarcodePerson(id);if(!p){msg('先に店員バーコードを発行してください');return;}printStaffNameplates([p,p,p,p]);};
+window.printStaffBarcodeLabelById=(id)=>{const p=staffBarcodePerson(id);if(!p){msg('先に店員バーコードを発行してください');return;}printStaffBarcodeLabel(p);};
+window.printAllStaffNameplates=()=>{
+  const list=[];
+  const owner=staffBarcodePerson('owner'); if(owner)list.push(owner);
+  for(const s of (window._staffAdminList||[]))if(s.barcodeCode&&s.enabled)list.push({name:s.name,code:s.barcodeCode});
+  if(!list.length){msg('発行済みの店員バーコードがありません');return;}
+  printStaffNameplates(list);
+};
+/* 名札1枚分を canvas に描く（x,y,w,h は mm、MM は px/mm）。
+   店名・STAFF・名前（特大）・バーコード・コード。上の丸印はストラップ穴の目安 */
+function drawStaffBarcodeCanvas(ctx,code,x,y,w,h){
+  const values=code128Values(code);
+  let modules=20;
+  for(const v of values)for(const ch of CODE128_PATTERNS[v])modules+=Number(ch);
+  const unit=w/modules; ctx.fillStyle='#000';
+  let cx=x+10*unit;
+  for(const v of values){
+    const pat=CODE128_PATTERNS[v];
+    for(let i=0;i<pat.length;i++){
+      const bw=Number(pat[i])*unit;
+      if(i%2===0)ctx.fillRect(cx,y,Math.max(bw,1),h);
+      cx+=bw;
+    }
+  }
+}
+function drawStaffNameplate(ctx,item,xMm,yMm,MM){
+  const w=95*MM,h=60*MM,x=xMm*MM,y=yMm*MM;
+  ctx.save();
+  ctx.fillStyle='#fff'; ctx.fillRect(x,y,w,h);
+  ctx.strokeStyle='#999'; ctx.lineWidth=Math.max(1,0.3*MM); ctx.setLineDash([2*MM,1.5*MM]);
+  ctx.strokeRect(x+0.5*MM,y+0.5*MM,w-1*MM,h-1*MM);
+  ctx.setLineDash([]);
+  ctx.strokeStyle='#bbb'; ctx.beginPath(); ctx.arc(x+w/2,y+4.5*MM,2.2*MM,0,Math.PI*2); ctx.stroke();
+  ctx.fillStyle='#111'; ctx.textAlign='center';
+  ctx.font='700 '+Math.round(4.2*MM)+'px -apple-system,"Hiragino Kaku Gothic ProN",sans-serif';
+  ctx.fillText(staffBarcodeShopName(),x+w/2,y+11*MM);
+  ctx.fillStyle='#555';
+  ctx.font='700 '+Math.round(3*MM)+'px -apple-system,sans-serif';
+  ctx.fillText('S T A F F',x+w/2,y+15.5*MM);
+  ctx.fillStyle='#111';
+  let name=String(item.name||'');
+  let size=13*MM;
+  ctx.font='900 '+Math.round(size)+'px -apple-system,"Hiragino Kaku Gothic ProN",sans-serif';
+  while(name.length>1&&ctx.measureText(name).width>w-10*MM){size*=0.92;ctx.font='900 '+Math.round(size)+'px -apple-system,"Hiragino Kaku Gothic ProN",sans-serif';}
+  ctx.fillText(name,x+w/2,y+30*MM);
+  drawStaffBarcodeCanvas(ctx,item.code,x+9*MM,y+35*MM,w-18*MM,14*MM);
+  ctx.font='700 '+Math.round(3.6*MM)+'px ui-monospace,Menlo,monospace';
+  ctx.fillText(item.code,x+w/2,y+54*MM);
+  ctx.restore();
+}
+async function printStaffNameplates(list){
+  const win=openPrintWindow();
+  try{
+    const MM=11.81; /* 300dpi */
+    const pages=[];
+    for(let i=0;i<list.length;i+=4){
+      const cv=document.createElement('canvas');
+      cv.width=Math.round(210*MM); cv.height=Math.round(297*MM);
+      const ctx=cv.getContext('2d');
+      ctx.fillStyle='#fff'; ctx.fillRect(0,0,cv.width,cv.height);
+      list.slice(i,i+4).forEach((item,j)=>{
+        const col=j%2,row=Math.floor(j/2);
+        drawStaffNameplate(ctx,item,7.5+col*100,10+row*66,MM);
+      });
+      const img=await canvasJpegBytes(cv,0.95);
+      pages.push({...img,pageW:210*72/25.4,pageH:297*72/25.4});
+    }
+    openPdfPrint(buildImagePdfBlob(pages),win,'店員名札',true);
+    msg('名札の印刷ページを開きました。「印刷する」からA4で印刷して、切って使ってください',1);
+  }catch(e){
+    if(win&&!win.closed){try{win.close();}catch(_){}}
+    msg('名札の印刷ページを作れませんでした：'+e.message);
+  }
+}
+async function printStaffBarcodeLabel(item){
+  const win=openPrintWindow();
+  try{
+    const MM=11.81;
+    const cv=document.createElement('canvas');
+    cv.width=Math.round(62*MM); cv.height=Math.round(29*MM);
+    const ctx=cv.getContext('2d');
+    ctx.fillStyle='#fff'; ctx.fillRect(0,0,cv.width,cv.height);
+    ctx.fillStyle='#111'; ctx.textAlign='center';
+    let name=String(item.name||'');
+    let size=5.5*MM;
+    ctx.font='900 '+Math.round(size)+'px -apple-system,"Hiragino Kaku Gothic ProN",sans-serif';
+    while(name.length>1&&ctx.measureText(name).width>cv.width-6*MM){size*=0.92;ctx.font='900 '+Math.round(size)+'px -apple-system,"Hiragino Kaku Gothic ProN",sans-serif';}
+    ctx.fillText(name,cv.width/2,7*MM);
+    drawStaffBarcodeCanvas(ctx,item.code,3*MM,9*MM,cv.width-6*MM,12*MM);
+    ctx.font='700 '+Math.round(3.2*MM)+'px ui-monospace,Menlo,monospace';
+    ctx.fillText(item.code,cv.width/2,26*MM);
+    const img=await canvasJpegBytes(cv,0.95);
+    openPdfPrint(buildImagePdfBlob([{...img,pageW:62*72/25.4,pageH:29*72/25.4}]),win,'店員バーコードラベル',true);
+    msg('ラベルの印刷ページを開きました。「印刷する」から62×29mmラベルで印刷してください',1);
+  }catch(e){
+    if(win&&!win.closed){try{win.close();}catch(_){}}
+    msg('ラベルの印刷ページを作れませんでした：'+e.message);
+  }
+}
+/* 切り替え時のパスワード入力（設定で必須のときだけ） */
+function staffBarcodePasswordPrompt(name){
+  return new Promise((resolve)=>{
+    let el=document.getElementById('staffBarcodePasswordOverlay');
+    if(el)el.remove();
+    el=document.createElement('div'); el.id='staffBarcodePasswordOverlay';
+    el.style.cssText='position:fixed;inset:0;z-index:1300;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px';
+    el.innerHTML='<div style="background:#fff;color:#111;border-radius:14px;padding:18px;max-width:420px;width:100%">'
+      +'<h3 style="margin:0 0 8px">担当を「'+esc(name||'')+'」に切り替えます</h3>'
+      +'<p class="mut">「'+esc(name||'')+'」のパスワードを入力してください。</p>'
+      +'<input id="staffBarcodePw" type="password" autocomplete="current-password" style="width:100%;font-size:19px;padding:12px;box-sizing:border-box">'
+      +'<div class="row" style="flex-wrap:wrap;gap:8px;margin-top:12px">'
+      +'<button type="button" class="btn primary" id="staffBarcodePwOk" style="font-size:17px;padding:14px 18px;font-weight:800;flex:1">切り替える</button>'
+      +'<button type="button" class="btn" id="staffBarcodePwCancel" style="font-size:17px;padding:14px 18px">やめる</button>'
+      +'</div></div>';
+    document.body.appendChild(el);
+    const input=document.getElementById('staffBarcodePw');
+    const done=(v)=>{el.remove();resolve(v);};
+    document.getElementById('staffBarcodePwOk').onclick=()=>done(input.value||'');
+    document.getElementById('staffBarcodePwCancel').onclick=()=>done('');
+    input.addEventListener('keydown',(e)=>{if(e.key==='Enter'){e.preventDefault();done(input.value||'');}});
+    input.focus();
+  });
+}
+function staffBarcodeLoginGuide(){
+  msg('店員バーコードだけでは管理画面に入れません。先に管理ログインしてから、もう一度読み取ってください');
+  if(typeof showScanGuide==='function')showScanGuide('管理ログインが先です',['管理ログイン','店員バーコードを読み取る','担当が切り替わる'],1,
+    '店員バーコードは、ログイン済みの端末で担当を切り替えるためのものです。先に管理ログインしてください');
+  return false;
+}
+let staffBarcodeSwitching=false;
+async function switchStaffByBarcode(raw){
+  if(!adminToken)return staffBarcodeLoginGuide();
+  if(staffBarcodeSwitching)return false;
+  staffBarcodeSwitching=true;
+  try{
+    /* 買取側：査定ロックは前の担当のまま残らないよう、切り替え前に解放する
+       （新しい担当で開き直すと、その人のロックになる） */
+    if(typeof releaseAssessLock==='function'&&typeof myAssessLocks!=='undefined'){
+      for(const aid of [...myAssessLocks])releaseAssessLock(aid);
+    }
+    let r;
+    try{
+      r=await api('/api/admin/staff-barcode/switch',{method:'POST',headers:aHead(),body:JSON.stringify({code:raw})});
+    }catch(e){
+      if(e.code!=='staff-barcode-password-required')throw e;
+      const pw=await staffBarcodePasswordPrompt(e.targetName);
+      if(!pw){msg('担当の切り替えをやめました');return false;}
+      r=await api('/api/admin/staff-barcode/switch',{method:'POST',headers:aHead(),body:JSON.stringify({code:raw,password:pw})});
+    }
+    if(r.token){adminToken=r.token;localStorage.setItem('adminToken',adminToken);}
+    window._registerHandlerToken=r.handlerToken||'';
+    window._registerHandlerActor=r.actor||null;
+    if(typeof registerHandler!=='undefined')registerHandler=r.actor?{actor:r.actor,token:r.handlerToken||''}:null;
+    const text=r.switched?('担当が「'+r.actor.name+'」に切り替わりました'):('担当：'+r.actor.name+'（確認しました）');
+    msg(text,1);
+    if(typeof showScanGuide==='function')showScanGuide('担当：'+r.actor.name,['店員バーコード','担当切り替え','そのまま作業'],3,
+      'いまの担当は「'+r.actor.name+'」です。権限もこの人のものになっています。そのまま作業を続けてください');
+    /* 画面は今の場所のまま、権限だけ切り替える（レジ明細・査定入力は保持される） */
+    const keepSec=(typeof currentAdminSec!=='undefined')?currentAdminSec:((typeof adminSec!=='undefined')?adminSec:null);
+    try{
+      if(keepSec&&typeof currentAdminSec!=='undefined')await loadAdmin(keepSec);
+      else await loadAdmin();
+    }catch(e){/* 読み込み失敗でも切り替え自体は完了している */}
+    renderAdminActorBanner();
+    if(typeof renderRegister==='function'&&document.getElementById('regHandler'))renderRegister();
+    const cur=(typeof currentAdminSec!=='undefined')?currentAdminSec:((typeof adminSec!=='undefined')?adminSec:null);
+    const curBtn=cur?document.querySelector('[data-t="'+cur+'"]'):null;
+    if(curBtn&&curBtn.classList.contains('hidden')){
+      const first=[...document.querySelectorAll('[data-t]')].find(b=>!b.classList.contains('hidden'));
+      if(first)showAdminSec(first.dataset.t);
+    }
+    return true;
+  }catch(e){
+    msg(e.message);
+    if(typeof showScanGuide==='function')showScanGuide('店員バーコード',['バーコード確認','もう一度読み取る'],1,e.message);
+    return false;
+  }finally{staffBarcodeSwitching=false;}
+}
+window.switchStaffByBarcode=switchStaffByBarcode;
+
 
 /* メンテナンス停止（§162）：セキュリティ画面の一番上に置く。
    見つけやすく、でも確認を挟んで誤タップで止まらないようにする */
@@ -5766,7 +6077,7 @@ function showMaintenanceOverlay(m){
     +'<p class="mut">ご不便をおかけして申し訳ありません。</p>';
 }
 async function renderStaffAdmin(){
-  renderMaintenance();
+  renderMaintenance(); renderAdminActorBanner();
   const box=document.getElementById('staffAdminBox'); if(!box||!adminData)return;
   const actor=adminData.actor||{role:'owner',name:'オーナー'};
   if(actor.role!=='owner'){
@@ -5777,14 +6088,16 @@ async function renderStaffAdmin(){
   try{
     const logShow=window._staffLogShow||30;
     const r=await api('/api/admin/staff?logLimit='+Math.max(100,logShow),{headers:aHead()});
+    window._staffAdminList=r.staff||[]; window._staffBarcodeState=r;
     renderDeviceAlertBanner(r.deviceAlerts||[]);
     box.innerHTML=`<p class="mut">スタッフは名前とパスワードで管理ログインできます。設定変更・キー（Stripe/Square/Resend/連携/プリンター等）・データ削除はできません。スタッフごとに「権限を設定」から、できる操作を限定できます（既存スタッフは今までどおり日常業務ができます）。</p>
+    ${staffBarcodeAdminHtml(r)}
     ${(r.staff||[]).map(s=>`<div class="row" style="align-items:center;flex-wrap:wrap"><b>${esc(s.name)}</b><span class="badge">${s.enabled?'有効':'無効'}</span><span class="mut">${s.lastLoginAt?'最終ログイン '+fmtDate(s.lastLoginAt):'未ログイン'}</span>
       <button type="button" class="btn" onclick="toggleStaff('${s.id}',${s.enabled?'false':'true'})">${s.enabled?'無効にする':'有効にする'}</button>
       <button type="button" class="btn" onclick="resetStaffPw('${s.id}','${esc(s.name)}')">パスワード再設定</button>
-      <button type="button" class="btn danger" onclick="deleteStaff('${s.id}','${esc(s.name)}')">削除</button></div>${staffPermEditorHtml(s,(r.permissionDefs&&r.permissionDefs.length?r.permissionDefs.map(d=>[d.key,d.label]):STAFF_PERMISSION_DEFS))}`).join('')||'<p class="mut">スタッフはまだいません。</p>'}
+      <button type="button" class="btn danger" onclick="deleteStaff('${s.id}','${esc(s.name)}')">削除</button></div>${staffBarcodeRowHtml(s)}${staffPermEditorHtml(s,(r.permissionDefs&&r.permissionDefs.length?r.permissionDefs.map(d=>[d.key,d.label]):STAFF_PERMISSION_DEFS))}`).join('')||'<p class="mut">スタッフはまだいません。</p>'}
     <label>スタッフ名</label><input id="staffNewName" placeholder="例：田中">
-    <label>パスワード（4文字以上）</label><input id="staffNewPw" type="password">
+    <label>パスワード（8文字以上）</label><input id="staffNewPw" type="password">
     <button type="button" class="btn primary" onclick="addStaff()">スタッフを追加</button>
     <h4>新しい端末での管理ログイン通知</h4>
     <p class="mut" style="margin:2px 0">記録済みでない端末（ブラウザ）から管理ログインがあると、管理画面の上部に未確認通知が出ます。オーナーの最初の端末は基準として記録するだけで通知は来ません。スタッフの最初の端末からは通知が来ます。${r.deviceNotify&&r.deviceNotify.ready?'メールでも店舗宛て通知先へ知らせます。':'メール通知は未設定のため管理画面内だけです（メールでも受け取るには、メール通知設定でResend有効化＋店舗宛て通知先の設定が必要です）。'}</p>
@@ -5800,7 +6113,7 @@ async function renderStaffAdmin(){
 }
 window.addStaff=async()=>{try{await api('/api/admin/staff',{method:'POST',headers:aHead(),body:JSON.stringify({name:$('#staffNewName').value,password:$('#staffNewPw').value})});msg('スタッフを追加しました',1);renderStaffAdmin();}catch(e){msg(e.message);}};
 window.toggleStaff=async(id,enabled)=>{try{await api('/api/admin/staff/'+id,{method:'POST',headers:aHead(),body:JSON.stringify({enabled})});msg(enabled?'有効にしました':'無効にしました（ログイン中も即切断）',1);renderStaffAdmin();}catch(e){msg(e.message);}};
-window.resetStaffPw=async(id,name)=>{const pw=prompt(name+' の新しいパスワード（4文字以上）');if(!pw)return;try{await api('/api/admin/staff/'+id,{method:'POST',headers:aHead(),body:JSON.stringify({password:pw})});msg('パスワードを再設定しました',1);renderStaffAdmin();}catch(e){msg(e.message);}};
+window.resetStaffPw=async(id,name)=>{const pw=prompt(name+' の新しいパスワード（8文字以上）');if(!pw)return;try{await api('/api/admin/staff/'+id,{method:'POST',headers:aHead(),body:JSON.stringify({password:pw})});msg('パスワードを再設定しました',1);renderStaffAdmin();}catch(e){msg(e.message);}};
 window.deleteStaff=async(id,name)=>{if(!confirm('スタッフ「'+name+'」を削除しますか？\nログインできなくなり、ログイン中でも即切断されます。操作ログは消えずに残ります。元に戻せません。'))return;try{await api('/api/admin/staff/'+id,{method:'DELETE',headers:aHead()});msg('スタッフ「'+name+'」を削除しました（操作ログは残ります）',1);renderStaffAdmin();}catch(e){msg(e.message);}};
 window.staffLogMore=()=>{window._staffLogShow=(window._staffLogShow||30)+100;renderStaffAdmin();};
 async function initAdmin(){
@@ -5816,7 +6129,7 @@ async function initAdmin(){
       <h3>${st.passwordSet?'管理ログイン':'管理パスワードの初回設定'}</h3>
       ${st.passwordSet?'':'<p class="mut">店舗管理用のパスワードを設定してください。パスワードは誰にも送らないでください。</p>'}
       ${st.passwordSet?`<label>ログインする人</label><select id="adminWho"><option value="">オーナー</option>${(st.staff||[]).map(x=>`<option value="${esc(x.id)}">${esc(x.name)}（スタッフ）</option>`).join('')}</select>`:''}
-      <label>パスワード（4文字以上）</label><input id="adminPw" type="password">
+      <label>パスワード（8文字以上）</label><input id="adminPw" type="password">
       <button class="btn primary" id="adminAuthBtn">${st.passwordSet?'ログイン':'設定してログイン'}</button>
     </div>`;
     $('#adminAuthBtn').onclick=async()=>{
@@ -6205,7 +6518,7 @@ function renderTsPhotoPreview(){
       +'<button type="button" title="'+(removed?'削除を取り消す':'この写真を削除')+'" onclick="toggleTsExistingImage('+i+')">'+(removed?'↩':'×')+'</button></span>';
   }
   tsPendingFiles.forEach((f,i)=>{
-    h+='<span class="receiptFormThumb"><img class="receiptThumb" src="'+URL.createObjectURL(f)+'" alt="追加する写真'+(i+1)+'"><button type="button" title="この写真を外す" onclick="removeTsPendingFile('+i+')">×</button></span>';
+    h+='<span class="receiptFormThumb"><img class="receiptThumb" src="'+escAttr(URL.createObjectURL(f))+'" alt="追加する写真'+(i+1)+'"><button type="button" title="この写真を外す" onclick="removeTsPendingFile('+i+')">×</button></span>';
   });
   h+='</div>';
   const total=tsEditImageCount-tsEditRemoveIdx.size+tsPendingFiles.length;
@@ -6846,7 +7159,7 @@ $('#eAddVariant').onclick=()=>{
 /* ---- オリパ・福袋 管理フォーム ---- */
 function packTierRowHtml(t){t=t||{name:'',count:1,value:0,isHit:false,image:'',productId:''};
  return `<div class="packTier packTierRow" data-image="${escAttr(t.image||'')}" data-product-id="${escAttr(t.productId||'')}" data-source="${escAttr(t.source||'')}">${t.source?`<span class="badge ${t.source==='buyback'?'sale':''}">${t.source==='buyback'?'買取在庫':'販売中'}</span>`:''}
- ${t.image?`<img src="${t.image}" alt="">`:''}
+ ${t.image?`<img src="${escAttr(t.image)}" alt="">`:''}
  <input class="pt-name" placeholder="中身の名前　例：大当たりカード" value="${escAttr(t.name||'')}" style="flex:2" oninput="updatePackRateAll()">
  <label style="margin:0;font-weight:400">本数<input class="pt-count" type="number" min="1" value="${Number(t.count||1)}" style="width:64px" inputmode="numeric" oninput="updatePackRateAll()"></label>
  <label style="margin:0;font-weight:400">金額相当（円）<input class="pt-value" type="number" min="0" value="${Number(t.value||0)}" style="width:96px" inputmode="numeric" oninput="updatePackRateAll()"></label>
@@ -6894,7 +7207,7 @@ function packPickCandidates(prefix){const q=(document.getElementById(prefix+'Pac
 function renderPackPicker(prefix){const box=document.getElementById(prefix+'PackPicker');if(!box)return;
  const chosen=new Set(readPackContents(prefix).map(t=>t.productId).filter(Boolean));
  const list=packPickCandidates(prefix);
- box.innerHTML=list.length?list.map(x=>`<label><input type="checkbox" style="width:auto" ${chosen.has(x.id)?'checked':''} onchange="togglePackPick('${prefix}','${x.id}',this.checked)">${x.image?`<img src="${x.image}" alt="">`:''}<span>${esc(x.name)} <span class="badge ${packSourceOf(x)==='buyback'?'sale':''}">${packSourceOf(x)==='buyback'?'買取在庫':'販売中'}</span> <span class="mut">${yen(packPickValue(x))}相当／在庫${x.stock}</span></span></label>`).join(''):'<span class="mut">候補がありません（在庫のある販売中・買取在庫だけ出ます。売れたものは出ません）</span>';}
+ box.innerHTML=list.length?list.map(x=>`<label><input type="checkbox" style="width:auto" ${chosen.has(x.id)?'checked':''} onchange="togglePackPick('${prefix}','${x.id}',this.checked)">${x.image?`<img src="${escAttr(x.image)}" alt="">`:''}<span>${esc(x.name)} <span class="badge ${packSourceOf(x)==='buyback'?'sale':''}">${packSourceOf(x)==='buyback'?'買取在庫':'販売中'}</span> <span class="mut">${yen(packPickValue(x))}相当／在庫${x.stock}</span></span></label>`).join(''):'<span class="mut">候補がありません（在庫のある販売中・買取在庫だけ出ます。売れたものは出ません）</span>';}
 function togglePackPick(prefix,id,on){const x=adminData.products.find(p=>p.id===id);if(!x)return;
  if(on){if(!readPackContents(prefix).some(t=>t.productId===id))addPackTier(prefix,{name:x.name,count:1,value:packPickValue(x),isHit:document.getElementById(prefix+'ProductType').value==='oripa',image:x.image||'',productId:id,source:packSourceOf(x)});}
  else{const box=document.getElementById(prefix+'PackContents');[...box.querySelectorAll('.packTierRow')].forEach(r=>{if(r.dataset.productId===id)r.remove();});}
@@ -7242,14 +7555,14 @@ function renderAdminProducts(){
   box.innerHTML=shown.map(p=>{
     const pvs=variantsOfClient(p);
     const labelItems=labelItemsOf(p);
-    const head=`${p.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${p.image}" alt=""> `:''}<span class="compactTitle">${esc(p.name)}</span>${p.amountOnly?'<span class="miniBadge">金額バーコード</span>':p.storeOnly?'<span class="miniBadge">店頭専用</span>':(p.active?'':'<span class="miniBadge gray">停止</span>')}${!p.amountOnly&&Number(p.stock||0)<=0&&!p.prizeFor?'<span class="miniBadge danger">売り切れ</span>':''}<div class="compactSub">${isPointsOnly(p)?pointsText(requiredPointsOf(p))+'限定':yen(p.effectivePrice)+(pvs.length>1&&Number(p.maxPrice)>Number(p.minPrice)?'〜':'')}／${p.amountOnly?'在庫なし（金額のみ）':'在庫 '+p.stock+'点'}${pvs.length>1?`（状態${pvs.length}種）`:''}${p.productType?'／'+packLabel(p)+' 残り'+p.packRemaining+'/'+p.packTotal+(p.productType==='fukubukuro'?'袋':'口')+(p.packReturnRate!=null?' 還元率'+p.packReturnRate+'%':''):''}${p.category?'／'+esc(p.category):''}／いいね ${Number(p.likeCount||0)}</div>
+    const head=`${p.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${escAttr(p.image)}" alt=""> `:''}<span class="compactTitle">${esc(p.name)}</span>${p.amountOnly?'<span class="miniBadge">金額バーコード</span>':p.storeOnly?'<span class="miniBadge">店頭専用</span>':(p.active?'':'<span class="miniBadge gray">停止</span>')}${!p.amountOnly&&Number(p.stock||0)<=0&&!p.prizeFor?'<span class="miniBadge danger">売り切れ</span>':''}<div class="compactSub">${isPointsOnly(p)?pointsText(requiredPointsOf(p))+'限定':yen(p.effectivePrice)+(pvs.length>1&&Number(p.maxPrice)>Number(p.minPrice)?'〜':'')}／${p.amountOnly?'在庫なし（金額のみ）':'在庫 '+p.stock+'点'}${pvs.length>1?`（状態${pvs.length}種）`:''}${p.productType?'／'+packLabel(p)+' 残り'+p.packRemaining+'/'+p.packTotal+(p.productType==='fukubukuro'?'袋':'口')+(p.packReturnRate!=null?' 還元率'+p.packReturnRate+'%':''):''}${p.category?'／'+esc(p.category):''}／いいね ${Number(p.likeCount||0)}</div>
       <div class="compactSub">バーコード：${pvs.map(v=>`${pvs.length>1?esc(v.name||'通常')+' ':''}<span class="productBarcode">${esc(v.barcode||p.barcode||'―')}</span>`).join('／')}</div>
       <div class="row" style="margin-top:4px">${p.prizeFor?'':`<label style="margin:0;font-weight:400"><input type="checkbox" class="mdSel" data-id="${p.id}" style="width:auto" ${markdownSelectedIds.has(p.id)?'checked':''}> 値下げ</label>
         <label style="margin:0;font-weight:400"><input type="checkbox" class="labelSel" data-id="${p.id}" style="width:auto" ${labelItems.length&&labelItems.every(it=>labelSelectedIds.has(it.key))?'checked':''}> ラベル${pvs.length>1?`（全${pvs.length}状態）`:''}</label>`}
         <label style="margin:0;font-weight:400"><input type="checkbox" class="bulkDelSel" data-id="${p.id}" style="width:auto" ${bulkDeleteSelectedIds.has(p.id)?'checked':''}> 削除</label></div>`;
     const detail=`<div class="card" style="margin-bottom:8px">
     <div class="row" style="justify-content:space-between">
-      <div>${p.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${p.image}" alt="">`:''} <b>${esc(p.name)}</b> <span class="mut">${esc(p.category||'')}</span>
+      <div>${p.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${escAttr(p.image)}" alt="">`:''} <b>${esc(p.name)}</b> <span class="mut">${esc(p.category||'')}</span>
       <br>${isPointsOnly(p)?`<span class="badge sale">${pointsText(requiredPointsOf(p))}限定</span> ポイント限定商品`:pvs.length>1?`${yen(p.minPrice)}${Number(p.maxPrice)>Number(p.minPrice)?'〜'+yen(p.maxPrice):''}（状態${pvs.length}種）`:p.salePrice!=null?`<span class="oldprice">${yen(p.price)}</span><span class="saleprice">${yen(p.salePrice)}</span>${discountPercentOf(p)?` <span class="badge sale">${discountPercentOf(p)}%引き</span>`:''}`:yen(p.price)}${!isPointsOnly(p)&&itemTaxExcl(p)?'（税別）':''}${p.prizeFor||isPointsOnly(p)||pvs.length>1?'':` <button type="button" class="btn" onclick="toggleQuickPrice('${p.id}')">価格を変更</button>`} ／ いいね ${Number(p.likeCount||0)}${p.rarity?` ／ レアリティ ${esc(p.rarity)}`:''}${p.series?` ／ シリーズ ${esc(p.series)}`:''}${p.productCode?` ／ 商品コード ${esc(p.productCode)}`:''}
       ${pvs.map((v,i)=>`<br><span class="mut">状態${pvs.length>1?(i+1):''}：${esc(v.name||'通常')}／${isPointsOnly(p)?pointsText(requiredPointsOf(p)):yen(v.effectivePrice)}／在庫 ${v.stock}点／バーコード <span class="productBarcode">${esc(v.barcode||'―')}</span>${labelBadgeHtml(labelItems[i])}</span> ${p.prizeFor?'':`<label style="margin:0;font-weight:400"><input type="checkbox" class="labelItemSel" data-key="${escAttr(labelItems[i].key)}" style="width:auto" ${labelSelectedIds.has(labelItems[i].key)?'checked':''}> ラベル</label> <button class="btn" onclick="printProductLabel('${p.id}','${escAttr(v.id)}')">ラベル印刷</button>${cloudPrntEnabled('label')?`<button class="btn" onclick="queueProductLabel('${p.id}','${escAttr(v.id)}')">プリンターへ送信</button>`:''}${v.labelPrintedAt?`<button class="btn danger" onclick="resetLabelRecord('${p.id}','${escAttr(v.id)}')">リセット</button>`:''}`}`).join('')}
       ／ 在庫 ${p.stock} 点${p.soldOut?'（売り切れ）':''} ／ ${p.storeOnly?'店頭専用（非掲載）':(p.active?'公開中':'停止')} ／ 消費税：${p.taxMode==='excl'?'税別':(p.taxMode==='incl'?'税込み':'全体設定に従う')}${Number(p.maxQtyPerOrder||0)>0?` ／ お一人様${Number(p.maxQtyPerOrder)}点まで`:''}${Number(p.maxQtyPerMember||0)>0?` ／ 累計${Number(p.maxQtyPerMember)}点まで`:''}${p.minRank?` ／ ${rankIconHtml(rankTierById(p.minRank),'rankIconSm')}${esc(minRankLabel(p))}`:''}${p.newBadge?' ／ 新着'+(p.newBadgeExpiresAt?'（'+fmtDate(p.newBadgeExpiresAt)+'まで）':''):''}${parcelSizeOfProduct(p)!=='small'?` ／ 荷物サイズ${parcelSizeOfProduct(p)}（小型配送不可）`:' ／ 荷物サイズ小型'}${Number(p.smallDeliveryQtyThreshold||0)>0?` ／ ${Number(p.smallDeliveryQtyThreshold)}点以上は小型配送不可`:''}${(()=>{const n=allowedMethodNames(p,adminData.deliveryMethods);return n?` ／ 発送方法：${n.length?esc(n.join('・'))+'のみ':'制限あり'}`:'';})()}${p.packingFeeMode==='add'?` ／ 梱包料金追加 ${yen(p.packingFee)}/点`:p.packingFeeMode==='only'?` ／ 梱包料金 ${yen(p.packingFee)}/点のみ`:p.packingFeeMode==='none'?' ／ 梱包料金なし':''}${p.prizeFor?' ／ オークション落札分（落札者専用・非公開）':''}${p.storeOnly?' ／ 店頭専用（商品リスト非掲載・バーコードで店頭レジ販売）':''}
@@ -8111,7 +8424,7 @@ function renderStockSection(){
     const locked=!!(prod&&prod.productType);
     const owner=adminData&&adminData.actor&&adminData.actor.role==='owner';
     return `<div class="card" style="margin-bottom:8px"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap">
-    <div>${owner?`<label style="margin:0;font-weight:400"><input type="checkbox" class="stDelSel" value="${escAttr(it.id)}" style="width:auto"> </label>`:''}${prod&&prod.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${prod.image}" alt=""> `:''}<b>${esc(it.name)}</b>${prod&&prod.storeOnly?'<span class="miniBadge">店頭専用</span>':''}${Number(it.stock||0)<=0?'<span class="miniBadge danger">売り切れ</span>':''}
+    <div>${owner?`<label style="margin:0;font-weight:400"><input type="checkbox" class="stDelSel" value="${escAttr(it.id)}" style="width:auto"> </label>`:''}${prod&&prod.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${escAttr(prod.image)}" alt=""> `:''}<b>${esc(it.name)}</b>${prod&&prod.storeOnly?'<span class="miniBadge">店頭専用</span>':''}${Number(it.stock||0)<=0?'<span class="miniBadge danger">売り切れ</span>':''}
     <div class="compactSub">${it.pointsOnly?pointsText(it.requiredPoints):yen(labelPriceOf(it))}／バーコード <span class="productBarcode">${esc(it.barcode||'―')}</span></div>
     <div class="row" style="align-items:center;flex-wrap:wrap;gap:6px;margin-top:4px"><span class="mut">保管場所</span>${adminData&&adminData.actor&&adminData.actor.role==='owner'?`<input id="stLoc-${it.id}" list="shelfNameList" value="${esc((prod&&prod.storageLocation)||'')}" placeholder="棚 例：A棚1段目" maxlength="60" style="width:140px;margin:0"><input id="stCase-${it.id}" list="caseNameList" value="${esc((prod&&prod.storageCase)||'')}" placeholder="ケース 例：ケース3" maxlength="60" style="width:130px;margin:0"><button type="button" class="btn" onclick="saveStockLocation('${it.id}')">棚・ケースを保存</button>`:`<b>${esc(stockLocationOf(it))}</b>`}</div></div>
     ${locked?`<div><b>残り ${it.stock}点</b> <button type="button" class="btn" onclick="goEditProduct('${it.id}')">編集</button>${owner?`<button type="button" class="btn danger" onclick="deleteProductEasy('${it.id}')">削除</button>`:''}<div class="mut">オリパ・福袋は編集で変更</div></div>`
@@ -8322,7 +8635,7 @@ window.editProduct=id=>{
   };
   $('#eCancel').onclick=()=>{$('#aProductEdit').classList.add('hidden');returnFromEdit();};
   const ePrev=$('#eImagePreview');
-  if(ePrev)ePrev.innerHTML=p.image?`<img src="${p.image}" alt="" style="max-width:160px;max-height:160px;border:1px solid var(--line);border-radius:8px">`:'<span class="mut">画像はまだありません</span>';
+  if(ePrev)ePrev.innerHTML=p.image?`<img src="${escAttr(p.image)}" alt="" style="max-width:160px;max-height:160px;border:1px solid var(--line);border-radius:8px">`:'<span class="mut">画像はまだありません</span>';
   const eImgBtn=$('#eImageBtn');
   if(eImgBtn)eImgBtn.onclick=async()=>{
     const inp=$('#eImage'); if(!inp||!inp.files.length){msg('画像ファイルを選んでください');return;}
@@ -8330,7 +8643,7 @@ window.editProduct=id=>{
     if(!data){msg('画像の設定をキャンセルしました');return;}
     try{await uploadProductImageData(id,data);msg('画像を設定しました',1);
       const np=adminData.products.find(x=>x.id===id); if(np)np.image=data;
-      if(ePrev)ePrev.innerHTML=`<img src="${data}" alt="" style="max-width:160px;max-height:160px;border:1px solid var(--line);border-radius:8px">`;
+      if(ePrev)ePrev.innerHTML=`<img src="${escAttr(data)}" alt="" style="max-width:160px;max-height:160px;border:1px solid var(--line);border-radius:8px">`;
       renderAdminProducts(); loadPublic();
     }catch(e){msg(e.message);}
   };
@@ -8647,7 +8960,7 @@ function renderReceiptFormImages(){
       +`<button type="button" title="${removed?'削除を取り消す':'この画像を削除'}" onclick="toggleReceiptExistingImage(${i})">${removed?'↩':'×'}</button></span>`;
   }
   receiptPendingFiles.forEach((f,i)=>{
-    h+=`<span class="receiptFormThumb"><img class="receiptThumb" src="${URL.createObjectURL(f)}" alt="選択中の画像${i+1}"><button type="button" title="この画像を外す" onclick="removeReceiptPendingFile(${i})">×</button></span>`;
+    h+=`<span class="receiptFormThumb"><img class="receiptThumb" src="${escAttr(URL.createObjectURL(f))}" alt="選択中の画像${i+1}"><button type="button" title="この画像を外す" onclick="removeReceiptPendingFile(${i})">×</button></span>`;
   });
   h+='</div>';
   box.innerHTML=(receiptEditImageCount||receiptPendingFiles.length)?h:'<span class="mut">画像はまだありません</span>';
@@ -8859,7 +9172,7 @@ function receiptRecordSheetHtml(r,opts){
   }).join('');
   const orderRows=(r.orders||[]).map((o,i)=>`<tr><td>${i+1}</td><td>${esc(o.number)}</td><td>${esc(o.customerName||'')}</td><td>${esc(o.trackingNumber||'―')}</td><td class="amt">${yen(o.total)}</td></tr>`).join('');
   const images=(opts.imageUrls&&opts.imageUrls.length)
-    ? `<h2>レシート画像（${opts.imageUrls.length}枚）</h2>`+opts.imageUrls.map((url,i)=>`<div style="break-inside:avoid;margin-bottom:4mm"><p style="margin:0 0 1mm">画像 ${i+1}／${opts.imageUrls.length}</p><img src="${url}" alt="レシート画像${i+1}" style="max-width:100%;max-height:240mm"></div>`).join('')
+    ? `<h2>レシート画像（${opts.imageUrls.length}枚）</h2>`+opts.imageUrls.map((url,i)=>`<div style="break-inside:avoid;margin-bottom:4mm"><p style="margin:0 0 1mm">画像 ${i+1}／${opts.imageUrls.length}</p><img src="${escAttr(url)}" alt="レシート画像${i+1}" style="max-width:100%;max-height:240mm"></div>`).join('')
     : (r.imageCount?`<p class="rcNote">レシート画像 ${r.imageCount}枚はこの印刷に含めていません（管理画面のレシート保管で確認できます）。</p>`:'');
   const body=
     `<h2>古物台帳の項目</h2><table class="kv">`+
@@ -8992,7 +9305,7 @@ window.printReceiptImage=async id=>{
       ${r&&r.category==='purchase'&&r.products&&r.products.length?'<p>紐付け商品：'+r.products.map(p=>esc(p.name)).join('、')+'</p>':''}
       ${r&&r.category==='shipping'&&r.orders&&r.orders.length?'<p>紐付け注文：'+r.orders.map(o=>esc(o.number)).join('、')+'</p>':''}
       ${r&&r.memo?'<p>メモ：'+esc(r.memo)+'</p>':''}
-      ${urls.map((url,i)=>`<div class="receiptPrintPage"><p>画像 ${i+1}／${count}</p><img class="receiptPrintImg" src="${url}" alt="レシート画像${i+1}"></div>`).join('')}</div>`;
+      ${urls.map((url,i)=>`<div class="receiptPrintPage"><p>画像 ${i+1}／${count}</p><img class="receiptPrintImg" src="${escAttr(url)}" alt="レシート画像${i+1}"></div>`).join('')}</div>`;
     urls.forEach(url=>standalonePrintBlobUrls.push(url)); /* 印刷ページを開いている間は消さない */
     msg('レシート画像の印刷ページを開きました。A4で印刷してください',true);
     openStandalonePrint({win,title:receiptCategoryLabel(r)+'レシート',areaId:'receiptPrint',padding:'0',
@@ -9431,7 +9744,7 @@ function showCouponImagePreview(c,blob,note){
   wrap.innerHTML='<div style="background:#fff;border-radius:16px;max-width:460px;width:100%;padding:18px;text-align:center;box-sizing:border-box">'
     +'<div style="font-weight:900;font-size:18px;margin-bottom:8px">クーポン画像</div>'
     +(note?'<div id="cpnImgNote" style="font-size:14px;color:#555;margin-bottom:10px">'+esc(note)+'</div>':'<div id="cpnImgNote" style="font-size:14px;color:#555;margin-bottom:10px"></div>')
-    +'<img src="'+url+'" alt="クーポン画像" style="width:100%;height:auto;border-radius:10px;display:block">'
+    +'<img src="'+escAttr(url)+'" alt="クーポン画像" style="width:100%;height:auto;border-radius:10px;display:block">'
     +'<div style="font-size:14px;color:#555;margin:10px 0">画像を長押しすると「写真に保存」できます。保存・コピーしただけでは使用済みになりません。</div>'
     +'<button type="button" id="cpnImgShare" class="btn primary" style="width:100%;padding:14px;font-size:17px;font-weight:800">共有・保存する</button>'
     +'<button type="button" id="cpnImgCopy" class="btn" style="width:100%;padding:12px;margin-top:8px">画像をコピー</button>'
@@ -9680,6 +9993,7 @@ let registerMember=null; /* {id,memberNumber,name,pointBalance} */
 let registerCoupon=null; /* クーポン（§163）スキャンで適用。確定判定はサーバー */
 let registerPriceEdit=null; /* §180 価格変更編集中の明細 {index,type,value} */
 let lastRegisterSale=null; /* {order,points} 会計直後のレシート再印刷用 */
+let registerHandler=null; /* §204 {actor,token} 店員バーコードで確認したこの会計の担当 */
 function focusScanInput(){const el=$('#aScanInput');const card=$('#aScanCard');if(el&&adminToken&&card&&!card.classList.contains('hidden'))el.focus();}
 function focusRegisterInput(){const el=$('#regScanInput');if(el&&adminToken&&currentAdminSec==='aSecRegister')el.focus();}
 function scanNote(text){
@@ -9743,8 +10057,9 @@ async function handleScan(raw){
     else if(/^W\d+$/.test(code))route='prize';
   }
   if(route.startsWith('sister'))return sisterScanGuide(route);
+  if(route==='staff')return switchStaffByBarcode(code); /* §204 担当切り替え（レジ明細は保持） */
   if(route==='unknown'){
-    scanNote('バーコード「'+code+'」は商品（P…）でも会員（M…）でもクーポン（K…）でも当選バーコード（W…）でもレシート番号（POS…）でも棚（SHELF-…）・ケース（CASE-…）でもありません');
+    scanNote('バーコード「'+code+'」は商品（P…）でも会員（M…）でもクーポン（K…）でも当選バーコード（W…）でもレシート番号（POS…）でも棚（SHELF-…）・ケース（CASE-…）でも店員バーコード（STF-…）でもありません');
     if(currentAdminSec==='aSecRegister')focusRegisterInput();else focusScanInput();
     return false;
   }
@@ -9912,6 +10227,7 @@ function globalScanNormalize(raw){
 }
 function globalScanKind(raw){
   const s=globalScanNormalize(raw);
+  if(/^STF[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{16}$/.test(s))return 'staff'; /* §204 店員バーコード */
   if(/^(POS|EC)\d+$/.test(s))return 'receipt';
   if(/^TO\d+$/.test(s))return 'inquiry';
   if(/^LT[A-Z0-9]{8}$/.test(s))return 'ticket';
@@ -9993,6 +10309,8 @@ function clearScanGuide(){
 }
 function scanOverlayOpen(){
   if(document.getElementById('couponConfirmOverlay'))return true;
+  if(document.getElementById('staffBarcodeOverlay'))return true;
+  if(document.getElementById('staffBarcodePasswordOverlay'))return true;
   if(document.getElementById('barcodeZoomOverlay'))return true;
   if(document.getElementById('couponImageOverlay'))return true;
   if(document.querySelector('.cashDenomOverlay'))return true;
@@ -10042,6 +10360,7 @@ async function customerScanRoute(raw){
   const kind=globalScanKind(raw);
   const code=globalScanFormat(raw);
   if(kind&&kind.startsWith('sister'))return sisterScanGuide(kind);
+  if(kind==='staff')return staffBarcodeLoginGuide(); /* §204 未ログインでは入れない */
   if(kind==='product'){
     msg('商品バーコードは店舗用です。お客様画面では開けません');
     showScanGuide('店舗用バーコード',['バーコード確認','店員へ渡す'],2,'店員にこのバーコードを読み取ってもらってください');
@@ -10154,8 +10473,9 @@ function customerScanContext(view,kind){
 }
 async function globalScanRoute(raw){
   const kind=globalScanKind(raw);
-  if(!kind){msg('バーコードの形式が分かりません（会員証M…／商品P…／レシートPOS-…／クーポンK…／当選W…／棚SHELF-…／ケースCASE-…）');return false;}
+  if(!kind){msg('バーコードの形式が分かりません（会員証M…／商品P…／レシートPOS-…／クーポンK…／当選W…／棚SHELF-…／ケースCASE-…／店員STF-…）');return false;}
   const view=currentViewName();
+  if(kind==='staff'&&!adminToken)return staffBarcodeLoginGuide(); /* §204 */
   if(view==='admin'){
     if(!adminToken)return scanLoginGuide();
     if(!await ensureAdminForScan())return scanLoginGuide();
@@ -10256,6 +10576,18 @@ function registerCouponEval(){
 function renderRegister(){
   const memberBox=$('#regMember'),linesBox=$('#regLines'),totalsBox=$('#regTotals');
   if(!memberBox||!linesBox||!totalsBox)return;
+  /* §204 今の担当を大きく表示。店員バーコード確認済みでなければ担当者未記録
+     （読み取り忘れても会計は止めない） */
+  const handlerBox=$('#regHandler');
+  if(handlerBox){
+    const actor=adminData&&adminData.actor;
+    if(registerHandler&&(!actor||registerHandler.actor.id!==actor.id||registerHandler.actor.role!==actor.role))registerHandler=null;
+    handlerBox.innerHTML=registerHandler
+      ? '<div style="border:3px solid #137333;background:#e6f4ea;border-radius:12px;padding:12px;margin-bottom:10px"><span style="font-size:16px;font-weight:700">担当</span> <b style="font-size:36px;line-height:1.2">'+esc(registerHandler.actor.name)+'</b> <span class="badge">店員バーコード確認済み</span> <button type="button" class="btn" id="regHandlerClear">担当を外す</button><div class="mut">この会計は「'+esc(registerHandler.actor.name)+'」が対応した記録になります（注文・レシート・操作ログ）。</div></div>'
+      : '<div style="border:3px solid #e8a100;background:#fff8e1;border-radius:12px;padding:12px;margin-bottom:10px"><b style="font-size:28px;line-height:1.25">担当者未記録</b><div style="font-size:16px">会計のときに店員バーコード（名札）を読み取ると、誰が対応したか記録されます。読み取り忘れても会計はできます（担当者未記録として残ります）。</div><div class="mut">いまのログイン：'+esc(actor?actor.name:'')+'</div></div>';
+    const hb=$('#regHandlerClear');
+    if(hb)hb.onclick=()=>{registerHandler=null;window._registerHandlerToken='';renderRegister();focusRegisterInput();};
+  }
   memberBox.innerHTML=registerMember
     ? `<div class="regMemberBox">会員：<b>${esc(registerMember.name)} 様</b>（${esc(registerMember.memberNumber)}）${registerMember.rank&&registerMember.rank.tier?'／ランク <span class="rankDesignBadge '+rankCardClass(memberRankLevel(registerMember),rankCardTiers().length)+'">'+rankIconHtml(registerMember.rank.tier)+esc(rankDisplayName(registerMember.rank.tier))+'</span>':''}／ポイント残高 ${Number(registerMember.pointBalance||0).toLocaleString('ja-JP')}ポイント <button type="button" class="btn" id="regMemberClear">紐付けを外す</button></div>`
     : '<p class="mut">会員証を読み取ると、会計時にポイントが付きます（任意）。</p>';
@@ -10429,7 +10761,7 @@ function renderRegister(){
   const lastBox=$('#regLastSale');
   if(lastBox){
     lastBox.innerHTML=lastRegisterSale
-      ? `<div class="ok">会計が完了しました（${esc(lastRegisterSale.order.number)}・合計 ${yen(lastRegisterSale.order.total)}${lastRegisterSale.points&&lastRegisterSale.points.granted>0?'・'+Number(lastRegisterSale.points.granted).toLocaleString('ja-JP')+'ポイント付与':''}）。<button type="button" class="btn" id="regReprint">レシートを再印刷</button>${cloudPrntEnabled('receipt')?'<button type="button" class="btn" id="regQueueReceipt">プリンターへ送信</button>':''}</div>`
+      ? `<div class="ok">会計が完了しました（${esc(lastRegisterSale.order.number)}・担当：${esc(lastRegisterSale.order.registerHandler?lastRegisterSale.order.registerHandler.name:'担当者未記録')}・合計 ${yen(lastRegisterSale.order.total)}${lastRegisterSale.points&&lastRegisterSale.points.granted>0?'・'+Number(lastRegisterSale.points.granted).toLocaleString('ja-JP')+'ポイント付与':''}）。<button type="button" class="btn" id="regReprint">レシートを再印刷</button>${cloudPrntEnabled('receipt')?'<button type="button" class="btn" id="regQueueReceipt">プリンターへ送信</button>':''}</div>`
       : '';
     const rb=$('#regReprint');
     if(rb)rb.onclick=()=>{printRegisterReceipt(lastRegisterSale.order,lastRegisterSale.points);focusRegisterInput();};
@@ -10439,7 +10771,7 @@ function renderRegister(){
 }
 $('#regClear').onclick=()=>{
   if(registerLines.length&&!confirm('明細をすべて消しますか？'))return;
-  registerLines=[];registerMember=null;registerCoupon=null;registerPriceEdit=null;renderRegister();scanNote('明細を消しました');focusRegisterInput();
+  registerLines=[];registerMember=null;registerCoupon=null;registerPriceEdit=null;registerHandler=null;window._registerHandlerToken='';renderRegister();scanNote('明細を消しました');focusRegisterInput();
 };
 /* 店頭レシートの印刷（80mm幅想定・A4でも可。領収書・ラベルとは印刷クラスで切り替える） */
 function printRegisterReceipt(order,points){
@@ -10458,7 +10790,7 @@ window.printRegisterReceiptById=id=>{
 /* 会計完了後の共通処理：レシート印刷・明細クリア・再読み込み */
 async function finishRegisterSale(order,points,extra){
   lastRegisterSale={order,points};
-  registerLines=[];registerMember=null;registerCoupon=null;registerPriceEdit=null;
+  registerLines=[];registerMember=null;registerCoupon=null;registerPriceEdit=null;registerHandler=null;window._registerHandlerToken=''; /* §204 次のお客様は改めて読み取る */
   await loadAdmin('aSecRegister');
   renderRegister();
   scanNote('会計が完了しました（'+order.number+'）'+(extra&&extra.drawerKickQueued?' レジを開きます。':''));
@@ -10513,6 +10845,7 @@ async function checkoutWithTerminal(){
       items:registerLines.map(l=>({barcode:l.barcode,qty:l.qty,priceAdjustment:l.priceAdjustment?{type:l.priceAdjustment.type,value:l.priceAdjustment.value}:null})),
       memberNumber:registerMember?registerMember.memberNumber:'',
       couponBarcode:registerCoupon?registerCoupon.barcode:'',
+      handlerToken:registerHandler?registerHandler.token:'',
       checkoutKey:key,
     })});
     let c=r.checkout;
@@ -10575,6 +10908,7 @@ $('#regCheckout').onclick=async()=>{
       items:registerLines.map(l=>({barcode:l.barcode,qty:l.qty,priceAdjustment:l.priceAdjustment?{type:l.priceAdjustment.type,value:l.priceAdjustment.value}:null})),
       memberNumber:registerMember?registerMember.memberNumber:'',
       couponBarcode:registerCoupon?registerCoupon.barcode:'',
+      handlerToken:registerHandler?registerHandler.token:'',
       paymentMethod:$('#regPayMethod').value,
     })});
     await finishRegisterSale(r.order,r.points,r);
@@ -10600,8 +10934,8 @@ window.voidRegisterSale=async id=>{
 /* 注文管理 */
 function adminOrderCardHtml(o,interactive){
   const items=(o.items||[]).map(it=>it.pointsOnly
-    ? `<tr><td>${it.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${it.image}" alt="">`:''} ${esc(it.name)} <span class="badge sale">${pointsText(it.requiredPoints)}限定</span></td><td>${pointsText(it.requiredPoints)}</td><td>${it.qty}</td><td>${pointsText(Number(it.requiredPoints||0)*Number(it.qty||0))}</td></tr>`
-    : `<tr><td>${it.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${it.image}" alt="">`:''} ${esc(it.name)}${priceAdjustmentDetailHtml(it)}</td><td>${yen(it.unitPrice)}${orderItemTaxExcl(o,it)?'（税別）':''}</td><td>${it.qty}</td><td>${yen(it.unitPrice*it.qty)}${orderItemTaxExcl(o,it)?'（税別）':''}</td></tr>`).join('');
+    ? `<tr><td>${it.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${escAttr(it.image)}" alt="">`:''} ${esc(it.name)} <span class="badge sale">${pointsText(it.requiredPoints)}限定</span></td><td>${pointsText(it.requiredPoints)}</td><td>${it.qty}</td><td>${pointsText(Number(it.requiredPoints||0)*Number(it.qty||0))}</td></tr>`
+    : `<tr><td>${it.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${escAttr(it.image)}" alt="">`:''} ${esc(it.name)}${priceAdjustmentDetailHtml(it)}</td><td>${yen(it.unitPrice)}${orderItemTaxExcl(o,it)?'（税別）':''}</td><td>${it.qty}</td><td>${yen(it.unitPrice*it.qty)}${orderItemTaxExcl(o,it)?'（税別）':''}</td></tr>`).join('');
   const isStore=o.channel==='store';
   const addUnpaid=Number(o.additionalChargesUnpaidTotal||0);
   const addUnpaidBadge=(!isStore&&addUnpaid>0&&o.status!=='キャンセル')
@@ -10623,7 +10957,7 @@ function adminOrderCardHtml(o,interactive){
     <b>${esc(o.number)}</b> <span class="mut">${fmtDate(o.createdAt)}</span> ／ <b>${esc(o.status)}</b> ／ ${payLine}${addUnpaidBadge}${isStore?' ／ <b>店頭販売</b>':''}${unpaidAdminNote}${cancelAdminNote}${refundAdminNote}<br>
     ${packedLine}
     お客様：${esc(o.customer.name)}${o.customer.phone?`（${esc(o.customer.phone)}${o.customer.email?`／${esc(o.customer.email)}`:''}）`:''}<br>
-    ${isStore?`支払い方法：${esc(o.paymentMethod||'現金')}${o.memberNumber?`／会員番号：${esc(o.memberNumber)}`:''}${Number(o.pointsGranted)>0?`／付与ポイント：${Number(o.pointsGranted).toLocaleString('ja-JP')}`:''}${o.status==='キャンセル'&&o.voidedAt?`／取消：${fmtDate(o.voidedAt)}`:''}${o.stripePaymentIntentId?`<br>Stripe決済ID：${esc(o.stripePaymentIntentId)}${o.stripeRefundId?'／返金済み（'+esc(o.stripeRefundId)+'）':''}`:''}${o.squarePaymentId?`<br>Square決済ID：${esc(o.squarePaymentId)}${o.squareRefundId?'／返金済み（'+esc(o.squareRefundId)+'）':''}`:''}`:`配送先：〒${esc(o.customer.postal||'')} ${esc(o.customer.prefecture||'')} ${esc(o.customer.address||'')}<br>
+    ${isStore?`支払い方法：${esc(o.paymentMethod||'現金')}／担当：${esc(o.registerHandler&&o.registerHandler.name?o.registerHandler.name:'担当者未記録')}${o.memberNumber?`／会員番号：${esc(o.memberNumber)}`:''}${Number(o.pointsGranted)>0?`／付与ポイント：${Number(o.pointsGranted).toLocaleString('ja-JP')}`:''}${o.status==='キャンセル'&&o.voidedAt?`／取消：${fmtDate(o.voidedAt)}`:''}${o.stripePaymentIntentId?`<br>Stripe決済ID：${esc(o.stripePaymentIntentId)}${o.stripeRefundId?'／返金済み（'+esc(o.stripeRefundId)+'）':''}`:''}${o.squarePaymentId?`<br>Square決済ID：${esc(o.squarePaymentId)}${o.squareRefundId?'／返金済み（'+esc(o.squareRefundId)+'）':''}`:''}`:`配送先：〒${esc(o.customer.postal||'')} ${esc(o.customer.prefecture||'')} ${esc(o.customer.address||'')}<br>
     配送方法：${esc(o.deliveryMethodName||'―')}${o.parcelSize?`／荷物サイズ：${o.parcelSize==='small'?'小型':esc(o.parcelSize)+'サイズ'}`:''}${Number(o.parcelSizeUnits||0)>0&&o.effectiveParcelSize&&o.parcelSize&&o.effectiveParcelSize!==o.parcelSize?`／実効サイズ：${esc(o.effectiveParcelSize)}サイズ（合算 ${Number(o.parcelSizeUnits)} 単位のためサイズアップ）`:''}${o.deliveryTimeSlot?`<br><b>配送希望時間帯：${esc(o.deliveryTimeSlot)}</b><span class="mut">（ご希望に添えない場合があります）</span>`:''}`}
     ${!isStore&&o.customer.note?`<br>備考：${esc(o.customer.note)}`:''}
     <table><tr><th>商品</th><th>価格</th><th>数量</th><th>小計</th></tr>${items}</table>
@@ -11161,6 +11495,7 @@ function salesRecordSheetHtml(o,opts){
     kv2('支払い方法',payLabel,'支払い完了日時',o.paidAt?fmtDate(o.paidAt):'')+
     (isStore
       ? kv2('付与ポイント',Number(o.pointsGranted)>0?Number(o.pointsGranted).toLocaleString('ja-JP')+'ポイント':'','取消',o.voidedAt?fmtDate(o.voidedAt):'')
+        +kv2('レジ担当',o.registerHandler&&o.registerHandler.name?o.registerHandler.name:'担当者未記録','担当確認日時',o.registerHandler&&o.registerHandler.confirmedAt?fmtDate(o.registerHandler.confirmedAt):'')
         +(orderPriceAdjustmentTotal(o)!==0?kv2('レジ価格変更',`${orderPriceAdjustmentTotal(o)>0?'−':'+'}${yen(Math.abs(orderPriceAdjustmentTotal(o)))}（変更前小計 ${yen(o.originalSubtotal)}）`,'価格変更した人',o.priceAdjustedBy&&o.priceAdjustedBy.name?o.priceAdjustedBy.name:''):'')
       : kv2('配送方法',o.deliveryMethodName||'', '配送希望時間帯',o.deliveryTimeSlot||''))+
     (isStore?'':kv2('追跡番号',o.trackingNumber||'','発送メモ',o.shipMemo||''))+
@@ -11781,7 +12116,7 @@ function shopLogoSquareDataUrl(file,admin){
 /* SHOP-LOGO-END */
 function renderShopIconAdmin(){
   const url=(adminData&&adminData.settings&&adminData.settings.shopIcon)||'';
-  const pv=$('#sIconPreview'); if(pv)pv.innerHTML=url?`<img class="shopIconPreview" src="${esc(url)}" alt="">`:'<span class="mut">未設定</span>';
+  const pv=$('#sIconPreview'); if(pv)pv.innerHTML=url?`<img class="shopIconPreview" src="${escAttr(url)}" alt="">`:'<span class="mut">未設定</span>';
   const del=$('#sIconDel'); if(del)del.classList.toggle('hidden',!url);
 }
 $('#sIconSet').onclick=async()=>{
@@ -12634,10 +12969,10 @@ function renderAdminAuctions(){
     const bids=(a.bids||[]).length
       ? `<table><tr><th>入札者</th><th>金額</th><th>日時</th></tr>${[...a.bids].reverse().map(b=>`<tr><td>${esc(b.name)}${b.nickname?`（${esc(b.nickname)}）`:''}</td><td>${yen(b.amount)}</td><td>${fmtDate(b.at)}</td></tr>`).join('')}</table>`
       : '<p class="mut" style="margin:4px 0">入札はまだありません。</p>';
-    const head=`${a.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${a.image}" alt=""> `:''}<span class="compactTitle">${esc(a.title)}</span> ${auctionStatusBadge(a)}<div class="compactSub">現在 ${yen(a.currentPrice)}／入札 ${a.bidCount}件${a.topBidderName?'／最高額 '+esc(a.topBidderName)+'様':''}／終了 ${esc(fmtDate(a.endsAt))}</div>`;
+    const head=`${a.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${escAttr(a.image)}" alt=""> `:''}<span class="compactTitle">${esc(a.title)}</span> ${auctionStatusBadge(a)}<div class="compactSub">現在 ${yen(a.currentPrice)}／入札 ${a.bidCount}件${a.topBidderName?'／最高額 '+esc(a.topBidderName)+'様':''}／終了 ${esc(fmtDate(a.endsAt))}</div>`;
     const detail=`<div class="card" style="margin-bottom:10px">
       <div class="row" style="justify-content:space-between">
-        <div>${a.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${a.image}" alt="">`:''} <b>${esc(a.title)}</b> ${auctionStatusBadge(a)}<br>
+        <div>${a.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${escAttr(a.image)}" alt="">`:''} <b>${esc(a.title)}</b> ${auctionStatusBadge(a)}<br>
         現在価格：<b>${yen(a.currentPrice)}</b> ／ 入札 ${a.bidCount} 件${a.topBidderName?` ／ 最高額入札者：${esc(a.topBidderName)}${a.topBidderNickname?`（${esc(a.topBidderNickname)}）`:''} 様`:''}<br>
         <span class="mut">開始価格 ${yen(a.startPrice)}${a.buyNowPrice>0?` ／ 即決 ${yen(a.buyNowPrice)}`:''} ／ 入札単位 ${yen(a.increment)}<br>
         開始：${fmtDate(a.startsAt)} ／ 終了：${fmtDate(a.endsAt)}${a.finalizedAt?`<br>確定：${fmtDate(a.finalizedAt)}${a.winnerName?` ／ 落札者：${esc(a.winnerName)}${a.winnerNickname?`（${esc(a.winnerNickname)}）`:''} 様（${yen(a.currentPrice)}）`:' ／ 落札者なし（不落札）'}${a.orderNumber?` ／ 落札分注文：${esc(a.orderNumber)}`:''}`:''}</span></div>
@@ -13059,7 +13394,7 @@ async function handleStripeReturn(){ /* §186 Squareの戻りもここで検証�
         if(r.paid){
           show('lookup');
           $('#lkNumber').value=number;
-          $('#lkResult').innerHTML='<div class="ok">追加分のお支払いが完了しました。ありがとうございました。</div>'+orderHtml(r.order,true);
+          $('#lkResult').innerHTML='<div class="ok">追加分のお支払いが完了しました。ありがとうございました。</div>'+(r.order?orderHtml(r.order,true):'');
           loadPublic();
           return;
         }
@@ -13068,14 +13403,14 @@ async function handleStripeReturn(){ /* §186 Squareの戻りもここで検証�
       if(r.paid){
         show('lookup');
         $('#lkNumber').value=number;
-        $('#lkResult').innerHTML='<div class="ok">お支払いが完了しました。ありがとうございました。</div>'+orderHtml(r.order,false);
+        $('#lkResult').innerHTML='<div class="ok">お支払いが完了しました。ありがとうございました。</div>'+(r.order?orderHtml(r.order,false):'');
         loadPublic();
         return;
       }
       if(r.cancelled){
         show('lookup');
         $('#lkNumber').value=number;
-        $('#lkResult').innerHTML='<div class="err">お支払いの間に商品が売り切れたため、注文は自動的にキャンセルとなりました。'+(r.refunded?'お支払いいただいた金額は全額返金手続きを行いました。':'お支払いいただいた金額は返金手続きを行います。')+'</div>'+orderHtml(r.order,false);
+        $('#lkResult').innerHTML='<div class="err">お支払いの間に商品が売り切れたため、注文は自動的にキャンセルとなりました。'+(r.refunded?'お支払いいただいた金額は全額返金手続きを行いました。':'お支払いいただいた金額は返金手続きを行います。')+'</div>'+(r.order?orderHtml(r.order,false):'');
         loadPublic();
         return;
       }
@@ -13210,6 +13545,20 @@ function qrSvg(text, sizeMm){
    表示方法は作成時に選択：サイト内表示／QRのみの隠し抽選（サイト内に出さない） */
 let adminLotteryCampaigns=[], lotteryEditId=null, currentLotteryCode='';
 function lotteryUrl(code){return location.origin+'/?lottery='+encodeURIComponent(code);}
+function lotteryTypeLabel(c){
+  return c.campaignType==='first'?'先着':c.campaignType==='everyone'?'全員プレゼント':'抽選';
+}
+function updateLotteryTypeFields(){
+  const t=document.querySelector('input[name="ltCampaignType"]:checked');
+  const type=t?t.value:'lottery';
+  const cap=document.getElementById('ltCapacityWrap');
+  if(cap)cap.classList.toggle('hidden',type!=='first');
+  ['ltWinPercentWrap','ltMaxWinnersWrap'].forEach(id=>{
+    const el=document.getElementById(id);
+    if(el)el.classList.toggle('hidden',type!=='lottery');
+  });
+}
+window.updateLotteryTypeFields=updateLotteryTypeFields;
 function lotteryMethodLabel(c){
   return c.entryMethod==='none'?'レシートなし（1人1回）'
     :c.entryMethod==='random'?'ランダム発行番号':'レシート番号';
@@ -13218,14 +13567,21 @@ function lotteryCondText(c){
   const parts=['景品：'+c.prizeName];
   if(c.prizeType==='couponAmount')parts.push(yen(c.prizeValue)+'引きクーポン');
   if(c.prizeType==='couponPercent')parts.push(c.prizeValue+'%引きクーポン');
-  parts.push('当選確率'+c.winPercent+'%');
-  if(c.maxWinners>0)parts.push('当選上限'+c.maxWinners+'人');
+  parts.push('種類：'+lotteryTypeLabel(c));
+  if(c.campaignType==='first')parts.push('定員'+(c.capacity||0)+'人（残り'+(c.remaining===null||c.remaining===undefined?'':c.remaining)+'人）');
+  else if(c.campaignType==='everyone')parts.push('期間内は全員プレゼント');
+  else{
+    parts.push('当選確率'+c.winPercent+'%');
+    if(c.maxWinners>0)parts.push('当選上限'+c.maxWinners+'人');
+  }
   parts.push('応募：'+lotteryMethodLabel(c));
   if(c.entryMethod==='receipt'||!c.entryMethod)
     parts.push(c.minPurchase>0?yen(c.minPurchase)+'以上の購入で1回':'購入で1回');
   parts.push('応募期間 '+(c.startsAt||'')+'〜'+(c.expiresAt||'期限なし'));
-  parts.push(c.resultMode==='announce'?'発表日 '+(c.announceDate||''):'その場で当落');
-  parts.push((c.manualWinNumbers&&c.manualWinNumbers.length)?'当選番号指定 '+c.manualWinNumbers.length+'件':'当選はランダム');
+  if(!c.campaignType||c.campaignType==='lottery'){
+    parts.push(c.resultMode==='announce'?'発表日 '+(c.announceDate||''):'その場で当落');
+    parts.push((c.manualWinNumbers&&c.manualWinNumbers.length)?'当選番号指定 '+c.manualWinNumbers.length+'件':'当選はランダム');
+  }
   parts.push(c.visibility==='public'?'サイト内表示':'QRのみ（隠し抽選）');
   return parts.join('／');
 }
@@ -13239,11 +13595,14 @@ async function loadLotteryCampaigns(){
 }
 function renderLotteryCampaigns(){
   const box=$('#aLotteryCampaigns'); if(!box)return;
-  if(!adminLotteryCampaigns.length){box.innerHTML='<p class="mut">店頭抽選はまだありません。上の欄で作るとQRポスターを印刷できます。</p>';return;}
+  if(!adminLotteryCampaigns.length){box.innerHTML='<p class="mut">店頭キャンペーンはまだありません。上の欄で作るとQRポスターを印刷できます。</p>';return;}
   box.innerHTML=adminLotteryCampaigns.map(c=>`<div class="card" style="margin-bottom:10px">
     <b>${esc(c.name)}</b> <span class="badge">${esc(c.state)}</span>
     <span class="badge">${c.visibility==='public'?'サイト内表示':'QRのみ（隠し）'}</span>
+    <span class="badge">${esc(lotteryTypeLabel(c))}</span>
     <span class="badge">${esc(lotteryMethodLabel(c))}</span>
+    ${c.campaignType==='first'?`<span class="badge">残り ${c.remaining}人／定員 ${c.capacity}人</span>`:''}
+    ${c.campaignType==='everyone'&&c.expiresAt?`<span class="badge">終了日 ${esc(c.expiresAt)}</span>`:''}
     ${c.resultMode==='announce'?`<span class="badge">発表日 ${esc(c.announceDate||'')}</span>`:''}<br>
     <span class="mut">${esc(lotteryCondText(c))}<br>応募 ${c.drawCount}件／当選 ${c.winCount===null||c.winCount===undefined?'発表前':c.winCount+'人'} ｜ QRコード：${esc(c.code)}${c.entryMethod==='random'?` ｜ 発行番号 ${c.ticketCount||0}件（未使用 ${c.ticketUnusedCount||0}件）`:''}</span>
     <div style="max-width:180px;margin:8px 0">${qrSvg(lotteryUrl(c.code))}</div>
@@ -13307,13 +13666,17 @@ window.printLotteryTickets=id=>{
 window.printLotteryPoster=id=>{
   const c=adminLotteryCampaigns.find(x=>x.id===id); if(!c)return;
   const shop=(adminData&&adminData.settings&&adminData.settings.shopName)||'';
-  const how=c.entryMethod==='none'?'レシートなしで1回抽選できます！（1人1回）'
-    :c.entryMethod==='random'?'お渡しした抽選番号で1回抽選できます！'
-    :(c.minPurchase>0?yen(c.minPurchase)+'以上お買い上げの方、':'')+'レシート番号で1回抽選できます！';
+  const typeWord=c.campaignType==='first'?('先着'+(c.capacity||0)+'名様にプレゼント！')
+    :c.campaignType==='everyone'?'全員にプレゼント！':'';
+  const how=(typeWord?typeWord+'<br>':'')+(c.entryMethod==='none'?'レシートなしで1回参加できます！（1人1回）'
+    :c.entryMethod==='random'?'お渡しした番号で1回参加できます！'
+    :(c.minPurchase>0?yen(c.minPurchase)+'以上お買い上げの方、':'')+'レシート番号で1回参加できます！');
   const note=c.entryMethod==='none'?'※1人1回まで'
     :c.entryMethod==='random'?'※抽選番号1つにつき1回まで。番号を入力してください'
     :'※1レシートにつき1回まで。レシート番号（POS-…）を入力してください';
-  const resultNote=c.resultMode==='announce'
+  const resultNote=c.campaignType==='first'?'定員に達し次第終了します。その場で結果が分かります'
+    :c.campaignType==='everyone'?('条件を満たせば全員もらえます'+(c.expiresAt?'（'+esc(c.expiresAt)+'まで）':''))
+    :c.resultMode==='announce'
     ?'応募受付番号が出ます。結果は'+esc(c.announceDate||'')+'にこの画面で確認できます'
     :'その場で当落が分かります';
   const html=`<div style="width:190mm;margin:0 auto;text-align:center;font-family:-apple-system,BlinkMacSystemFont,'Hiragino Kaku Gothic ProN','Yu Gothic',sans-serif;color:#111">
@@ -13336,11 +13699,14 @@ function lotteryFormBody(){
   const vis=document.querySelector('input[name="ltVisibility"]:checked');
   const method=document.querySelector('input[name="ltEntryMethod"]:checked');
   const mode=document.querySelector('input[name="ltResultMode"]:checked');
+  const ctype=document.querySelector('input[name="ltCampaignType"]:checked');
   return {name:$('#ltName').value.trim(),prizeName:$('#ltPrizeName').value.trim(),
     prizeType:$('#ltPrizeType').value,prizeValue:Number($('#ltPrizeValue').value||0),
     winPercent:Number($('#ltWinPercent').value||0),maxWinners:Number($('#ltMaxWinners').value||0),
     minPurchase:Number($('#ltMinPurchase').value||0),couponValidDays:Number($('#ltCouponDays').value||30),
     startsAt:$('#ltStartsAt').value,expiresAt:$('#ltExpiresAt').value,
+    campaignType:ctype?ctype.value:'lottery',
+    capacity:Number(($('#ltCapacity')||{}).value||0),
     entryMethod:method?method.value:'receipt',
     resultMode:mode?mode.value:'instant',announceDate:$('#ltAnnounceDate').value,
     manualWinNumbers:$('#ltManualWinNumbers')?$('#ltManualWinNumbers').value:'',
@@ -13351,6 +13717,9 @@ function resetLotteryForm(){
   ['ltName','ltPrizeName','ltPrizeValue','ltStartsAt','ltExpiresAt','ltAnnounceDate','ltManualWinNumbers'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
   $('#ltPrizeType').value='item';$('#ltWinPercent').value='10';$('#ltMaxWinners').value='';
   $('#ltMinPurchase').value='';$('#ltCouponDays').value='30';$('#ltActive').checked=true;
+  if($('#ltCapacity'))$('#ltCapacity').value='';
+  document.querySelectorAll('input[name="ltCampaignType"]').forEach(r=>r.checked=r.value==='lottery');
+  updateLotteryTypeFields();
   document.querySelectorAll('input[name="ltVisibility"]').forEach(r=>r.checked=r.value==='qr');
   document.querySelectorAll('input[name="ltEntryMethod"]').forEach(r=>r.checked=r.value==='receipt');
   document.querySelectorAll('input[name="ltResultMode"]').forEach(r=>r.checked=r.value==='instant');
@@ -13370,6 +13739,9 @@ window.editLotteryCampaign=id=>{
   document.querySelectorAll('input[name="ltVisibility"]').forEach(r=>r.checked=r.value===(c.visibility==='public'?'public':'qr'));
   document.querySelectorAll('input[name="ltEntryMethod"]').forEach(r=>r.checked=r.value===(c.entryMethod||'receipt'));
   document.querySelectorAll('input[name="ltResultMode"]').forEach(r=>r.checked=r.value===(c.resultMode||'instant'));
+  document.querySelectorAll('input[name="ltCampaignType"]').forEach(r=>r.checked=r.value===(c.campaignType||'lottery'));
+  if($('#ltCapacity'))$('#ltCapacity').value=c.capacity||'';
+  updateLotteryTypeFields();
   $('#ltSave').textContent='変更を保存（QRは変わりません）';
   $('#ltCancelEdit').classList.remove('hidden');
   window.scrollTo(0,0);
@@ -13690,7 +14062,7 @@ function lotteryResultHtml(r){
   }
   if(r.result==='win'){
     return `<div style="background:#fff7e6;border:3px solid #f5c542;border-radius:14px;padding:18px">
-      <div style="font-size:34px;font-weight:900;color:#c8102e">🎉 当選！</div>
+      <div style="font-size:34px;font-weight:900;color:#c8102e">${r.campaignType==='everyone'?'🎁 プレゼント！':r.campaignType==='first'?'🎉 先着に入りました！':'🎉 当選！'}</div>
       <div style="font-size:22px;font-weight:800;margin:8px 0">${esc(r.prizeName)}</div>
       <div style="max-width:320px;margin:10px auto;background:#fff;padding:10px;border-radius:8px">
         ${code128Svg(r.prizeBarcode)}
@@ -13704,7 +14076,7 @@ function lotteryResultHtml(r){
         <div style="font-weight:900">⚠ 注意事項</div>
         <ul style="margin:8px 0 0;padding-left:22px;line-height:1.6">
           ${r.prizeType==='item'
-            ?'<li>景品交換のときは、応募に使ったレシートも一緒にお持ちください。店員が当選バーコードの後にレシートを読み取って、同じ応募か確認する場合があります。</li><li>レシートが無くても交換できますが、持ってくると確認がスムーズです。</li>'
+            ?'<li>景品交換のときは、応募に使ったレシートも一緒にお持ちください。店員が当選バーコードの後にレシートを読み取って、同じ応募か確認する場合があります。</li><li>オンラインで購入された方は、レシートの代わりに注文番号（EC-…）が分かる注文画面をご提示ください。バーコードが表示されている場合は、その提示でも大丈夫です。</li><li>レシートが無くても交換できますが、持ってくると確認がスムーズです。</li>'
             :'<li>このクーポンは1回だけ使えます。使用済みになると使えません。</li>'}
           ${r.prizeType==='item'?'<li>この当選バーコードは1回だけ使えます。交換済みになると使えません。</li>':''}
           <li>スクリーンショットを他の人に送らないでください。先に使われると、ご本人でも使えなくなります。</li>
@@ -13724,30 +14096,36 @@ async function openStoreLottery(code){
   try{
     const r=await api('/api/lottery/campaigns/'+encodeURIComponent(currentLotteryCode));
     const c=r.campaign; currentLotteryCampaign=c;
-    const how=c.entryMethod==='none'?'レシートなしで1回抽選できます（1人1回まで）。'
-      :c.entryMethod==='random'?'お渡しした抽選番号を入力すると1回抽選できます（1番号1回まで）。'
+    const typeHow=c.campaignType==='first'
+      ?'先着'+(c.capacity||0)+'名様にプレゼント！残り'+(c.remaining===null||c.remaining===undefined?'':c.remaining)+'名です。'
+      :c.campaignType==='everyone'
+      ?'条件を満たせば全員もらえます。'+(c.expiresAt?'終了日は'+c.expiresAt+'です。':'')
+      :'';
+    const how=typeHow+(c.entryMethod==='none'?'レシートなしで1回参加できます（1人1回まで）。'
+      :c.entryMethod==='random'?'お渡しした番号を入力すると1回参加できます（1番号1回まで）。'
       :(c.minPurchase>0?yen(c.minPurchase)+'以上お買い上げの方が対象です。':'')
-        +'レシート番号を入力すると1回抽選できます（1レシート1回まで）。'
-        +(c.startsAt?'応募期間内の購入レシートだけ有効です。':'');
+        +'レシート番号を入力すると1回参加できます（1レシート1回まで）。オンラインで購入された方は、レシート番号の代わりに注文番号（EC-…）でも応募できます（1注文1回まで）。'
+        +(c.startsAt?'応募期間内の購入分だけ有効です。':''));
     const entryForm=c.entryMethod==='none'
       ?`<button type="button" class="btn primary" id="ltDrawBtn" style="width:100%;font-size:24px;padding:18px;margin-top:12px">応募する</button>`
-      :`<label style="text-align:left">${c.entryMethod==='random'?'抽選番号':'レシート番号'}</label>
-        <input id="ltReceiptNumber" placeholder="${c.entryMethod==='random'?'例：LT-ABCD-2345':'例：POS-000001'}" autocomplete="off" style="font-size:22px;text-align:center;text-transform:uppercase">
-        <button type="button" class="btn primary" id="ltDrawBtn" style="width:100%;font-size:24px;padding:18px;margin-top:12px">${c.resultMode==='announce'?'応募する':'抽選する'}</button>`;
+      :`<label style="text-align:left">${c.entryMethod==='random'?'抽選番号':'レシート番号・注文番号'}</label>
+        <input id="ltReceiptNumber" placeholder="${c.entryMethod==='random'?'例：LT-ABCD-2345':'例：POS-000001／EC-000001'}" autocomplete="off" style="font-size:22px;text-align:center;text-transform:uppercase">
+        <button type="button" class="btn primary" id="ltDrawBtn" style="width:100%;font-size:24px;padding:18px;margin-top:12px">${c.campaignType==='everyone'?'プレゼントを受け取る':c.campaignType==='first'?'先着に応募する':c.resultMode==='announce'?'応募する':'抽選する'}</button>`;
     box.innerHTML=`<div class="card" style="text-align:center;padding:24px 16px">
       ${c.shopName?`<div style="font-weight:900;color:#c8102e;font-size:18px">${esc(c.shopName)}</div>`:''}
       <h2 style="font-size:30px;margin:8px 0">${esc(c.name)}</h2>
       <div style="font-size:20px;font-weight:800">景品：${esc(c.prizeName)}</div>
       <p class="mut">${esc(how)}<br>
-      ${c.startsAt||c.expiresAt?'応募期間：'+esc(c.startsAt||'')+'〜'+esc(c.expiresAt||'期限なし')+'<br>':''}
+      ${c.campaignType==='first'?'<b>残り'+esc(String(c.remaining===null||c.remaining===undefined?'':c.remaining))+'名</b>（定員'+esc(String(c.capacity||0))+'名）<br>':''}
+      ${c.startsAt||c.expiresAt?(c.campaignType==='everyone'?'期間：':'応募期間：')+esc(c.startsAt||'')+'〜'+esc(c.expiresAt||'期限なし')+(c.campaignType==='everyone'&&c.expiresAt?'（終了日 '+esc(c.expiresAt)+'）':'')+'<br>':''}
       ${c.resultMode==='announce'?'結果発表：'+esc(c.announceDate||''):'結果はその場で分かります'}</p>
       ${c.entryOpen?entryForm
-        :`<div class="err">この抽選は現在${esc(c.state)}です${c.state==='発表待ち'&&c.announceDate?'。結果は'+esc(c.announceDate)+'に発表します':''}</div>`}
+        :`<div class="err">${c.state==='定員終了'?'先着の定員に達したため、このキャンペーンは終了しました':'このキャンペーンは現在'+esc(c.state)+'です'}${c.state==='発表待ち'&&c.announceDate?'。結果は'+esc(c.announceDate)+'に発表します':''}</div>`}
       <div id="ltDrawResult" style="margin-top:14px"></div>
       <hr style="margin:22px 0">
       <div style="text-align:left">
         <b>結果を確認する</b>
-        <p class="mut" style="margin:4px 0">応募受付番号（EN-…）${c.entryMethod==='receipt'?'かレシート番号':c.entryMethod==='random'?'か抽選番号':''}を入力してください。</p>
+        <p class="mut" style="margin:4px 0">応募受付番号（EN-…）${c.entryMethod==='receipt'?'かレシート番号・注文番号（EC-…）':c.entryMethod==='random'?'か抽選番号':''}を入力してください。</p>
         <input id="ltResultNumber" placeholder="例：EN-ABCD2345" autocomplete="off" style="font-size:20px;text-align:center;text-transform:uppercase">
         <button type="button" class="btn" id="ltResultBtn" style="width:100%;font-size:18px;padding:14px;margin-top:10px">結果を見る</button>
         <div id="ltResultArea" style="margin-top:14px"></div>
@@ -13783,7 +14161,7 @@ async function drawStoreLottery(){
     const rn=$('#ltResultNumber'); if(rn&&r.entryNumber)rn.value=r.entryNumber;
   }catch(e){
     result.innerHTML='<div class="err">'+esc(e.message)+'</div>';
-    btn.disabled=false; btn.textContent=c.resultMode==='announce'?'応募する':'抽選する';
+    btn.disabled=false; btn.textContent=c.campaignType==='everyone'?'プレゼントを受け取る':c.campaignType==='first'?'先着に応募する':c.resultMode==='announce'?'応募する':'抽選する';
   }
 }
 async function checkStoreLotteryResult(){
@@ -13807,7 +14185,7 @@ async function loadPublicLotteryBanners(){
     const r=await api('/api/lottery/campaigns');
     area.innerHTML=(r.campaigns||[]).map(c=>`<p style="margin:8px 0 0">
       <button type="button" class="btn primary" style="width:100%;font-size:17px;padding:14px"
-        onclick="openStoreLottery('${escAttr(c.code)}')">🎰 ${esc(c.name)}（景品：${esc(c.prizeName)}）${c.state==='発表中'?' 結果発表中':''}</button></p>`).join('');
+        onclick="openStoreLottery('${escAttr(c.code)}')">${c.campaignType==='everyone'?'🎁':c.campaignType==='first'?'🏃':'🎰'} ${esc(c.name)}（景品：${esc(c.prizeName)}）${c.campaignType==='first'?' 残り'+c.remaining+'名':''}${c.campaignType==='everyone'&&c.expiresAt?' '+esc(c.expiresAt)+'まで':''}${c.state==='発表中'?' 結果発表中':''}</button></p>`).join('');
   }catch(e){area.innerHTML='';}
 }
 document.addEventListener('DOMContentLoaded',()=>{
