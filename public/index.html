@@ -1439,6 +1439,13 @@ tr.memberExact td{background:var(--acc-soft)}
               <button type="button" class="btn" id="eReceiptAdd">既存レシートを紐付け</button>
               <button type="button" class="btn" id="eReceiptNew">新規レシートを作成</button>
             </div>
+            <label>商品画像</label>
+            <div id="eImagePreview" style="margin:4px 0"></div>
+            <div class="row" style="align-items:center;flex-wrap:wrap">
+              <input type="file" id="eImage" accept="image/jpeg,image/png" style="flex:1;min-width:200px">
+              <button type="button" class="btn" id="eImageBtn">画像を設定（切り取り）</button>
+              <button type="button" class="btn" id="eImageDelBtn">画像を削除</button>
+            </div>
             <label>画像URLから読み込む（任意・入力すると現在の画像と差し替えます）</label><input id="eImageUrl" placeholder="https://example.com/product.jpg">
             <div class="row"><button class="btn primary" id="eSave">変更を保存</button><button class="btn" id="eCancel">キャンセル</button></div>
           </div>
@@ -6830,7 +6837,14 @@ function renderStockSection(){
     </div>`}
   </div></div>`;}).join('');
 }
-window.goEditProduct=id=>{showAdminSec('aSecProducts');editProduct(id);const el=$('#aProductEdit');if(el)el.scrollIntoView({behavior:'smooth',block:'start'});};
+let editReturnSec=null, editReturnScroll=0;
+window.goEditProduct=id=>{editReturnSec=currentAdminSec;editReturnScroll=window.scrollY;showAdminSec('aSecProducts');editProduct(id);const el=$('#aProductEdit');if(el)el.scrollIntoView({behavior:'smooth',block:'start'});};
+function returnFromEdit(){
+  if(editReturnSec&&editReturnSec!=='aSecProducts'){
+    const sec=editReturnSec, y=editReturnScroll; editReturnSec=null;
+    showAdminSec(sec); window.scrollTo(0,y);
+  }
+}
 window.changeStock=async(id,variantId,stock)=>{
   if(stock<0){msg('在庫は0未満にできません');return;}
   try{
@@ -7002,10 +7016,32 @@ window.editProduct=id=>{
       /* 在庫を戻す・公開する等で分類が変わったら、その商品のタブへ移って見えるようにする */
       const movedTab=productTabOf({...p,storeOnly:body.storeOnly,stock:body.variants.reduce((sum,v)=>sum+Number(v.stock||0),0),active:body.active,priceSet:(p.priceSet!==false||body.variants.some(v=>Number(v.price)>=1)),linkDraft:!!p.linkDraft&&!(body.active&&(p.priceSet!==false||body.variants.some(v=>Number(v.price)>=1)))});
       if(productTab!=='all'&&movedTab!==productTab)productTab=movedTab;
-      msg('商品を更新しました',1); reloadAdminKeepingPlace(); loadPublic();
+      msg('商品を更新しました',1); await reloadAdminKeepingPlace(); loadPublic(); returnFromEdit();
     }catch(e){msg(e.message);}
   };
-  $('#eCancel').onclick=()=>$('#aProductEdit').classList.add('hidden');
+  $('#eCancel').onclick=()=>{$('#aProductEdit').classList.add('hidden');returnFromEdit();};
+  const ePrev=$('#eImagePreview');
+  if(ePrev)ePrev.innerHTML=p.image?`<img src="${p.image}" alt="" style="max-width:160px;max-height:160px;border:1px solid var(--line);border-radius:8px">`:'<span class="mut">画像はまだありません</span>';
+  const eImgBtn=$('#eImageBtn');
+  if(eImgBtn)eImgBtn.onclick=async()=>{
+    const inp=$('#eImage'); if(!inp||!inp.files.length){msg('画像ファイルを選んでください');return;}
+    const data=await openCropEditor(inp.files[0]);
+    if(!data){msg('画像の設定をキャンセルしました');return;}
+    try{await uploadProductImageData(id,data);msg('画像を設定しました',1);
+      const np=adminData.products.find(x=>x.id===id); if(np)np.image=data;
+      if(ePrev)ePrev.innerHTML=`<img src="${data}" alt="" style="max-width:160px;max-height:160px;border:1px solid var(--line);border-radius:8px">`;
+      renderAdminProducts(); loadPublic();
+    }catch(e){msg(e.message);}
+  };
+  const eImgDel=$('#eImageDelBtn');
+  if(eImgDel)eImgDel.onclick=async()=>{
+    if(!confirm('この商品の画像を削除しますか？\n元に戻せません。'))return;
+    try{await api('/api/admin/products/'+id+'/image',{method:'DELETE',headers:aHead()});msg('画像を削除しました',1);
+      const np=adminData.products.find(x=>x.id===id); if(np)np.image='';
+      if(ePrev)ePrev.innerHTML='<span class="mut">画像はまだありません</span>';
+      renderAdminProducts(); loadPublic();
+    }catch(e){msg(e.message);}
+  };
   loadProductReceipts(id);
   window.scrollTo(0,document.body.scrollHeight);
 };
