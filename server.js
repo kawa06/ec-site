@@ -1146,6 +1146,7 @@ function loadDB() {
       if (typeof p.storageCase !== 'string') { p.storageCase = ''; migrated = true; } /* §198 保管場所（ケース） */
       if (typeof p.storageShelfId !== 'string') { p.storageShelfId = ''; migrated = true; }
       if (typeof p.storageCaseId !== 'string') { p.storageCaseId = ''; migrated = true; }
+      if (typeof p.amountOnly !== 'boolean') { p.amountOnly = false; migrated = true; } /* §202 金額バーコード（金額だけ・在庫なし） */
       if (typeof p.suggestedPrice !== 'number') { p.suggestedPrice = 0; migrated = true; }
       // ラベル印刷記録は後から追加した項目。旧商品は印刷履歴不明のため「未印刷」(null)で補完する
       if (p.labelPrintedAt !== null && typeof p.labelPrintedAt !== 'string') { p.labelPrintedAt = null; migrated = true; }
@@ -2284,9 +2285,9 @@ function enrichOrderPackDetails(view,admin){
 /* §179 店頭専用商品（storeOnly）：商品リスト・検索・ランキング等の
    お客様側には一切出さず、バーコードだけ発行して店頭レジで売るための商品。
    公開判定はこの関数に集約する（active でも storeOnly なら公開しない） */
-function isPublicProduct(p) { return !!(p && p.active && !p.prizeFor && !p.storeOnly); }
+function isPublicProduct(p) { return !!(p && p.active && !p.prizeFor && !p.storeOnly && !p.amountOnly); } /* §202 金額バーコードも公開しない */
 function publicProduct(p, likeMap) {
-  const { barcode, linkKey, linkSource, linkDraft, priceSet, costPrice, suggestedPrice, linkBarcode, linkWarning, labelPrintedAt, labelPrintedPrice, lastPriceChange, variants, storeOnly, storageLocation, storageCase, storageShelfId, storageCaseId, ...rest } = p; /* §197・§198 保管場所は公開しない */
+  const { barcode, linkKey, linkSource, linkDraft, priceSet, costPrice, suggestedPrice, linkBarcode, linkWarning, labelPrintedAt, labelPrintedPrice, lastPriceChange, variants, storeOnly, amountOnly, storageLocation, storageCase, storageShelfId, storageCaseId, ...rest } = p; /* §197・§198 保管場所は公開しない */
   const vs = variantsOf(p);
   const stockTotal = productStockTotal(p);
   const inStockVs = vs.filter((v) => Number(v.stock || 0) > 0);
@@ -2341,6 +2342,7 @@ function adminProduct(p, likeMap) {
       barcode: v.barcode || '', labelPrintedAt: v.labelPrintedAt || null,
       labelPrintedPrice: Number.isInteger(v.labelPrintedPrice) ? v.labelPrintedPrice : null })),
     storeOnly: !!p.storeOnly, // §179 店頭専用（リスト非掲載・バーコードのみ）
+    amountOnly: !!p.amountOnly, // §202 金額バーコード（金額だけ・在庫管理なし）
     linkKey: p.linkKey || '', linkSource: p.linkSource || '', linkDraft: !!p.linkDraft,
     priceSet: p.priceSet !== false, costPrice: yen(p.costPrice), suggestedPrice: yen(p.suggestedPrice),
     storageLocation: p.storageLocation || '', /* §197 保管場所（棚・管理のみ） */
@@ -2417,6 +2419,7 @@ function deductStock(order) {
   if (order.stockDeducted) return;
   for (const it of order.items) {
     const p = db.products.find((x) => x.id === it.productId);
+    if (it.amountOnly || (p && p.amountOnly)) continue; /* §202 金額バーコードは在庫を減らさない */
     if (p && p.productType==='oripa' && !it.packAssignments) it.packAssignments = assignPackContents(p, it.qty);
     if (p) adjustVariantStock(p, it.variantId || '', -it.qty);
   }
@@ -2426,6 +2429,7 @@ function restoreStock(order) {
   if (!order.stockDeducted) return;
   for (const it of order.items) {
     const p = db.products.find((x) => x.id === it.productId);
+    if (it.amountOnly || (p && p.amountOnly)) continue; /* §202 金額バーコードは在庫を戻さない（減らしていない） */
     if (p && it.packAssignments) { returnPackContents(p, it.packAssignments); delete it.packAssignments; }
     if (p) adjustVariantStock(p, it.variantId || '', it.qty);
   }
@@ -9806,7 +9810,7 @@ function prepareRegisterSale(b, actor) {
     const k = prod.id + '\u0000' + variant.id;
     const totalQty = (stockQtyByVariant.get(k) || 0) + qty;
     stockQtyByVariant.set(k, totalQty);
-    if (totalQty > Number(variant.stock || 0)) return { errorStatus: 400, error: `「${orderItemName(prod, variant)}」の在庫が不足しています（在庫 ${variant.stock} 点・会計 ${totalQty} 点）。数量を減らすか在庫を直してください` };
+    if (!prod.amountOnly && totalQty > Number(variant.stock || 0)) return { errorStatus: 400, error: `「${orderItemName(prod, variant)}」の在庫が不足しています（在庫 ${variant.stock} 点・会計 ${totalQty} 点）。数量を減らすか在庫を直してください` }; /* §202 金額バーコードは在庫なしで何度でも読める */
   }
   // 会員の紐付け（任意）：会員番号（バーコード読取）または会員IDで指定する
   let member = null;
@@ -9836,6 +9840,7 @@ function prepareRegisterSale(b, actor) {
     priceAdjustment: priceAdjustment || null, image: prod.image || '',
     taxMode: prod.pointsOnly ? 'incl' : effectiveTaxMode(prod, siteTaxMode),
     storeOnly: !!prod.storeOnly, // §179 店頭専用商品の明細（売上記録・台帳印刷で分かるように）
+    amountOnly: !!prod.amountOnly, // §202 金額バーコードの明細（在庫を減らさない）
     pointsOnly: !!prod.pointsOnly,
     requiredPoints: prod.pointsOnly ? (Number.isInteger(prod.requiredPoints) && prod.requiredPoints > 0 ? prod.requiredPoints : 0) : 0,
     packSnapshot: packSnapshotOf(prod), // 福袋・オリパの中身明細用（注文時点）
@@ -9882,7 +9887,7 @@ function finalizeRegisterSale(prep, paymentMethod, paymentIds) {
     const k = it.productId + '\u0000' + (it.variantId || '');
     const totalQty = (stockQtyByVariant.get(k) || 0) + it.qty;
     stockQtyByVariant.set(k, totalQty);
-    if (!prod || !variant || totalQty > Number(variant.stock || 0)) {
+    if (!prod || !variant || (!(it.amountOnly || prod.amountOnly) && totalQty > Number(variant.stock || 0))) {
       return { error: `「${it.name}」の在庫が不足しています（在庫 ${variant ? variant.stock : 0} 点・会計 ${totalQty} 点）。数量を減らすか在庫を直してください` };
     }
   }
@@ -10361,6 +10366,16 @@ function productFromBody(b, base) {
   /* §179 店頭専用：リストに載せないため公開状態は常に停止に固定し、
      新着バッジも付けない。解除（storeOnly:false）後は通常商品として公開できる */
   if (b.storeOnly !== undefined) p.storeOnly = !!b.storeOnly;
+  if (b.amountOnly !== undefined) p.amountOnly = !!b.amountOnly;
+  /* §202 金額バーコード：金額だけの店頭専用。在庫・公開・ポイント限定・オリパ福袋にはしない */
+  if (p.amountOnly) {
+    p.storeOnly = true; p.active = false; p.newBadge = false; p.newBadgeAt = null;
+    p.pointsOnly = false; p.requiredPoints = 0; p.productType = '';
+    p.packTotal = 0; p.packContents = []; p.packContentsRemaining = []; p.packMinGuarantee = 0; p.lastOnePrize = null;
+    if (Array.isArray(p.variants)) for (const v of p.variants) v.stock = 0;
+    p.stock = 0;
+    if (!p.category) p.category = '金額バーコード';
+  }
   if (p.storeOnly) { p.active = false; p.newBadge = false; p.newBadgeAt = null; }
   return p;
 }
@@ -10399,6 +10414,8 @@ function validateProductLimits(b, base) {
   }
   if (b.productType !== undefined && !PRODUCT_TYPES.includes(b.productType)) return '商品区分が不正です';
   if (b.storeOnly === true && b.productType) return '店頭専用商品はオリパ・福袋にはできません（通常商品として登録してください）';
+  if (b.amountOnly === true && b.productType) return '金額バーコードはオリパ・福袋にはできません';
+  if (b.amountOnly === true && b.pointsOnly === true) return '金額バーコードはポイント限定商品にはできません';
   if (b.productType) {
     const total=Number(b.packTotal);
     if(!Number.isInteger(total)||total<1||total>999999)return b.productType==='fukubukuro'?'福袋の個数は1以上の整数で入力してください':'全口数は1以上の整数で入力してください';
@@ -10417,6 +10434,14 @@ route('POST', '/api/admin/products', async (req, res) => {
   if (b.taxMode !== undefined && !PRODUCT_TAX_MODES.includes(b.taxMode)) return send(res, 400, { ok: false, error: '消費税の区分が不正です' });
   const limitErr = validateProductLimits(b, null);
   if (limitErr) return send(res, 400, { ok: false, error: limitErr });
+  /* §195改良 在庫欄・棚卸し欄からの商品追加：仕入単価と保管場所も一緒に登録できる。
+     仕入単価・保管場所は従来どおりオーナーのみ（スタッフが送っても反映しない） */
+  const isOwner = req.adminActor && req.adminActor.role === 'owner';
+  let costPrice = 0;
+  if (isOwner && b.costPrice !== undefined && b.costPrice !== '' && b.costPrice !== null) {
+    costPrice = Number(b.costPrice);
+    if (!Number.isInteger(costPrice) || costPrice < 0 || costPrice > 100000000) return send(res, 400, { ok: false, error: '仕入単価は0以上の整数（円）で入れてください' });
+  }
   const p = productFromBody(b, {
     id: uid(), name: '', category: '', rarity: '', productCode: '', series: '', price: 0, salePrice: null, stock: 0,
     condition: '', description: '', newBadge: false, noSmallDelivery: false, parcelSize: 'small', taxMode: '',
@@ -10429,11 +10454,57 @@ route('POST', '/api/admin/products', async (req, res) => {
     try { p.image = await fetchImageToUploads(b.imageUrl, 'product-' + p.id); }
     catch (e) { return send(res, 400, { ok: false, error: '画像URLから読み込めませんでした：' + e.message }); }
   }
+  if (isOwner) {
+    p.costPrice = costPrice;
+    if (b.storageLocation !== undefined || b.storageCase !== undefined
+      || b.storageShelfId !== undefined || b.storageCaseId !== undefined) applyStorageSelection(p, b);
+  }
+  if (p.amountOnly && effectivePrice(p) < 1) return send(res, 400, { ok: false, error: '金額バーコードの金額は1円以上で入れてください' });
   // 商品バーコードは登録時に自動発行する（入力での指定・変更は受け付けない）。
   // 状態ごとのバーコードもここで発行し、先頭状態が商品バーコードになる
   ensureProductVariants(p); // 先頭状態のバーコードが商品バーコードになる
+  if (p.amountOnly) { for (const v of p.variants) v.stock = 0; p.stock = 0; syncProductAggregates(p); }
   db.products.push(p); saveDB();
   send(res, 200, { ok: true, product: adminProduct(p) });
+});
+/* §202 金額バーコードの発行（100円・500円・1000円など金額だけ）。
+   店頭専用商品（§179）の仕組みを使い、amountOnly で在庫管理から外す。
+   同じ金額が既にあれば作り直さず既存を返す（二重に作らない）。
+   権限は商品登録（products）。レジで読むとその金額が明細に入り、在庫は減らない */
+route('POST', '/api/admin/products/amount-barcodes', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  const raw = Array.isArray(b.amounts) ? b.amounts : (b.amount !== undefined ? [b.amount] : []);
+  const amounts = [...new Set(raw.map((v) => Number(v)))];
+  if (!amounts.length || amounts.length > 50
+    || amounts.some((v) => !Number.isInteger(v) || v < 1 || v > 99999999)) {
+    return send(res, 400, { ok: false, error: '金額は1〜99,999,999円の整数で入れてください（まとめて50件まで）' });
+  }
+  const products = [], created = [], existing = [];
+  for (const amount of amounts) {
+    const found = (db.products || []).find((x) => x.amountOnly && effectivePrice(x) === amount);
+    if (found) { products.push(adminProduct(found)); existing.push(amount); continue; }
+    const p = productFromBody({
+      name: amount.toLocaleString('ja-JP') + '円', category: '金額バーコード',
+      variants: [{ name: '', price: amount, salePrice: null, stock: 0 }],
+      amountOnly: true, storeOnly: true, active: false,
+    }, {
+      id: uid(), name: '', category: '', rarity: '', productCode: '', series: '', price: 0, salePrice: null, stock: 0,
+      condition: '', description: '', newBadge: false, noSmallDelivery: false, parcelSize: 'small', taxMode: '',
+      maxQtyPerOrder: 0, maxQtyPerMember: 0, minRank: '', smallDeliveryQtyThreshold: 0,
+      packingFeeMode: '', packingFee: 0, allowedDeliveryMethodIds: null, pointsOnly: false, requiredPoints: 0,
+      productType: '', packTotal: 0, packContents: [], lastOnePrize: null, active: false, storeOnly: true,
+      amountOnly: true, costPrice: 0, storageLocation: '', storageCase: '', storageShelfId: '', storageCaseId: '',
+      image: '', createdAt: new Date().toISOString(),
+    });
+    ensureProductVariants(p);
+    for (const v of p.variants) v.stock = 0;
+    p.stock = 0; syncProductAggregates(p);
+    db.products.push(p);
+    products.push(adminProduct(p)); created.push(amount);
+  }
+  saveDB();
+  send(res, 200, { ok: true, products, created, existing });
 });
 route('PUT', '/api/admin/products/:id', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
@@ -13010,7 +13081,7 @@ async function salesAnalytics(params, forceGranularity) {
    申告書に貼れるコピー用テキストを出す。公開API・お客様画面には出さない */
 function ensureInventoryRecords(){ if(!Array.isArray(db.inventoryRecords)) db.inventoryRecords=[]; return db.inventoryRecords; }
 function inventoryItems(){
-  return (db.products||[]).filter(p=>{ const t=packInfoOf(p).productType; return t!=='oripa'&&t!=='fukubukuro'; })
+  return (db.products||[]).filter(p=>{ const t=packInfoOf(p).productType; return t!=='oripa'&&t!=='fukubukuro'&&!p.amountOnly; }) /* §202 金額バーコードは棚卸しに入れない */
     .map(p=>{ const stock=productStockTotal(p); const cost=yen(p.costPrice);
       return {id:p.id,name:p.name||'',stock,costPrice:cost,amount:stock*cost,
         storageLocation:p.storageLocation||'', storageCase:p.storageCase||'',
