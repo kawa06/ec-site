@@ -6442,7 +6442,7 @@ function buildStandalonePrintDocument(o){
   'function spMsg(t){document.getElementById("spMsg").textContent=t||"";}\n'+
   'function spPrint(){try{window.print();}catch(e){spMsg("印刷画面を開けませんでした。もう一度「印刷する」を押してください。");}}\n'+
   'document.getElementById("spPrint").onclick=spPrint;\n'+
-  'document.getElementById("spClose").onclick=function(){\n'+
+  'var spCloseBtn=document.getElementById("spClose");if(spCloseBtn)spCloseBtn.onclick=function(){\n'+
   '  if(window.opener){window.close();setTimeout(function(){location.href=RETURN_URL;},400);}\n'+
   '  else{location.href=RETURN_URL;}};\n'+
   'window.addEventListener("afterprint",function(){\n'+
@@ -6472,7 +6472,7 @@ function buildStandalonePrintDocument(o){
     '<title>'+esc(title)+'</title><style>'+css+'\n'+override+'</style></head><body class="'+esc(o.bodyClass||'')+'">'+
     '<div class="standaloneToolbar"><span class="spTitle">'+esc(title)+'</span>'+
     '<button type="button" id="spPrint">印刷する</button>'+
-    '<button type="button" id="spClose">閉じる（戻る）</button>'+
+    (o.hideClose?'':'<button type="button" id="spClose">閉じる（戻る）</button>')+
     '<div id="spMsg">印刷画面が出ます。キャンセルしてもこのページは消えません。「印刷する」で何度でも出し直せます。</div></div>'+
     '<div id="'+(o.areaId||'receiptPrint')+'" class="'+esc(o.cls||'')+' standalonePrintArea">'+absolutizePrintHtml(o.html)+'</div>'+
     script+'</body></html>';
@@ -6730,7 +6730,7 @@ function printLabels(products){
     :{page:'A4 portrait',padding:'15mm',previewWidth:'210mm'};
   msg('ラベル'+list.length+'件の印刷ページを開きました',true);
   if(!openStandalonePrint({title:'商品バーコードラベル',kind:'labels',areaId:'labelPrint',bodyClass:'print-labels',
-    cls:size==='a4'?'':size,...labelPage,html}))pendingLabelPrint=null;
+    cls:size==='a4'?'':size,...labelPage,hideClose:true,html}))pendingLabelPrint=null;
 }
 bindAone72295Adj('aLabelSize');
 window.printProductLabel=(id,variantId)=>{
@@ -6763,7 +6763,7 @@ function renderBarcodeSection(){
     <div><label style="margin:0;font-weight:400"><input type="checkbox" class="bcSel" data-key="${escAttr(it.key)}" style="width:auto" ${labelSelectedIds.has(it.key)?'checked':''}> <b>${esc(it.name)}</b></label>
     <div class="compactSub">${it.pointsOnly?pointsText(it.requiredPoints):yen(labelPriceOf(it))}／在庫 ${it.stock}点${labelBadgeHtml(it)}</div>
     <div>バーコード：<span class="productBarcode" ${it.barcode?`data-barcode-zoom="${escAttr(it.barcode)}" data-barcode-label="${escAttr(it.name)}" role="button" tabindex="0" title="タップで大きく表示"`:''}>${esc(it.barcode||'―')}</span></div></div>
-    <div class="row"><button type="button" class="btn primary" onclick="printProductLabel('${it.id}','${escAttr(it.variantId)}')">ラベル印刷</button>${cloudPrntEnabled('label')?`<button type="button" class="btn" onclick="queueProductLabel('${it.id}','${escAttr(it.variantId)}')">プリンターへ送信</button>`:''}</div>
+    <div class="row"><button type="button" class="btn" onclick="goEditProduct('${it.id}')">編集</button><button type="button" class="btn primary" onclick="printProductLabel('${it.id}','${escAttr(it.variantId)}')">ラベル印刷</button>${cloudPrntEnabled('label')?`<button type="button" class="btn" onclick="queueProductLabel('${it.id}','${escAttr(it.variantId)}')">プリンターへ送信</button>`:''}</div>
   </div></div>`).join('');
   box.querySelectorAll('.bcSel').forEach(cb=>cb.onchange=()=>{if(cb.checked)labelSelectedIds.add(cb.dataset.key);else labelSelectedIds.delete(cb.dataset.key);renderBarcodeSection();});
 }
@@ -6819,16 +6819,18 @@ function renderStockSection(){
     return `<div class="card" style="margin-bottom:8px"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap">
     <div>${prod&&prod.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${prod.image}" alt=""> `:''}<b>${esc(it.name)}</b>${prod&&prod.storeOnly?'<span class="miniBadge">店頭専用</span>':''}${Number(it.stock||0)<=0?'<span class="miniBadge danger">売り切れ</span>':''}
     <div class="compactSub">${it.pointsOnly?pointsText(it.requiredPoints):yen(labelPriceOf(it))}／バーコード <span class="productBarcode">${esc(it.barcode||'―')}</span></div></div>
-    ${locked?`<div><b>残り ${it.stock}点</b><div class="mut">オリパ・福袋は商品管理で変更</div></div>`
+    ${locked?`<div><b>残り ${it.stock}点</b> <button type="button" class="btn" onclick="goEditProduct('${it.id}')">編集</button><div class="mut">オリパ・福袋は編集で変更</div></div>`
     :`<div class="row" style="align-items:center;flex-wrap:nowrap">
       <button type="button" class="btn" style="min-width:48px;min-height:48px;font-size:20px" onclick="changeStock('${it.id}','${escAttr(it.variantId)}',${Number(it.stock||0)-1})">−</button>
       <input type="number" min="0" step="1" inputmode="numeric" value="${Number(it.stock||0)}" id="st-${escAttr(it.key)}" style="width:84px;margin:0;text-align:center;font-size:18px">
       <span>点</span>
       <button type="button" class="btn" style="min-width:48px;min-height:48px;font-size:20px" onclick="changeStock('${it.id}','${escAttr(it.variantId)}',${Number(it.stock||0)+1})">＋</button>
       <button type="button" class="btn primary" onclick="saveStockInput('${it.id}','${escAttr(it.variantId)}','${escAttr(it.key)}')">保存</button>
+      <button type="button" class="btn" onclick="goEditProduct('${it.id}')">編集</button>
     </div>`}
   </div></div>`;}).join('');
 }
+window.goEditProduct=id=>{showAdminSec('aSecProducts');editProduct(id);const el=$('#aProductEdit');if(el)el.scrollIntoView({behavior:'smooth',block:'start'});};
 window.changeStock=async(id,variantId,stock)=>{
   if(stock<0){msg('在庫は0未満にできません');return;}
   try{
