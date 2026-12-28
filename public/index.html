@@ -1243,6 +1243,7 @@ tr.memberExact td{background:var(--acc-soft)}
           <button type="button" class="btn primary" id="soIssue">バーコードを発行</button>
           <div id="soResult" style="margin-top:8px"></div>
           <p class="mut">発行した商品は下の登録済み商品の「店頭専用」タブに入ります。価格・在庫の変更や状態を増やすときは、そこの「編集」からできます（状態ごとにバーコードが分かれます）。</p>
+          <button type="button" class="btn" id="soGoAmount">金額バーコード（100円・500円など）を作る</button>
         </div>
         <h3>商品を登録</h3>
         <div class="card">
@@ -1482,6 +1483,20 @@ tr.memberExact td{background:var(--acc-soft)}
           <p class="mut" id="bcCount" style="margin-bottom:0"></p>
         </div>
         <div class="card" style="margin-bottom:8px">
+          <h4 style="margin:4px 0">金額バーコード（100円・500円・1000円など）</h4>
+          <p class="mut" style="margin-top:0">金額だけのバーコードです。在庫とは関係なく、店頭レジで読み取るとその金額が会計に入ります（何度でも使えます）。商品リストには出ません。よく使う金額はボタンでまとめて発行できます。同じ金額は二重に作りません。</p>
+          <div class="row" style="flex-wrap:wrap;gap:8px;align-items:center">
+            <button type="button" class="btn primary" id="amtIssuePresets" style="font-size:17px;padding:12px 18px">よく使う金額をまとめて発行（100・300・500・1000・3000・5000・10000円）</button>
+          </div>
+          <div class="row" style="flex-wrap:wrap;gap:8px;align-items:end;margin-top:8px">
+            <label style="margin:0">金額（円）<input id="amtCustom" type="number" min="1" step="1" inputmode="numeric" placeholder="例：250" style="width:140px;margin:0"></label>
+            <button type="button" class="btn primary" id="amtIssueCustom">この金額のバーコードを発行</button>
+            <button type="button" class="btn" id="amtPrintAll">金額バーコードのラベルを全部印刷</button>
+            <button type="button" class="btn danger ownerOnlyField" id="amtBulkDelete">チェックした金額バーコードをまとめて削除</button>
+          </div>
+          <div id="amtList" style="margin-top:8px"></div>
+        </div>
+        <div class="card" style="margin-bottom:8px">
           <h4 style="margin:4px 0">棚・ケースのバーコード</h4>
           <p class="mut" style="margin-top:0">棚（例：A棚1段目）と、その中に入れているケース（例：ケース3）にバーコードを付けて貼れます。棚のバーコードを読むとその棚のケースと商品、ケースのバーコードを読むとそのケースの中身が開きます。棚卸しチェック中はその棚・ケースの未チェックが分かります。</p>
           <div class="row" style="align-items:end;flex-wrap:wrap;gap:8px">
@@ -1514,6 +1529,22 @@ tr.memberExact td{background:var(--acc-soft)}
           </div>
           <p class="mut" id="stShelfTotals" style="margin-bottom:0"></p>
           <p class="mut" id="stCount" style="margin-bottom:0"></p>
+          <div class="row" style="margin-top:8px;flex-wrap:wrap;gap:8px"><button type="button" class="btn primary" id="stAddToggle" style="font-size:17px;padding:12px 20px">＋ 商品を追加</button><button type="button" class="btn danger ownerOnlyField" id="stBulkDelete">チェックした商品をまとめて削除</button></div>
+          <p class="mut ownerOnlyField" style="margin:4px 0 0">削除は各行の「削除」ボタン、またはチェックを付けてまとめて削除できます（確認は1回だけ）。</p>
+          <div id="stAddBox" class="hidden" style="margin-top:8px;border-top:1px solid var(--line,#ddd);padding-top:8px">
+            <p class="mut" style="margin-top:0">ここから直接商品を追加できます。追加した商品は通常の商品として登録され、下の在庫一覧にもすぐ出ます。画像や詳しい設定は、追加後に「編集」からできます。</p>
+            <label>商品名</label><input id="stNewName" placeholder="例：ピカチュウSAR">
+            <div class="row" style="flex-wrap:wrap;gap:8px">
+              <div style="flex:1;min-width:120px"><label>価格（円）</label><input id="stNewPrice" type="number" min="0" step="1" inputmode="numeric" placeholder="例：1000"></div>
+              <div style="flex:1;min-width:120px"><label>在庫数</label><input id="stNewStock" type="number" min="0" step="1" inputmode="numeric" value="1"></div>
+              <div class="ownerOnlyField" style="flex:1;min-width:120px"><label>仕入単価・原価（円・任意）</label><input id="stNewCost" type="number" min="0" step="1" inputmode="numeric" placeholder="例：600"></div>
+            </div>
+            <div class="row ownerOnlyField" style="flex-wrap:wrap;gap:8px">
+              <div style="flex:1;min-width:140px"><label>保管場所・棚（任意）</label><input id="stNewShelf" list="shelfNameList" maxlength="60" placeholder="例：A棚1段目"></div>
+              <div style="flex:1;min-width:140px"><label>ケース（任意）</label><input id="stNewCase" list="caseNameList" maxlength="60" placeholder="例：ケース3"></div>
+            </div>
+            <button type="button" class="btn primary" id="stAddProduct" style="font-size:17px;padding:12px 20px;margin-top:8px">この商品を追加する</button>
+          </div>
         </div>
         <div id="stList"></div>
       </div>
@@ -1534,6 +1565,21 @@ tr.memberExact td{background:var(--acc-soft)}
           <p id="invShelfTotals" style="font-weight:700"></p>
           <p class="mut">期末として記録すると、翌年の期首在庫にも同じ金額が自動で入ります。</p>
           <div id="invRecordBox"></div>
+          <div class="row" style="margin-top:8px"><button type="button" class="btn primary" id="invAddToggle" style="font-size:17px;padding:12px 20px">＋ 商品を追加</button></div>
+          <div id="invAddBox" class="hidden" style="margin-top:8px;border-top:1px solid var(--line,#ddd);padding-top:8px">
+            <p class="mut" style="margin-top:0">ここから直接商品を追加できます。追加した商品は通常の商品として登録され、下の在庫金額の一覧にもすぐ出ます（仕入単価を入れると在庫金額に反映されます）。</p>
+            <label>商品名</label><input id="invNewName" placeholder="例：ピカチュウSAR">
+            <div class="row" style="flex-wrap:wrap;gap:8px">
+              <div style="flex:1;min-width:120px"><label>価格（円）</label><input id="invNewPrice" type="number" min="0" step="1" inputmode="numeric" placeholder="例：1000"></div>
+              <div style="flex:1;min-width:120px"><label>在庫数</label><input id="invNewStock" type="number" min="0" step="1" inputmode="numeric" value="1"></div>
+              <div style="flex:1;min-width:120px"><label>仕入単価・原価（円・任意）</label><input id="invNewCost" type="number" min="0" step="1" inputmode="numeric" placeholder="例：600"></div>
+            </div>
+            <div class="row" style="flex-wrap:wrap;gap:8px">
+              <div style="flex:1;min-width:140px"><label>保管場所・棚（任意）</label><input id="invNewShelf" list="shelfNameList" maxlength="60" placeholder="例：A棚1段目"></div>
+              <div style="flex:1;min-width:140px"><label>ケース（任意）</label><input id="invNewCase" list="caseNameList" maxlength="60" placeholder="例：ケース3"></div>
+            </div>
+            <button type="button" class="btn primary" id="invAddProduct" style="font-size:17px;padding:12px 20px;margin-top:8px">この商品を追加する</button>
+          </div>
         </div>
         <div id="invList"></div>
       </div>
@@ -2771,7 +2817,8 @@ function registerLineFromProduct(p,siteTaxMode,variantId){
     barcode:v.barcode||p.barcode||'', name:p.name+(v.name?'（'+v.name+'）':''),
     originalUnitPrice, unitPrice:originalUnitPrice, priceAdjustment:null,
     pointsOnly:!!p.pointsOnly, requiredPoints:p.pointsOnly?Math.max(0,Number(p.requiredPoints||0)):0,
-    qty:1, stock:Number(v.stock||0), taxMode:p.pointsOnly?'incl':taxMode,
+    amountOnly:!!p.amountOnly, /* §202 金額バーコードは在庫なし */
+    qty:1, stock:p.amountOnly?999999:Number(v.stock||0), taxMode:p.pointsOnly?'incl':taxMode,
   };
 }
 /* 同じ商品・同じ状態を続けて読み取ったら数量を増やす（状態が違えば別明細） */
@@ -5641,7 +5688,7 @@ function applyPermUI(){
     b.classList.toggle('hidden',!!((need&&!hasPerm(need))||(ownerOnly&&adminData&&adminData.actor&&adminData.actor.role!=='owner')));
   });
   /* §200 売上コピー（全部入り）はオーナーのみ */
-  document.querySelectorAll('.salesCopyOwnerOnly').forEach(el=>{
+  document.querySelectorAll('.salesCopyOwnerOnly,.ownerOnlyField').forEach(el=>{
     el.classList.toggle('hidden',!!(adminData&&adminData.actor&&adminData.actor.role!=='owner'));
   });
 }
@@ -5957,7 +6004,8 @@ function renderInventory(){
     +'<label style="margin:0">棚 <input id="invLoc-'+i.id+'" list="shelfNameList" value="'+esc(i.storageLocation||'')+'" placeholder="例：A棚1段目" maxlength="60" style="width:130px;margin:0"></label>'
     +'<label style="margin:0">ケース <input id="invCase-'+i.id+'" list="caseNameList" value="'+esc(i.storageCase||'')+'" placeholder="例：ケース3" maxlength="60" style="width:120px;margin:0"></label>'
     +'<button type="button" class="btn" onclick="saveInventoryLocation(\''+i.id+'\')">棚・ケースを保存</button>'
-    +'<b>'+yen(i.amount)+'</b></div></div>').join('')
+    +'<b>'+yen(i.amount)+'</b>'
+    +'<button type="button" class="btn danger" onclick="deleteProductEasy(\''+i.id+'\')">削除</button></div></div>').join('')
     :'<p class="mut">在庫のある商品はありません。</p>';
 }
 window.saveInventoryCost=async(id)=>{
@@ -6630,7 +6678,7 @@ function labelItemsOf(p){
     key:p.id+'::'+(v.id||''),name:p.name+(v.name?'（'+v.name+'）':''),
     price:Number(v.price||0),salePrice:v.salePrice!=null?Number(v.salePrice):null,
     stock:Number(v.stock||0),barcode:v.barcode||p.barcode||'',taxMode:p.taxMode,
-    pointsOnly:!!p.pointsOnly,requiredPoints:p.requiredPoints,priceSet:p.priceSet,
+    pointsOnly:!!p.pointsOnly,requiredPoints:p.requiredPoints,priceSet:p.priceSet,amountOnly:!!p.amountOnly,
     labelPrintedAt:v.labelPrintedAt||null,
     labelPrintedPrice:Number.isInteger(v.labelPrintedPrice)?v.labelPrintedPrice:null,
     prizeFor:p.prizeFor}));
@@ -6645,12 +6693,13 @@ function labelStatusOf(p){
 }
 /* 売り切れ（在庫0）はラベルの件数・絞り込み・一括印刷の対象外（「すべて」にだけ売り切れバッジ付きで表示。
    手動でチェック／単品印刷は可能。在庫が戻れば前の印刷状態のまま件数に戻る） */
-function labelCountable(p){return !p.prizeFor&&Number(p.stock||0)>0;}
+function labelCountable(p){return !p.prizeFor&&(!!p.amountOnly||Number(p.stock||0)>0);} /* §202 金額バーコードは在庫0でもラベル対象 */
 function labelBadgeHtml(p){
   if(p.prizeFor)return '';
   const st=labelStatusOf(p), cur=labelPriceOf(p);
   let b='';
-  if(Number(p.stock||0)<=0)b+='<span class="badge stop">売り切れ（ラベル件数対象外）</span> ';
+  if(p.amountOnly)b+='<span class="badge">金額バーコード</span> ';
+  else if(Number(p.stock||0)<=0)b+='<span class="badge stop">売り切れ（ラベル件数対象外）</span> ';
   if(st==='unprinted')b+='<span class="badge">ラベル未印刷</span>';
   else if(st==='changed')b+=`<span class="badge sale">ラベル価格変更 ${p.labelPrintedPrice==null?'価格未設定':yen(p.labelPrintedPrice)}→${yen(cur)}</span>`;
   else b+=`<span class="mut">ラベル印刷済み ${esc(fmtDate(p.labelPrintedAt))}</span>`;
@@ -7193,7 +7242,7 @@ function renderAdminProducts(){
   box.innerHTML=shown.map(p=>{
     const pvs=variantsOfClient(p);
     const labelItems=labelItemsOf(p);
-    const head=`${p.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${p.image}" alt=""> `:''}<span class="compactTitle">${esc(p.name)}</span>${p.storeOnly?'<span class="miniBadge">店頭専用</span>':(p.active?'':'<span class="miniBadge gray">停止</span>')}${Number(p.stock||0)<=0&&!p.prizeFor?'<span class="miniBadge danger">売り切れ</span>':''}<div class="compactSub">${isPointsOnly(p)?pointsText(requiredPointsOf(p))+'限定':yen(p.effectivePrice)+(pvs.length>1&&Number(p.maxPrice)>Number(p.minPrice)?'〜':'')}／在庫 ${p.stock}点${pvs.length>1?`（状態${pvs.length}種）`:''}${p.productType?'／'+packLabel(p)+' 残り'+p.packRemaining+'/'+p.packTotal+(p.productType==='fukubukuro'?'袋':'口')+(p.packReturnRate!=null?' 還元率'+p.packReturnRate+'%':''):''}${p.category?'／'+esc(p.category):''}／いいね ${Number(p.likeCount||0)}</div>
+    const head=`${p.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${p.image}" alt=""> `:''}<span class="compactTitle">${esc(p.name)}</span>${p.amountOnly?'<span class="miniBadge">金額バーコード</span>':p.storeOnly?'<span class="miniBadge">店頭専用</span>':(p.active?'':'<span class="miniBadge gray">停止</span>')}${!p.amountOnly&&Number(p.stock||0)<=0&&!p.prizeFor?'<span class="miniBadge danger">売り切れ</span>':''}<div class="compactSub">${isPointsOnly(p)?pointsText(requiredPointsOf(p))+'限定':yen(p.effectivePrice)+(pvs.length>1&&Number(p.maxPrice)>Number(p.minPrice)?'〜':'')}／${p.amountOnly?'在庫なし（金額のみ）':'在庫 '+p.stock+'点'}${pvs.length>1?`（状態${pvs.length}種）`:''}${p.productType?'／'+packLabel(p)+' 残り'+p.packRemaining+'/'+p.packTotal+(p.productType==='fukubukuro'?'袋':'口')+(p.packReturnRate!=null?' 還元率'+p.packReturnRate+'%':''):''}${p.category?'／'+esc(p.category):''}／いいね ${Number(p.likeCount||0)}</div>
       <div class="compactSub">バーコード：${pvs.map(v=>`${pvs.length>1?esc(v.name||'通常')+' ':''}<span class="productBarcode">${esc(v.barcode||p.barcode||'―')}</span>`).join('／')}</div>
       <div class="row" style="margin-top:4px">${p.prizeFor?'':`<label style="margin:0;font-weight:400"><input type="checkbox" class="mdSel" data-id="${p.id}" style="width:auto" ${markdownSelectedIds.has(p.id)?'checked':''}> 値下げ</label>
         <label style="margin:0;font-weight:400"><input type="checkbox" class="labelSel" data-id="${p.id}" style="width:auto" ${labelItems.length&&labelItems.every(it=>labelSelectedIds.has(it.key))?'checked':''}> ラベル${pvs.length>1?`（全${pvs.length}状態）`:''}</label>`}
@@ -7648,6 +7697,7 @@ function barcodeItemsShown(){
   return allLabelItems(adminData?adminData.products:[]).filter(it=>!q||it.name.toLowerCase().includes(q)||String(it.barcode||'').toLowerCase().includes(q));
 }
 function renderBarcodeSection(){
+  renderAmountBarcodes(); /* §202 金額バーコード一覧 */
   renderShelfSection(); /* §198 棚・ケース一覧 */
   const box=$('#bcList'); if(!box)return;
   const sizeSel=$('#bcLabelSize'), mainSize=$('#aLabelSize');
@@ -7661,7 +7711,7 @@ function renderBarcodeSection(){
   if(!items.length){box.innerHTML='<p class="mut">バーコードのある商品がありません。</p>';return;}
   box.innerHTML=items.map(it=>`<div class="card" style="margin-bottom:8px"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap">
     <div><label style="margin:0;font-weight:400"><input type="checkbox" class="bcSel" data-key="${escAttr(it.key)}" style="width:auto" ${labelSelectedIds.has(it.key)?'checked':''}> <b>${esc(it.name)}</b></label>
-    <div class="compactSub">${it.pointsOnly?pointsText(it.requiredPoints):yen(labelPriceOf(it))}／在庫 ${it.stock}点${labelBadgeHtml(it)}</div>
+    <div class="compactSub">${it.pointsOnly?pointsText(it.requiredPoints):yen(labelPriceOf(it))}／${it.amountOnly?'金額のみ（在庫なし）':'在庫 '+it.stock+'点'}${labelBadgeHtml(it)}</div>
     <div>バーコード：<span class="productBarcode" ${it.barcode?`data-barcode-zoom="${escAttr(it.barcode)}" data-barcode-label="${escAttr(it.name)}" role="button" tabindex="0" title="タップで大きく表示"`:''}>${esc(it.barcode||'―')}</span></div></div>
     <div class="row"><button type="button" class="btn" onclick="goEditProduct('${it.id}')">編集</button><button type="button" class="btn primary" onclick="printProductLabel('${it.id}','${escAttr(it.variantId)}')">ラベル印刷</button>${cloudPrntEnabled('label')?`<button type="button" class="btn" onclick="queueProductLabel('${it.id}','${escAttr(it.variantId)}')">プリンターへ送信</button>`:''}</div>
   </div></div>`).join('');
@@ -7692,6 +7742,125 @@ $('#bcQueueSelected').onclick=()=>{
   queueLabels({items:list.map(it=>({id:it.id,variantId:it.variantId}))},'ラベル');
 };
 $('#bcGoStoreOnly').onclick=()=>{showAdminSec('aSecProducts');window.scrollTo(0,0);const el=$('#soName');if(el)el.focus();};
+
+/* §202 金額バーコード（100円・500円・1000円など金額だけ。在庫なし・何度でも読める） */
+const AMOUNT_PRESETS=[100,300,500,1000,3000,5000,10000];
+function amountBarcodeProducts(){
+  return (adminData?adminData.products:[]).filter(x=>x.amountOnly)
+    .sort((a,b)=>Number(a.effectivePrice||0)-Number(b.effectivePrice||0));
+}
+function renderAmountBarcodes(){
+  const box=$('#amtList'); if(!box)return;
+  const list=amountBarcodeProducts();
+  if(!list.length){box.innerHTML='<p class="mut">まだ金額バーコードはありません。上のボタンで発行してください。</p>';return;}
+  const owner=adminData&&adminData.actor&&adminData.actor.role==='owner';
+  box.innerHTML='<p class="mut" style="margin:4px 0">発行済み '+list.length+'件（レジで読むとその金額が入ります）</p>'
+    +list.map(x=>'<div class="card" style="margin-bottom:6px"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap">'
+      +'<div>'+(owner?'<label style="margin:0;font-weight:400"><input type="checkbox" class="amtDelSel" value="'+escAttr(x.id)+'" style="width:auto"> </label>':'')+'<b style="font-size:20px">'+esc(x.name)+'</b> <span class="miniBadge">金額バーコード</span>'
+      +'<div>バーコード：<span class="productBarcode" data-barcode-zoom="'+escAttr(x.barcode||'')+'" data-barcode-label="'+escAttr(x.name)+'" role="button" tabindex="0" title="タップで大きく表示">'+esc(x.barcode||'―')+'</span></div></div>'
+      +'<div class="row"><button type="button" class="btn primary" onclick="printProductLabel(\''+x.id+'\')">ラベル印刷</button>'
+      +(cloudPrntEnabled('label')?'<button type="button" class="btn" onclick="queueProductLabel(\''+x.id+'\')">プリンターへ送信</button>':'')
+      +(owner?'<button type="button" class="btn danger" onclick="deleteProductEasy(\''+x.id+'\')">削除</button>':'')
+      +'</div></div></div>').join('');
+}
+async function issueAmountBarcodes(amounts){
+  try{
+    const r=await api('/api/admin/products/amount-barcodes',{method:'POST',headers:aHead(),body:JSON.stringify({amounts})});
+    await reloadAdminKeepingPlace(); loadPublic();
+    const made=(r.created||[]).map(v=>v.toLocaleString('ja-JP')+'円').join('・');
+    const had=(r.existing||[]).map(v=>v.toLocaleString('ja-JP')+'円').join('・');
+    msg('金額バーコード'+(made?'を発行しました：'+made:'')+(had?(made?'／':'')+'既にあります：'+had:'')+'。ラベルを印刷して貼ってください',1);
+    renderAmountBarcodes();
+  }catch(e){msg(e.message);}
+}
+$('#amtIssuePresets').onclick=()=>issueAmountBarcodes(AMOUNT_PRESETS);
+$('#amtIssueCustom').onclick=()=>{
+  const v=Number($('#amtCustom').value);
+  if(!Number.isInteger(v)||v<1){msg('金額は1円以上の整数で入れてください');return;}
+  $('#amtCustom').value='';
+  issueAmountBarcodes([v]);
+};
+$('#amtPrintAll').onclick=()=>{
+  const list=amountBarcodeProducts().flatMap(x=>labelItemsOf(x));
+  if(!list.length){msg('印刷できる金額バーコードがありません（先に発行してください）');return;}
+  printLabels(list);
+};
+$('#soGoAmount').onclick=()=>{showAdminSec('aSecBarcode');window.scrollTo(0,0);};
+
+/* §195改良 在庫欄・棚卸し欄から直接商品を追加（既存の商品登録APIを使う） */
+async function addProductFromStock(prefix){
+  const nameEl=$('#'+prefix+'NewName'), priceEl=$('#'+prefix+'NewPrice'), stockEl=$('#'+prefix+'NewStock');
+  const costEl=$('#'+prefix+'NewCost'), shelfEl=$('#'+prefix+'NewShelf'), caseEl=$('#'+prefix+'NewCase');
+  const name=nameEl.value.trim();
+  const price=priceEl.value===''?0:Number(priceEl.value);
+  const stock=stockEl.value===''?0:Number(stockEl.value);
+  const cost=costEl&&costEl.value!==''?Number(costEl.value):null;
+  if(!name){msg('商品名を入力してください');nameEl.focus();return;}
+  if(!Number.isInteger(price)||price<0){msg('価格は0以上の整数で入力してください');return;}
+  if(!Number.isInteger(stock)||stock<0){msg('在庫数は0以上の整数で入力してください');return;}
+  if(cost!=null&&(!Number.isInteger(cost)||cost<0)){msg('仕入単価は0以上の整数で入力してください');return;}
+  const dup=(adminData?adminData.products:[]).find(x=>!x.amountOnly&&x.name===name);
+  if(dup&&!confirm('同じ名前の商品「'+name+'」が既にあります。別の商品として追加しますか？\n（在庫を増やすだけならキャンセルして、一覧の「在庫を増やす」を使ってください）'))return;
+  const body={name,variants:[{name:'',price,salePrice:null,stock}],active:true};
+  if(cost!=null)body.costPrice=cost;
+  if(shelfEl&&shelfEl.value.trim())body.storageLocation=shelfEl.value.trim();
+  if(caseEl&&caseEl.value.trim())body.storageCase=caseEl.value.trim();
+  try{
+    const r=await api('/api/admin/products',{method:'POST',headers:aHead(),body:JSON.stringify(body)});
+    nameEl.value='';priceEl.value='';stockEl.value=1;
+    if(costEl)costEl.value=''; /* 保管場所は続けて同じ棚へ入れることが多いので残す */
+    await reloadAdminKeepingPlace(); loadPublic();
+    if(currentAdminSec==='aSecInventory')await loadInventory();
+    if(currentAdminSec==='aSecStock')renderStockSection();
+    msg('商品「'+name+'」を追加しました（バーコード：'+(r.product&&r.product.barcode?r.product.barcode:'―')+'）',1);
+    const again=$('#'+prefix+'NewName'); if(again)again.focus();
+  }catch(e){msg(e.message);}
+}
+$('#stAddToggle').onclick=()=>{const b=$('#stAddBox');b.classList.toggle('hidden');if(!b.classList.contains('hidden'))$('#stNewName').focus();};
+$('#invAddToggle').onclick=()=>{const b=$('#invAddBox');b.classList.toggle('hidden');if(!b.classList.contains('hidden'))$('#invNewName').focus();};
+$('#stAddProduct').onclick=()=>addProductFromStock('st');
+$('#invAddProduct').onclick=()=>addProductFromStock('inv');
+
+/* §202 削除しやすく：在庫・棚卸し・金額バーコードの各行から削除（確認1回・名前と金額を表示）。
+   削除は従来どおりオーナーのみ（サーバーでもDELETEはオーナーのみ）。一括は既存のbulk-deleteを使う */
+function productDeleteLabel(prod){
+  if(!prod)return '';
+  const price=prod.pointsOnly?pointsText(prod.requiredPoints):yen(prod.effectivePrice);
+  return '「'+prod.name+'」（'+price+(prod.amountOnly?'・金額バーコード':'・在庫'+Number(prod.stock||0)+'点')+'）';
+}
+async function afterProductDelete(){
+  await reloadAdminKeepingPlace(); loadPublic();
+  if(currentAdminSec==='aSecInventory')await loadInventory();
+  if(currentAdminSec==='aSecStock')renderStockSection();
+  if(currentAdminSec==='aSecBarcode')renderBarcodeSection();
+}
+window.deleteProductEasy=async(id)=>{
+  const prod=(adminData?adminData.products:[]).find(x=>x.id===id);
+  if(!confirm(productDeleteLabel(prod)+'を削除しますか？\nバーコードも使えなくなります。元に戻せません。'))return;
+  try{
+    await api('/api/admin/products/'+id,{method:'DELETE',headers:aHead()});
+    await afterProductDelete();
+    msg('削除しました：'+(prod?prod.name:''),1);
+  }catch(e){msg(e.message);}
+};
+async function bulkDeleteEasy(selector,label){
+  const ids=[...new Set([...document.querySelectorAll(selector+':checked')].map(el=>el.value))];
+  if(!ids.length){msg('削除する'+label+'にチェックを付けてください');return;}
+  const prods=ids.map(id=>(adminData?adminData.products:[]).find(x=>x.id===id)).filter(Boolean);
+  const lines=prods.slice(0,20).map(productDeleteLabel).join('\n');
+  if(!confirm('次の'+ids.length+'件をまとめて削除しますか？\n'+lines+(prods.length>20?'\n…ほか'+(prods.length-20)+'件':'')+'\nバーコードも使えなくなります。元に戻せません。'))return;
+  try{
+    const r=await api('/api/admin/products/bulk-delete',{method:'POST',headers:aHead(),body:JSON.stringify({ids})});
+    await afterProductDelete();
+    let text=(r.deletedCount||0)+'件を削除しました';
+    if(r.skipped&&r.skipped.length)text+='／消せなかった分：'+r.skipped.map(x=>'「'+(x.name||x.id)+'」（'+x.reason+'）').join('、');
+    msg(text,1);
+  }catch(e){msg(e.message);}
+}
+$('#stBulkDelete').onclick=()=>bulkDeleteEasy('.stDelSel','商品');
+$('#amtBulkDelete').onclick=()=>bulkDeleteEasy('.amtDelSel','金額バーコード');
+
+
 
 /* §198 棚・ケースのバーコード一覧（バーコード欄）。
    棚＞ケースの2階層。追加・名前変更は在庫（商品）権限、削除はオーナーのみ。
@@ -7894,7 +8063,8 @@ function stockInShelfFilter(it,filter){
 }
 function stockItemsShown(){
   const q=stockSearch.trim().toLowerCase();
-  return allLabelItems(adminData?adminData.products:[]).filter(it=>{
+  return allLabelItems(adminData?adminData.products:[]).filter(it=>{ /* §202 金額バーコードは在庫欄に出さない */
+    const _p=adminData.products.find(x=>x.id===it.id); if(_p&&_p.amountOnly)return false;
     const prod=adminData.products.find(x=>x.id===it.id);
     if(stockFilter==='in'&&Number(it.stock||0)<=0)return false;
     if(stockFilter==='out'&&Number(it.stock||0)>0)return false;
@@ -7909,7 +8079,7 @@ function renderStockSection(){
   const box=$('#stList'); if(!box)return;
   document.querySelectorAll('[data-stock-filter]').forEach(b=>b.classList.toggle('primary',b.dataset.stockFilter===stockFilter));
   const items=stockItemsShown();
-  const all=allLabelItems(adminData?adminData.products:[]);
+  const all=allLabelItems(adminData?adminData.products:[]).filter(it=>{const _p=adminData.products.find(x=>x.id===it.id);return !(_p&&_p.amountOnly);});
   const cnt=$('#stCount');
   if(cnt)cnt.textContent='表示中 '+items.length+'件／全'+all.length+'件／在庫合計 '+all.reduce((a,it)=>a+Number(it.stock||0),0)+'点／売り切れ '+all.filter(it=>Number(it.stock||0)<=0).length+'件';
   const shelfSel=$('#stShelfFilter');
@@ -7939,11 +8109,12 @@ function renderStockSection(){
   box.innerHTML=items.map(it=>{
     const prod=adminData.products.find(x=>x.id===it.id);
     const locked=!!(prod&&prod.productType);
+    const owner=adminData&&adminData.actor&&adminData.actor.role==='owner';
     return `<div class="card" style="margin-bottom:8px"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap">
-    <div>${prod&&prod.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${prod.image}" alt=""> `:''}<b>${esc(it.name)}</b>${prod&&prod.storeOnly?'<span class="miniBadge">店頭専用</span>':''}${Number(it.stock||0)<=0?'<span class="miniBadge danger">売り切れ</span>':''}
+    <div>${owner?`<label style="margin:0;font-weight:400"><input type="checkbox" class="stDelSel" value="${escAttr(it.id)}" style="width:auto"> </label>`:''}${prod&&prod.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${prod.image}" alt=""> `:''}<b>${esc(it.name)}</b>${prod&&prod.storeOnly?'<span class="miniBadge">店頭専用</span>':''}${Number(it.stock||0)<=0?'<span class="miniBadge danger">売り切れ</span>':''}
     <div class="compactSub">${it.pointsOnly?pointsText(it.requiredPoints):yen(labelPriceOf(it))}／バーコード <span class="productBarcode">${esc(it.barcode||'―')}</span></div>
     <div class="row" style="align-items:center;flex-wrap:wrap;gap:6px;margin-top:4px"><span class="mut">保管場所</span>${adminData&&adminData.actor&&adminData.actor.role==='owner'?`<input id="stLoc-${it.id}" list="shelfNameList" value="${esc((prod&&prod.storageLocation)||'')}" placeholder="棚 例：A棚1段目" maxlength="60" style="width:140px;margin:0"><input id="stCase-${it.id}" list="caseNameList" value="${esc((prod&&prod.storageCase)||'')}" placeholder="ケース 例：ケース3" maxlength="60" style="width:130px;margin:0"><button type="button" class="btn" onclick="saveStockLocation('${it.id}')">棚・ケースを保存</button>`:`<b>${esc(stockLocationOf(it))}</b>`}</div></div>
-    ${locked?`<div><b>残り ${it.stock}点</b> <button type="button" class="btn" onclick="goEditProduct('${it.id}')">編集</button><div class="mut">オリパ・福袋は編集で変更</div></div>`
+    ${locked?`<div><b>残り ${it.stock}点</b> <button type="button" class="btn" onclick="goEditProduct('${it.id}')">編集</button>${owner?`<button type="button" class="btn danger" onclick="deleteProductEasy('${it.id}')">削除</button>`:''}<div class="mut">オリパ・福袋は編集で変更</div></div>`
     :`<div class="row" style="align-items:center;flex-wrap:nowrap">
       <button type="button" class="btn" style="min-width:48px;min-height:48px;font-size:20px" onclick="changeStock('${it.id}','${escAttr(it.variantId)}',${Number(it.stock||0)-1})">−</button>
       <input type="number" min="0" step="1" inputmode="numeric" value="${Number(it.stock||0)}" id="st-${escAttr(it.key)}" style="width:84px;margin:0;text-align:center;font-size:18px">
@@ -7951,6 +8122,7 @@ function renderStockSection(){
       <button type="button" class="btn" style="min-width:48px;min-height:48px;font-size:20px" onclick="changeStock('${it.id}','${escAttr(it.variantId)}',${Number(it.stock||0)+1})">＋</button>
       <button type="button" class="btn primary" onclick="saveStockInput('${it.id}','${escAttr(it.variantId)}','${escAttr(it.key)}')">保存</button>
       <button type="button" class="btn" onclick="goEditProduct('${it.id}')">編集</button>
+      ${owner?`<button type="button" class="btn danger" onclick="deleteProductEasy('${it.id}')">削除</button>`:''}
     </div>
     <div class="row" style="align-items:center;flex-wrap:nowrap;margin-top:6px">
       <span class="mut">入荷</span>
@@ -9593,7 +9765,7 @@ async function handleScan(raw){
       const line=addRegisterLine(registerLines,r.product,adminSiteTaxMode(),r.variantId||'');
       showAdminSec('aSecRegister');
       renderRegister();
-      scanNote('「'+line.name+'」を追加しました（'+line.qty+'点・合計 '+yen(registerTotals(registerLines).total)+'）'+(line.qty>line.stock?' ※在庫（'+line.stock+'点）を超えています。会計前に数量か在庫を直してください':'')+((Number(r.product.maxQtyPerOrder||0)>0||Number(r.product.maxQtyPerMember||0)>0||r.product.minRank)?' ※個数・ランク制限のある商品です（店頭レジでは制限を適用しません）':''));
+      scanNote('「'+line.name+'」を追加しました（'+line.qty+'点・合計 '+yen(registerTotals(registerLines).total)+'）'+(!line.amountOnly&&line.qty>line.stock?' ※在庫（'+line.stock+'点）を超えています。会計前に数量か在庫を直してください':'')+((Number(r.product.maxQtyPerOrder||0)>0||Number(r.product.maxQtyPerMember||0)>0||r.product.minRank)?' ※個数・ランク制限のある商品です（店頭レジでは制限を適用しません）':''));
       registerScanGuide(2,'明細を確認してください。続けて商品を読み取るか、会員証・クーポンを読み取って、支払い方法を選んで会計してください');
       focusRegisterInput();
     }else if(r.type==='receipt'){
@@ -10136,7 +10308,7 @@ function renderRegister(){
           : `${l.priceAdjustment?'<span class="regOrigPrice">'+yen(l.originalUnitPrice)+'</span><br>':''}<b>${yen(l.unitPrice)}</b>${l.priceAdjustment?'<br><span class="regAdjLabel">'+esc(priceAdjustmentLabel(l))+'</span>':''}`
             +(canPrice?`<br><button type="button" class="btn regPriceBtn" data-reg-price-edit="${i}">値段変更</button>`
               :(l.priceAdjustment?`<br><button type="button" class="btn regPriceBtn" data-reg-price-clear="${i}">元に戻す</button>`:''));
-        return `<tr${l.qty>l.stock?' class="regOver"':''}><td><b>${esc(l.name)}</b><br><span class="productBarcode">${esc(l.barcode)}</span>${l.pointsOnly?'（ポイント限定）':(l.taxMode==='excl'?'（税別）':'')}<br><span class="mut">在庫 ${l.stock} 点${l.qty>l.stock?'（在庫不足）':''}</span></td><td class="regNum">${priceCell}</td><td class="regNum"><input class="regQty" type="number" min="1" max="999" step="1" value="${l.qty}" data-reg-qty="${i}"></td><td class="regNum">${l.pointsOnly?pointsText(Number(l.requiredPoints||0)*l.qty):yen(l.unitPrice*l.qty)}</td><td><button type="button" class="btn" data-reg-del="${i}">削除</button></td></tr>`
+        return `<tr${!l.amountOnly&&l.qty>l.stock?' class="regOver"':''}><td><b>${esc(l.name)}</b><br><span class="productBarcode">${esc(l.barcode)}</span>${l.pointsOnly?'（ポイント限定）':(l.taxMode==='excl'?'（税別）':'')}<br><span class="mut">${l.amountOnly?'金額バーコード（在庫なし）':'在庫 '+l.stock+' 点'+(l.qty>l.stock?'（在庫不足）':'')}</span></td><td class="regNum">${priceCell}</td><td class="regNum"><input class="regQty" type="number" min="1" max="999" step="1" value="${l.qty}" data-reg-qty="${i}"></td><td class="regNum">${l.pointsOnly?pointsText(Number(l.requiredPoints||0)*l.qty):yen(l.unitPrice*l.qty)}</td><td><button type="button" class="btn" data-reg-del="${i}">削除</button></td></tr>`
           +priceEditorHtml(l,i);
       }).join('')+'</table>'
       +(!canPrice?'<p class="mut">値段の変更は「価格変更・値下げ」権限のあるスタッフだけできます。</p>':'');
