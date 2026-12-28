@@ -11,6 +11,8 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const zlib = require('zlib');
+const dns = require('dns');
+const net = require('net');
 
 const PORT = process.env.PORT || 3000;
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
@@ -221,7 +223,7 @@ function normalizeRankTiers(input) {
     if (!name || name.length > 20) return defaultRankTiers();
     if (!Number.isInteger(t.minCount) || t.minCount < 0 || t.minCount > RANK_MIN_COUNT_MAX) return defaultRankTiers();
     if (!Number.isInteger(t.minAmount) || t.minAmount < 0 || t.minAmount > RANK_MIN_AMOUNT_MAX) return defaultRankTiers();
-    const icon = (typeof t.icon === 'string' && t.icon.startsWith('/uploads/')) ? t.icon : '';
+    const icon = (typeof t.icon === 'string' && /^\/uploads\/[A-Za-z0-9._-]+$/.test(t.icon)) ? t.icon : '';
     // ランク別ポイント付与レート上書き：両方とも有効な整数のときだけ保持し、
     // 片方だけ・不正値は null（全体レートに従う）にする。旧データは null で補完される
     const pea = Number.isInteger(t.pointEarnAmount) && t.pointEarnAmount >= 1 && t.pointEarnAmount <= 1000000 ? t.pointEarnAmount : null;
@@ -896,9 +898,9 @@ function loadDB() {
   try {
     db.settings = Object.assign(defaultDB().settings, db.settings);
     // 店舗アイコンは後から追加した項目。旧データには無いので空文字（未設定＝店名のみ表示）で補完する
-    if (typeof db.settings.shopIcon !== 'string' || (db.settings.shopIcon && !db.settings.shopIcon.startsWith('/uploads/'))) db.settings.shopIcon = '';
-    if (typeof db.settings.shopIconSquare !== 'string' || (db.settings.shopIconSquare && !db.settings.shopIconSquare.startsWith('/uploads/'))) db.settings.shopIconSquare = '';
-    if (typeof db.settings.shopIconSquareAdmin !== 'string' || (db.settings.shopIconSquareAdmin && !db.settings.shopIconSquareAdmin.startsWith('/uploads/'))) db.settings.shopIconSquareAdmin = '';
+    if (typeof db.settings.shopIcon !== 'string' || (db.settings.shopIcon && !/^\/uploads\/[A-Za-z0-9._-]+$/.test(db.settings.shopIcon))) db.settings.shopIcon = '';
+    if (typeof db.settings.shopIconSquare !== 'string' || (db.settings.shopIconSquare && !/^\/uploads\/[A-Za-z0-9._-]+$/.test(db.settings.shopIconSquare))) db.settings.shopIconSquare = '';
+    if (typeof db.settings.shopIconSquareAdmin !== 'string' || (db.settings.shopIconSquareAdmin && !/^\/uploads\/[A-Za-z0-9._-]+$/.test(db.settings.shopIconSquareAdmin))) db.settings.shopIconSquareAdmin = '';
     // 価格表示（消費税込み／別）は後から追加した項目。旧データ・不正値はデフォルトの税込みにする
     if (!['incl', 'excl'].includes(db.settings.taxMode)) db.settings.taxMode = 'incl';
     db.settings.label72295 = normalizeLabel72295(db.settings.label72295);
@@ -1494,13 +1496,60 @@ function hashPassword(pw) {
   return salt + ':' + crypto.scryptSync(String(pw), salt, 64).toString('hex');
 }
 function verifyPassword(pw, stored) {
-  if (!stored) return false;
+  if (!stored || typeof stored !== 'string') return false;
   const [salt, h] = stored.split(':');
+  if (!salt || !/^[0-9a-f]{128}$/i.test(h || '')) return false;
   const calc = crypto.scryptSync(String(pw), salt, 64).toString('hex');
   return crypto.timingSafeEqual(Buffer.from(h, 'hex'), Buffer.from(calc, 'hex'));
 }
+/* 会員が存在しない場合も同じ計算量で照合し、応答時間から登録有無を推測させない */
+const DUMMY_PASS_HASH = hashPassword(crypto.randomBytes(24).toString('hex'));
 const newToken = () => crypto.randomBytes(32).toString('hex');
 const uid = () => crypto.randomBytes(8).toString('hex');
+/* ---- 認証失敗のレート制限（セキュリティ点検・買取側と同水準） ----
+   管理・会員ログイン、注文番号＋電話番号／受付番号＋電話番号の照会、
+   クーポン番号の事前確認は総当たりされると個人情報・管理権限に直結するため、
+   失敗回数で止める。識別子ごとに10分で20回、IPごとに10分で100回。
+   成功したら識別子側の記録は消す。IPはプロキシ（Render）が末尾に付ける
+   X-Forwarded-For の最後の値を優先する（先頭は偽装できるため使わない） */
+function clientIpOf(req) {
+  const fwd = String((req && req.headers && req.headers['x-forwarded-for']) || '')
+    .split(',').map((x) => x.trim()).filter(Boolean);
+  if (fwd.length) return fwd[fwd.length - 1];
+  return String((req && req.socket && req.socket.remoteAddress) || 'unknown');
+}
+const AUTH_FAIL_WINDOW_MS = 10 * 60 * 1000;
+const authFailLog = new Map();
+function authFailKeys(req, scope, identifier) {
+  return ['id:' + scope + ':' + String(identifier || '').slice(0, 200),
+    'ip:' + scope + ':' + clientIpOf(req)];
+}
+function authRateLimited(req, res, scope, identifier) {
+  const now = Date.now();
+  const [idKey, ipKey] = authFailKeys(req, scope, identifier);
+  const count = (k) => (authFailLog.get(k) || []).filter((t) => now - t < AUTH_FAIL_WINDOW_MS).length;
+  if (count(idKey) >= 20 || count(ipKey) >= 100) {
+    send(res, 429, { ok: false, error: '試行回数が上限に達しました。10分ほど待ってから再度お試しください' });
+    return true;
+  }
+  return false;
+}
+function authFailRecord(req, scope, identifier) {
+  const now = Date.now();
+  for (const k of authFailKeys(req, scope, identifier)) {
+    const arr = (authFailLog.get(k) || []).filter((t) => now - t < AUTH_FAIL_WINDOW_MS);
+    arr.push(now);
+    authFailLog.set(k, arr);
+  }
+  if (authFailLog.size > 10000) {
+    for (const [k, v] of authFailLog) {
+      if (!v.some((t) => now - t < AUTH_FAIL_WINDOW_MS)) authFailLog.delete(k);
+    }
+  }
+}
+function authFailClear(req, scope, identifier) {
+  authFailLog.delete(authFailKeys(req, scope, identifier)[0]);
+}
 
 function createSession(kind, ownerId) {
   const token = newToken();
@@ -1568,7 +1617,18 @@ function permissionForAdminApi(method,path){
   if(method==='GET'){
     if(/^\/api\/admin\/analytics(\/|$)/.test(path)) return 'analytics';
     if(/^\/api\/admin\/purchase-receipts(\/|$)/.test(path)) return 'receipts';
+    /* 商品・注文に紐付いたレシート一覧もレシート保管権限（§201の境界を迂回させない） */
+    if(/^\/api\/admin\/(products|orders)\/[^/]+\/(purchase-receipts|shipping-receipts)$/.test(path)) return 'receipts';
     if(/^\/api\/admin\/lottery(-campaigns)?(\/|$)/.test(path)) return 'storeLottery'; /* §181 レシート照会も店頭抽選権限 */
+    /* 閲覧系も権限に合わせる（セキュリティ点検・買取側と同水準）：
+       画面で隠れている一覧・個人情報・クーポンバーコードがAPI直接で読めないようにする。
+       overview は管理画面の土台のため対象外（中身は overview 側で権限別に絞る）。
+       会員検索・ポイント詳細は注文／レジ／ポイントのいずれかで使うため handler 側で判定する */
+    if(/^\/api\/admin\/(inquiries|messages)(\/|$)/.test(path)) return 'messages';
+    if(/^\/api\/admin\/(auctions|lotteries)(\/|$)/.test(path)) return 'auctions';
+    if(/^\/api\/admin\/coupons(\/|$)/.test(path)) return 'coupons';
+    if(/^\/api\/admin\/notices(\/|$)/.test(path)) return 'notices';
+    if(/^\/api\/admin\/register(\/|$)/.test(path)) return 'register';
     return null;
   }
   if(/^\/api\/admin\/link\/products\/[^/]+\/(publish|unpublish)$/.test(path)) return 'linkPublish';
@@ -1593,7 +1653,7 @@ function permissionForAdminApi(method,path){
   if(/^\/api\/admin\/labels\/(mark-printed|undo)$/.test(path)) return 'print';
   return null;
 }
-function staffView(s){return {id:s.id,name:s.name,enabled:s.enabled!==false,createdAt:s.createdAt||'',lastLoginAt:s.lastLoginAt||null,permissions:staffPermissionsOf(s)};}
+function staffView(s){return {id:s.id,name:s.name,enabled:s.enabled!==false,createdAt:s.createdAt||'',lastLoginAt:s.lastLoginAt||null,permissions:staffPermissionsOf(s),barcodeIssued:!!s.barcodeCode,barcodeCode:s.barcodeCode||null,barcodeIssuedAt:s.barcodeIssuedAt||null};}
 function adminActorOf(req){
   const s=getSession(req,'admin'); if(!s) return null;
   if(!s.ownerId||s.ownerId==='admin'||s.ownerId==='owner') return {role:'owner',id:'owner',name:'オーナー'};
@@ -1601,6 +1661,79 @@ function adminActorOf(req){
   if(!st||st.enabled===false) return null;
   return {role:'staff',id:st.id,name:st.name,permissions:staffPermissionsOf(st)};
 }
+/* ---- 店員バーコード（§204） ----
+   スタッフ・オーナーごとに推測困難なバーコード（STF-XXXX-XXXX-XXXX-XXXX）を発行し、
+   管理ログイン済みの端末で読み取ると、その人の権限へ切り替わる。バーコードだけでは
+   新規ログインできない（写真を撮られても管理画面には入れない）。コードは名札・ラベルを
+   再印刷できるよう保存するが、APIではオーナーにだけ返す（スタッフ・公開APIには出さない）。切り替え時にパスワード入力を
+   必須にする設定も選べる（初期はバーコードのみ）。無効化・削除したスタッフの
+   バーコードは使えない。譲渡・複製リセットではオーナーのバーコードも消す */
+const STAFF_BARCODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; /* 紛らわしい I・O・0・1 を除く32文字 */
+function normalizeStaffBarcode(raw) {
+  const s = String(raw == null ? '' : raw).trim().toUpperCase().replace(/[\s-]/g, '');
+  return /^STF[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{16}$/.test(s) ? s : null;
+}
+function newStaffBarcode() {
+  for (;;) {
+    const bytes = crypto.randomBytes(16);
+    let body = '';
+    for (let i = 0; i < 16; i++) body += STAFF_BARCODE_ALPHABET[bytes[i] % 32];
+    const code = 'STF' + body;
+    const taken = (db.settings && normalizeStaffBarcode(db.settings.ownerBarcodeCode) === code)
+      || ensureStaffAccounts().some((x) => normalizeStaffBarcode(x.barcodeCode) === code);
+    if (!taken) return 'STF-' + body.slice(0, 4) + '-' + body.slice(4, 8) + '-' + body.slice(8, 12) + '-' + body.slice(12, 16);
+  }
+}
+function staffBarcodePasswordRequired() {
+  return !!(db.settings && db.settings.staffBarcodePasswordRequired === true);
+}
+function staffBarcodeStateView() {
+  return {
+    ownerBarcodeIssued: !!(db.settings && db.settings.ownerBarcodeCode),
+    ownerBarcodeCode: (db.settings && db.settings.ownerBarcodeCode) || null,
+    ownerBarcodeIssuedAt: (db.settings && db.settings.ownerBarcodeIssuedAt) || null,
+    staffBarcodePasswordRequired: staffBarcodePasswordRequired(),
+  };
+}
+function findStaffBarcodeTarget(code) {
+  if (db.settings && db.settings.ownerBarcodeCode && normalizeStaffBarcode(db.settings.ownerBarcodeCode) === code) {
+    return { role: 'owner', id: 'owner', name: 'オーナー', passHash: db.settings.adminPassHash || null, staff: null };
+  }
+  const st = ensureStaffAccounts().find((x) => x.barcodeCode && normalizeStaffBarcode(x.barcodeCode) === code);
+  if (!st) return null;
+  return { role: 'staff', id: st.id, name: st.name, passHash: st.passHash || null, staff: st };
+}
+/* レジ担当の確認トークン：店員バーコードを読み取った端末・その人だけが、
+   その後の会計1回分を「担当」として記録できる。名前はクライアントから受け取らず、
+   サーバーが認証済みの担当者から決める。読み取り忘れ（トークンなし）は
+   会計を止めず「担当者未記録」になる。メモリ上のみ・60分で失効 */
+const staffBarcodeHandlerTokens = new Map();
+function issueStaffBarcodeHandlerToken(actor, sessionTokenHash) {
+  const now = Date.now();
+  for (const [k, v] of staffBarcodeHandlerTokens) if (v.expiresAt <= now) staffBarcodeHandlerTokens.delete(k);
+  const token = newToken();
+  staffBarcodeHandlerTokens.set(sha256('staff-handler:' + token), {
+    role: actor.role, id: actor.id, name: actor.name,
+    sessionTokenHash: sessionTokenHash || '', issuedAt: new Date(now).toISOString(),
+    expiresAt: now + 60 * 60 * 1000,
+  });
+  return token;
+}
+function staffBarcodeHandlerFromToken(raw, actor, req) {
+  const token = String(raw || '').trim();
+  if (!token || !actor) return null;
+  const key = sha256('staff-handler:' + token);
+  const rec = staffBarcodeHandlerTokens.get(key);
+  if (!rec || rec.expiresAt <= Date.now()) { staffBarcodeHandlerTokens.delete(key); return null; }
+  const session = getSession(req, 'admin');
+  if (!session || session.tokenHash !== rec.sessionTokenHash) return null;
+  if (rec.role !== actor.role || rec.id !== actor.id) return null;
+  return { role: rec.role, id: rec.id, name: rec.name, confirmedAt: rec.issuedAt, _tokenKey: key };
+}
+function consumeStaffBarcodeHandler(handler) {
+  if (handler && handler._tokenKey) staffBarcodeHandlerTokens.delete(handler._tokenKey);
+}
+
 function logAdminOperation(actor,method,path,status,note){
   try{
     ensureStaffAccounts();
@@ -1696,12 +1829,16 @@ function adminKnownDevicesView(){
 }
 /* スタッフに禁止する操作：設定変更・キー・データ削除・スタッフ管理・リセット類 */
 function staffForbidden(method,path,actor){
-  if(method==='DELETE') return true; /* 削除系はすべてオーナーのみ */
+  if(method==='DELETE') return true;
+  if(/^\/api\/admin\/(owner-barcode|staff-barcode\/settings)$/.test(path)) return true; /* §204 発行・設定はオーナーのみ（切替だけ全員可） */ /* 削除系はすべてオーナーのみ */
   if(/^\/api\/admin\/(staff|change-password|transfer-reset|duplicate-reset|clone-reset|selective-delete|maintenance|security|inventory|trade-sales|sales-copy)(\/|$)/.test(path)) return true; /* §195 棚卸し・§196 取引先販売・§200 売上コピーはオーナーのみ */
   if(/^\/(api\/admin)\/(settings|rank-tiers|shop-icon)(\/|$)/.test(path)&&method!=='GET') return true;
   if(/^\/api\/admin\/(email|link|stripe|square|payment|cloudprnt|cash-register)(\/|$)/.test(path)){
     /* 日常業務（印刷・レジ開く・金種記録・連携在庫の公開切替）は可、設定・キーは不可 */
-    if(method==='GET') return /^\/api\/admin\/(email|link|stripe|square|payment)(\/|$)/.test(path);
+    if(method==='GET'){
+      if(/^\/api\/admin\/cash-register(\/|$)/.test(path)) return !actorHasPerm(actor,'register');
+      return /^\/api\/admin\/(email|link|stripe|square|payment)(\/|$)/.test(path);
+    }
     /* §170 バグ点検：日常業務でもスタッフ権限（印刷／レジ）が無ければ止める。
        以前はここで無条件に通していたため、権限を外したスタッフでも
        API直接で印刷・ドロワー開放・金種記録ができてしまった */
@@ -1856,22 +1993,104 @@ function orderTaxCalc(items, shippingFee, siteMode, packingFee) {
 }
 /* 任意価格の解釈：未指定・null・空欄は null（未設定） */
 const optPriceOrNull = (v) => (v === undefined || v === null || v === '') ? null : yen(v);
-/* アップロード済み画像URLだけを許可（それ以外は空文字） */
-const imageUrlOrEmpty = (v) => (typeof v === 'string' && v.startsWith('/uploads/')) ? v : '';
+/* アップロード済み画像URLだけを許可（それ以外は空文字）。
+   引用符等を含む値を許すと画面の src 属性を破ってスクリプトを注入できるため、
+   ファイル名の文字種まで厳密に絞る（セキュリティ点検・買取側と同水準） */
+const imageUrlOrEmpty = (v) => (typeof v === 'string' && /^\/uploads\/[A-Za-z0-9._-]+$/.test(v)) ? v : '';
+/* 画像の実体判定：宣言された種類と先頭バイト（マジックバイト）が一致するか */
+function imageMagicOk(buf, ext) {
+  if (!buf || !buf.length) return false;
+  if (ext === 'png') return buf.length > 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47
+    && buf[4] === 0x0d && buf[5] === 0x0a && buf[6] === 0x1a && buf[7] === 0x0a;
+  if (ext === 'jpg') return buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  if (ext === 'webp') return buf.length > 12 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP';
+  return false;
+}
+/* dataURL画像の検証（セキュリティ点検）：宣言された種類（JPEG/PNG/WebP）と
+   実際の先頭バイトが一致するものだけを受け付け、サイズ上限もかける。
+   以前は中身がHTMLでも .png として保存され、認証なしURLで配信されていた */
+function parseImageData(data, maxBytes, allowWebp) {
+  const m = (allowWebp
+    ? /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=\s]+)$/
+    : /^data:image\/(jpeg|png);base64,([A-Za-z0-9+/=\s]+)$/).exec(String(data || ''));
+  if (!m) return null;
+  let buf;
+  try { buf = Buffer.from(m[2], 'base64'); } catch { return null; }
+  if (!buf.length || buf.length > maxBytes) return null;
+  const ext = m[1] === 'jpeg' ? 'jpg' : m[1];
+  if (!imageMagicOk(buf, ext)) return null;
+  return { buf, ext };
+}
+/* 画像URL取得のSSRF対策（セキュリティ点検）：localhost・プライベートIP・
+   ループバック・リンクローカル・メタデータIP等、サーバー自身や内部
+   ネットワークへの取得を止める。ホスト名だけでなくDNS解決結果のIPも
+   判定し、接続時にも同じ判定を通すlookupを使うため、公開ホスト名が
+   内部IPへ解決される場合（DNSリバインディング含む）も接続前に止まる */
+function isPrivateIp(ip) {
+  const h = String(ip || '').toLowerCase().replace(/^\[|\]$/g, '').split('%')[0];
+  if (net.isIPv4(h)) {
+    const [a, b] = h.split('.').map(Number);
+    return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127)
+      || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31)
+      || (a === 192 && (b === 0 || b === 88 || b === 168))
+      || (a === 198 && (b === 18 || b === 19 || b === 51))
+      || (a === 203 && b === 0) || a >= 224;
+  }
+  if (net.isIPv6(h)) {
+    if (h === '::' || h === '::1') return true;
+    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(h);
+    if (mapped) return isPrivateIp(mapped[1]);
+    const head = h.split(':')[0];
+    const first = parseInt(head || '0', 16);
+    if ((first & 0xfe00) === 0xfc00) return true; /* fc00::/7 ユニークローカル */
+    if ((first & 0xffc0) === 0xfe80) return true; /* fe80::/10 リンクローカル */
+    if ((first & 0xff00) === 0xff00) return true; /* ff00::/8 マルチキャスト */
+    if (h.startsWith('2001:db8:') || h.startsWith('64:ff9b:')) return true;
+    return false;
+  }
+  return true; /* IPとして解釈できない解決結果は通さない */
+}
+function isPrivateHost(hostname) {
+  const h = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (!h || h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) return true;
+  if (net.isIP(h)) return isPrivateIp(h);
+  return false;
+}
+/* 接続用lookup：解決結果に1つでも内部IPがあれば接続自体を失敗させる */
+function publicOnlyLookup(hostname, options, callback) {
+  if (typeof options === 'function') { callback = options; options = {}; }
+  const done = (err, address, family) => {
+    if (err) return callback(err);
+    if (options && options.all) return callback(null, address);
+    return callback(null, address[0].address, address[0].family);
+  };
+  if (net.isIP(hostname)) {
+    if (isPrivateIp(hostname)) return callback(new Error('その画像URLは取得できません'));
+    return done(null, [{ address: hostname, family: net.isIPv6(hostname) ? 6 : 4 }]);
+  }
+  dns.lookup(hostname, { all: true, verbatim: true }, (err, addresses) => {
+    if (err || !addresses || !addresses.length) return callback(err || new Error('画像の取得に失敗しました'));
+    if (addresses.some((a) => isPrivateIp(a.address))) return callback(new Error('その画像URLは取得できません'));
+    return done(null, addresses);
+  });
+}
 function deleteUploadFile(url) {
   if (!url || typeof url !== 'string' || !url.startsWith('/uploads/')) return;
   try { fs.unlinkSync(path.join(UPLOAD_DIR, path.basename(url))); } catch {}
 }
 /* 画像URLから画像を取得して uploads に保存し、そのURL（/uploads/...）を返す。
-   安全策：http/httpsのみ、タイムアウト10秒、リダイレクトは3回まで、
-   Content-Type が JPEG/PNG/WebP のものだけ、サイズは10MBまで。失敗時は理由つきで throw する */
+   安全策：http/httpsのみ、内部IPへの接続禁止（リダイレクト先も毎回判定）、
+   タイムアウト10秒、リダイレクトは3回まで、Content-Type と中身（マジックバイト）が
+   JPEG/PNG/WebP で一致するものだけ、サイズは10MBまで。失敗時は理由つきで throw する */
 function fetchImageToUploads(rawUrl, prefix, redirects = 0) {
   return new Promise((resolve, reject) => {
     let url;
     try { url = new URL(String(rawUrl || '').trim()); } catch { return reject(new Error('画像URLの形式が不正です')); }
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return reject(new Error('画像URLは http/https のみ対応しています'));
+    if (url.username || url.password) return reject(new Error('その画像URLは取得できません'));
+    if (isPrivateHost(url.hostname)) return reject(new Error('その画像URLは取得できません'));
     const lib = url.protocol === 'https:' ? https : http;
-    const req = lib.get(url, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; ec-site/1.0)' }, timeout: 10000 }, (resp) => {
+    const req = lib.get(url, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; ec-site/1.0)' }, timeout: 10000, lookup: publicOnlyLookup }, (resp) => {
       if ([301, 302, 303, 307, 308].includes(resp.statusCode)) {
         resp.resume();
         if (redirects >= 3) return reject(new Error('画像URLのリダイレクトが多すぎます'));
@@ -1893,14 +2112,17 @@ function fetchImageToUploads(rawUrl, prefix, redirects = 0) {
       resp.on('end', () => {
         if (settled) return;
         settled = true;
-        const fname = `${prefix}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${ext}`;
-        try { fs.writeFileSync(path.join(UPLOAD_DIR, fname), Buffer.concat(chunks)); } catch { return reject(new Error('画像の保存に失敗しました')); }
+        const bufAll = Buffer.concat(chunks);
+        if (!imageMagicOk(bufAll, ext)) return reject(new Error('画像ではないURLです（JPEG/PNG/WebPのみ対応）'));
+        const safePrefix = String(prefix || 'image').replace(/[^A-Za-z0-9_-]/g, '-');
+        const fname = `${safePrefix}-${Date.now()}-${crypto.randomBytes(8).toString('hex')}.${ext}`;
+        try { fs.writeFileSync(path.join(UPLOAD_DIR, fname), bufAll); } catch { return reject(new Error('画像の保存に失敗しました')); }
         resolve('/uploads/' + fname);
       });
       resp.on('error', () => { if (!settled) { settled = true; reject(new Error('画像の取得に失敗しました')); } });
     });
     req.on('timeout', () => { req.destroy(); reject(new Error('画像の取得がタイムアウトしました（10秒）')); });
-    req.on('error', () => reject(new Error('画像の取得に失敗しました')));
+    req.on('error', (e) => reject(new Error(e && e.message === 'その画像URLは取得できません' ? e.message : '画像の取得に失敗しました')));
   });
 }
 function reqOrigin(req) {
@@ -2188,9 +2410,9 @@ function assignPackContents(p,qty){
     let pick=-1;
     if(pool.length){const idx=require('crypto').randomInt(pool.length);pick=pool[idx];}
     let a;
-    if(pick>=0){p.packContentsRemaining[pick]--;const t=contents[pick];a={name:t.name,value:t.value,isHit:!!t.isHit,image:t.image||'',productId:t.productId||''};}
+    if(pick>=0){p.packContentsRemaining[pick]--;const t=contents[pick];a={name:t.name,value:t.value,isHit:!!t.isHit,image:imageUrlOrEmpty(t.image),productId:t.productId||''};}
     else a={name:yen(p.packMinGuarantee)>0?'最低保証':'通常',value:yen(p.packMinGuarantee),isHit:false,image:'',productId:''};
-    if(remainingBefore===1&&p.lastOnePrize&&p.lastOnePrize.name)a.lastOnePrize={...p.lastOnePrize};
+    if(remainingBefore===1&&p.lastOnePrize&&p.lastOnePrize.name)a.lastOnePrize={...p.lastOnePrize,image:imageUrlOrEmpty(p.lastOnePrize.image)};
     out.push(a);
   }
   return out;
@@ -2225,8 +2447,8 @@ function packSnapshotOf(p){
   const pi=packInfoOf(p);
   if(!pi.productType)return null;
   return {productType:pi.productType,packTotal:pi.packTotal,packMinGuarantee:pi.packMinGuarantee,
-    packContents:pi.packContents.map(t=>({name:t.name,count:t.count,value:t.value,isHit:!!t.isHit,image:t.image||'',productId:t.productId||'',source:t.source||''})),
-    lastOnePrize:pi.lastOnePrize?{...pi.lastOnePrize}:null};
+    packContents:pi.packContents.map(t=>({name:t.name,count:t.count,value:t.value,isHit:!!t.isHit,image:imageUrlOrEmpty(t.image),productId:t.productId||'',source:t.source||''})),
+    lastOnePrize:pi.lastOnePrize?{...pi.lastOnePrize,image:imageUrlOrEmpty(pi.lastOnePrize.image)}:null};
 }
 function packRate(numer,denom){return denom>0?Math.round(numer/denom*1000)/10:null;}
 function packOrderDetailOf(it,admin){
@@ -2241,7 +2463,7 @@ function packOrderDetailOf(it,admin){
   const unitPrice=yen(it.unitPrice);
   const contents=(Array.isArray(snap.packContents)?snap.packContents:[]).map(t=>({
     name:String(t.name||''),count:Math.max(0,parseInt(t.count,10)||0),value:yen(t.value),
-    isHit:!!t.isHit,image:t.image||'',productId:t.productId||'',source:t.source||''}));
+    isHit:!!t.isHit,image:imageUrlOrEmpty(t.image),productId:t.productId||'',source:t.source||''}));
   if(snap.productType==='fukubukuro'){
     const perBagValue=contents.reduce((a,t)=>a+t.value*t.count,0);
     const d={productType:'fukubukuro',label:'福袋',qty,unitPrice,contents,
@@ -2259,10 +2481,10 @@ function packOrderDetailOf(it,admin){
     +Math.max(0,packTotal-contentsCount)*yen(snap.packMinGuarantee);
   const d={productType:'oripa',label:'オリパ',qty,unitPrice,packTotal,
     packMinGuarantee:yen(snap.packMinGuarantee),contents,
-    lastOnePrize:snap.lastOnePrize?{...snap.lastOnePrize}:null,
+    lastOnePrize:snap.lastOnePrize?{...snap.lastOnePrize,image:imageUrlOrEmpty(snap.lastOnePrize.image)}:null,
     contentsValueTotal:contents.reduce((a,t)=>a+t.value*t.count,0),paidTotal:unitPrice*qty};
   if(admin){
-    d.assignments=assignments;
+    d.assignments=assignments.map((x)=>x&&typeof x==='object'?{...x,image:imageUrlOrEmpty(x.image),...(x.lastOnePrize?{lastOnePrize:{...x.lastOnePrize,image:imageUrlOrEmpty(x.lastOnePrize.image)}}:{})}:x);
     d.assignedValueTotal=assignedValue;
     d.returnRate=assignments.length?packRate(assignedValue,unitPrice*qty):null; // この注文の還元率
     d.packReturnRate=packRate(overallNumer,unitPrice*packTotal); // オリパ全体の還元率
@@ -2272,7 +2494,7 @@ function packOrderDetailOf(it,admin){
 function enrichOrderPackDetails(view,admin){
   if(view&&Array.isArray(view.items)){
     view.items=view.items.map(it=>{
-      const x={...it};
+      const x={...it,image:imageUrlOrEmpty(it.image)};
       const d=packOrderDetailOf(it,admin);
       if(d)x.packDetail=d; else delete x.packDetail;
       delete x.packSnapshot; // 生スナップショットは出さず、整形した中身明細だけ出す
@@ -2294,6 +2516,7 @@ function publicProduct(p, likeMap) {
   const prices = (inStockVs.length ? inStockVs : vs).map(variantEffectivePrice);
   return {
     ...rest,
+    image: imageUrlOrEmpty(p.image), /* 旧データに不正な画像URLが残っていても公開側へ出さない */
     rarity: p.rarity || '', productCode: p.productCode || '', series: p.series || '',
     // 状態別価格・在庫（バーコード・ラベル記録は店舗管理専用のため含めない）
     variants: vs.map((v) => ({ id: v.id, name: v.name || '', price: yen(v.price),
@@ -2329,11 +2552,11 @@ function publicProduct(p, likeMap) {
   };
 }
 /* 店舗管理向けの商品表現（商品バーコード付き。管理APIでのみ使う） */
-function adminProduct(p, likeMap) {
+function adminProduct(p, likeMap, actor) {
   const pi=packInfoOf(p); const isFuku=pi.productType==='fukubukuro';
   const denom=isFuku?effectivePrice(p):effectivePrice(p)*pi.packTotal;
   const numer=isFuku?pi.packContentsValue:pi.packContents.reduce((a,t)=>a+t.value*t.count,0)+(pi.lastOnePrize?pi.lastOnePrize.value:0)+Math.max(0,pi.packTotal-pi.packContents.reduce((a,t)=>a+t.count,0))*pi.packMinGuarantee;
-  return { ...publicProduct(p, likeMap), packReturnRate: pi.productType&&denom>0?Math.round(numer/denom*1000)/10:null, barcode: p.barcode || '',
+  const view = { ...publicProduct(p, likeMap), packReturnRate: pi.productType&&denom>0?Math.round(numer/denom*1000)/10:null, barcode: p.barcode || '',
     // 管理画面では状態ごとのバーコード・ラベル印刷記録も出す（ラベルは状態別に別項目）
     variants: variantsOf(p).map((v) => ({ id: v.id, name: v.name || '', price: yen(v.price),
       salePrice: v.salePrice != null ? yen(v.salePrice) : null,
@@ -2351,6 +2574,13 @@ function adminProduct(p, likeMap) {
     labelPrintedAt: p.labelPrintedAt || null,
     labelPrintedPrice: Number.isInteger(p.labelPrintedPrice) ? p.labelPrintedPrice : null,
     lastPriceChange: (p.lastPriceChange && typeof p.lastPriceChange === 'object') ? p.lastPriceChange : null };
+  /* 仕入単価・推奨価格はオーナーだけ（セキュリティ点検）。
+     actor未指定の内部呼び出しも安全側に倒して落とす */
+  if (!actor || actor.role !== 'owner') { delete view.costPrice; delete view.suggestedPrice; }
+  if (actor && actor.role === 'staff' && !actorHasPerm(actor, 'products')) {
+    delete view.storageLocation; delete view.storageCase; delete view.storageShelfId; delete view.storageCaseId;
+  }
+  return view;
 }
 /* 配送方法まわり：有効な方法だけをお客様が選べる。送料は注文時に確定し、注文データへ保存する。
    発送元そのものは計算に使わず、保存されている各方法の送料（表）が実質を決める */
@@ -3081,18 +3311,19 @@ function saveReceiptImages(receiptId, dataList) {
   const decoded = [];
   let total = 0;
   for (const data of dataList) {
-    const m = /^data:image\/(jpeg|png|webp);base64,(.+)$/.exec(String(data || ''));
-    if (!m) throw Object.assign(new Error('JPEG/PNG/WebP画像が必要です'), { status: 400 });
-    const buf = Buffer.from(m[2], 'base64');
-    if (!buf.length || buf.length > RECEIPT_IMAGE_MAX_BYTES) throw Object.assign(new Error('画像サイズが大きすぎます（1枚10MBまで）'), { status: 400 });
-    total += buf.length;
+    const parsed = parseImageData(data, RECEIPT_IMAGE_MAX_BYTES, true);
+    if (!parsed) {
+      const declared = /^data:image\/(jpeg|png|webp);base64,/.test(String(data || ''));
+      throw Object.assign(new Error(declared ? '画像データが不正か、サイズが大きすぎます（1枚10MBまで）' : 'JPEG/PNG/WebP画像が必要です'), { status: 400 });
+    }
+    total += parsed.buf.length;
     if (total > RECEIPT_IMAGES_TOTAL_MAX_BYTES) throw Object.assign(new Error('画像の合計サイズが大きすぎます（合計15MBまで）。枚数を減らしてください'), { status: 400 });
-    decoded.push({ ext: m[1] === 'jpeg' ? 'jpg' : m[1], buf });
+    decoded.push(parsed);
   }
   const fnames = [];
   try {
     for (const d of decoded) {
-      const fname = `receipt-${receiptId}-${Date.now()}-${crypto.randomBytes(6).toString('hex')}.${d.ext}`;
+      const fname = `receipt-${String(receiptId).replace(/[^A-Za-z0-9_-]/g, '-')}-${Date.now()}-${crypto.randomBytes(8).toString('hex')}.${d.ext}`;
       fs.writeFileSync(path.join(RECEIPT_DIR, fname), d.buf);
       fnames.push(fname);
     }
@@ -3264,27 +3495,31 @@ function orderPublic(o) {
   delete c.stripeRefundId;
   delete c.squarePaymentLinkId;
   delete c.squareOrderId;
+  delete c.squarePaymentId;
   delete c.squarePaymentLinkUrl;
   delete c.squareRefundId;
+  delete c.memberId; // 会員内部IDはお客様側に出さない
   delete c.refundError; // 返金失敗の詳細は店舗管理向け（お客様には要返金の有無だけ出す）
   delete c.packedAt; // 梱包済みは管理画面だけの作業メモ（マイページ・注文照会・公開APIには出さない）
   delete c.salesRecordPrintedAt;
   enrichOrderPackDetails(c,false); // 福袋・オリパの中身明細（還元率・割当中身は店側だけ）
-  delete c.pointEntryId; delete c.pointsUsedEntryId; // ポイント台帳の内部IDはお客様に出さない
+  delete c.pointEntryId; delete c.pointsUsedEntryId;
+  delete c.registerHandler; /* §204 レジ担当は管理画面とレシートだけ */ // ポイント台帳の内部IDはお客様に出さない
   delete c.shippingReceipts; delete c.shippingReceiptsTotal; // 送料レシートも管理画面だけ
   c.paymentDeadlineAt = paymentDeadlineAt(o); // 未払い注文の支払い期限（対象外は null）
   return attachAdditionalCharges(c, o, false);
 }
 /* 店舗管理向けの注文表現（Stripeの決済ID・返金IDを含む。管理APIでのみ使う） */
-function orderAdminView(o) {
+function orderAdminView(o, actor) {
   const c = { ...o };
   enrichOrderPackDetails(c,true); // 福袋・オリパの中身明細＋還元率（店側だけ）
   delete c.stripeSessionId;
   delete c.squarePaymentLinkId;
   delete c.squarePaymentLinkUrl;
   c.paymentDeadlineAt = paymentDeadlineAt(o);
-  // 紐付いた送料レシート（店舗管理のみ。注文ごとの発送実費が見えるように）
-  const srs = o.channel === 'store' ? [] : shippingReceiptsOfOrder(o.id);
+  // 紐付いた送料レシート（レシート保管権限のあるスタッフ／オーナーだけ。
+  // 注文対応・レジ権限だけのスタッフへ発送実費・レシート内容を出さない）
+  const srs = (o.channel === 'store' || !actorHasPerm(actor, 'receipts')) ? [] : shippingReceiptsOfOrder(o.id);
   c.shippingReceipts = srs.map(shippingReceiptSummary);
   c.shippingReceiptsTotal = srs.reduce((sum, r) => sum + yen(r.amount), 0);
   return attachAdditionalCharges(c, o, true);
@@ -3548,7 +3783,7 @@ function finalizeAuction(a) {
       maxQtyPerOrder: 0, maxQtyPerMember: 0, minRank: '', smallDeliveryQtyThreshold: 0, // 落札分の購入手続きに個数・ランク制限は付けない（小型配送の個数しきい値も付けない。全体の合計点数しきい値のみ通常どおり適用）
       packingFeeMode: '', packingFee: 0, // 梱包料金は配送方法の設定に従う（通常注文と同じ計算）
       allowedDeliveryMethodIds: null, // 落札分の購入手続きに配送方法の制限は付けない（商品編集で変更可）
-      image: a.image || '', createdAt: new Date().toISOString(),
+      image: imageUrlOrEmpty(a.image), createdAt: new Date().toISOString(),
       barcode: nextProductBarcode(), // 商品バーコードは落札分の非公開商品にも発行する（番号の一意性を保つため）
       prizeFor: a.id, prizeWinnerId: top.memberId, // 落札者専用の非公開商品（通常の商品一覧には出さない）
     };
@@ -3731,7 +3966,7 @@ function rankingResult(type, period, selfMember) {
 function auctionPublic(a, detail) {
   const top = auctionTopBid(a);
   const out = {
-    id: a.id, title: a.title, description: a.description || '', image: a.image || '',
+    id: a.id, title: a.title, description: a.description || '', image: imageUrlOrEmpty(a.image),
     startPrice: yen(a.startPrice), buyNowPrice: yen(a.buyNowPrice), increment: yen(a.increment) || 100,
     startsAt: a.startsAt, endsAt: a.endsAt, status: auctionStatus(a),
     currentPrice: auctionCurrentPrice(a), bidCount: a.bids ? a.bids.length : 0,
@@ -3847,7 +4082,7 @@ maxQtyPerOrder: 0, maxQtyPerMember: 0, minRank: '', smallDeliveryQtyThreshold: 0
 packingFeeMode: productPackingModeOf(src.packingFeeMode), packingFee: packingFeeOf(src.packingFee, 0),
 allowedDeliveryMethodIds: productAllowedMethodIds(src),
 pointsOnly: false, requiredPoints: 0,
-image: l.image || src.image || '', createdAt: new Date().toISOString(),
+image: imageUrlOrEmpty(l.image) || imageUrlOrEmpty(src.image), createdAt: new Date().toISOString(),
 barcode: nextProductBarcode(),
 prizeFor: 'lottery:' + l.id, prizeWinnerId: entry.memberId,
 lotteryFor: l.id, lotteryEntryId: entry.id,
@@ -3938,7 +4173,7 @@ function lotteryPublic(l) {
 const prod = db.products.find((x) => x.id === l.productId);
 return {
 id: l.id, productId: l.productId || '', standalone: !l.productId, title: l.title, description: l.description || '',
-image: l.image || (prod? (prod.image || ''): ''), ownImage: l.image || '', price: yen(l.price),
+image: imageUrlOrEmpty(l.image) || (prod ? imageUrlOrEmpty(prod.image) : ''), ownImage: imageUrlOrEmpty(l.image), price: yen(l.price),
 taxMode: prod? productTaxModeOf(prod.taxMode): '',
 stock: lotteryStockOf(l, prod),
 remainingStock: l.productId ? null : (Number.isInteger(l.remainingStock) ? l.remainingStock : lotteryStockOf(l)),
@@ -4159,7 +4394,7 @@ function cashRegisterState() {
     balance, denominationBalance, entries,
   };
 }
-function cloudPrntAdminView() {
+function cloudPrntAdminView(actor) {
   ensureCloudPrnt();
   expirePrintJobs();
   const roles = {};
@@ -4167,8 +4402,9 @@ function cloudPrntAdminView() {
     const r = db.settings.cloudPrnt[role];
     roles[role] = {
       enabled: !!r.enabled,
-      token: r.token || '',
-      urlPath: r.token ? '/cloudprnt/' + role + '/' + r.token : '',
+      /* プリンターURLのトークンはオーナーだけ（印刷・レジ権限のスタッフにも出さない） */
+      token: actor && actor.role === 'owner' ? (r.token || '') : '',
+      urlPath: actor && actor.role === 'owner' && r.token ? '/cloudprnt/' + role + '/' + r.token : '',
       lastPollAt: r.lastPollAt || null,
       mac: r.mac || '', model: r.model || '', statusCode: r.statusCode || '',
       pending: db.printJobs.filter((j) => j.role === role && (j.status === 'queued' || j.status === 'sent')).length,
@@ -4398,6 +4634,7 @@ function buildOrderReceipt(order, opts) {
   }
   b.amount('合計', starYen(yen(o.total) + additionalChargePaidTotal(o.id)), { bold: true });
   b.line('支払い方法：' + orderPaymentLabel(o));
+  if (o.channel === 'store') b.line('担当：' + (o.registerHandler && o.registerHandler.name ? o.registerHandler.name : '担当者未記録')); /* §204 */
   const granted = opts && opts.pointsGranted != null ? yen(opts.pointsGranted) : yen(o.pointsGranted);
   const balance = opts && opts.pointBalance != null ? opts.pointBalance
     : (o.memberId ? pointBalanceOf(o.memberId) : null);
@@ -6061,7 +6298,7 @@ route('POST', '/api/link/rank-settings', async (req, res) => {
   send(res, 200, {
     ok: true, site: LINK_SITE,
     tiers: rankTiersView().map((t) => ({
-      id: t.id, name: t.name, minCount: t.minCount, minAmount: t.minAmount, icon: t.icon || '',
+      id: t.id, name: t.name, minCount: t.minCount, minAmount: t.minAmount, icon: imageUrlOrEmpty(t.icon),
     })),
   });
 });
@@ -6105,7 +6342,7 @@ function linkDownloadRankIcon(base, iconPath, tierId) {
           return reject(new Error('画像データが不正です'));
         }
         const ext = contentType === 'image/jpeg' ? 'jpg' : 'png';
-        const fname = `rank-icon-${tierId}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${ext}`;
+        const fname = `rank-icon-${String(tierId).replace(/[^A-Za-z0-9_-]/g, '-')}-${Date.now()}-${crypto.randomBytes(8).toString('hex')}.${ext}`;
         try { fs.writeFileSync(path.join(UPLOAD_DIR, fname), buf); }
         catch { return reject(new Error('アイコン画像の保存に失敗しました')); }
         resolve('/uploads/' + fname);
@@ -6302,7 +6539,7 @@ function handleLinkInventoryEvent(type, payload) {
 }
 route('GET', '/api/admin/link/products', async (req, res) => {
   if (!needAdmin(req, res)) return;
-  const products = db.products.filter((p) => p.linkKey).map((p) => adminProduct(p));
+  const products = db.products.filter((p) => p.linkKey).map((p) => adminProduct(p, null, req.adminActor));
   send(res, 200, { ok: true, products, drafts: products.filter((p) => p.linkDraft || !p.priceSet) });
 });
 route('POST', '/api/admin/link/products/:id/publish', async (req, res, p) => {
@@ -6320,7 +6557,7 @@ route('POST', '/api/admin/link/products/:id/publish', async (req, res, p) => {
   prod.active = true;
   saveDB();
   linkPushStock(prod);
-  send(res, 200, { ok: true, product: adminProduct(prod) });
+  send(res, 200, { ok: true, product: adminProduct(prod, null, req.adminActor) });
 });
 route('POST', '/api/admin/link/products/:id/unpublish', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
@@ -6330,7 +6567,7 @@ route('POST', '/api/admin/link/products/:id/unpublish', async (req, res, p) => {
   prod.linkDraft = true;
   saveDB();
   linkPushStock(prod);
-  send(res, 200, { ok: true, product: adminProduct(prod) });
+  send(res, 200, { ok: true, product: adminProduct(prod, null, req.adminActor) });
 });
 function linkOrderPaid(order) {
   try {
@@ -6419,7 +6656,7 @@ function completeRegistration(profile, emailVerifiedAt) {
 }
 route('POST', '/api/member/register', async (req, res) => {
   const b = await readBody(req);
-  if (!b.name || !b.email || !b.phone || !b.password || String(b.password).length < 4) return send(res, 400, { ok: false, error: '名前・メール・電話・4文字以上のパスワードが必要です' });
+  if (!b.name || !b.email || !b.phone || !b.password || String(b.password).length < 8) return send(res, 400, { ok: false, error: '名前・メール・電話・8文字以上のパスワードが必要です' });
   // 利用規約・プライバシーポリシーへの同意は必須（サーバー側でも検証する）
   if (b.agreed !== true) return send(res, 400, { ok: false, error: '利用規約とプライバシーポリシーへの同意が必要です' });
   const email = String(b.email).trim();
@@ -6438,8 +6675,16 @@ route('POST', '/api/member/register', async (req, res) => {
 });
 route('POST', '/api/member/login', async (req, res) => {
   const b = await readBody(req);
+  const loginId = String(b.email || '').trim().toLowerCase();
+  if (authRateLimited(req, res, 'member-login', loginId)) return;
   const m = db.members.find((x) => !x.withdrawn && x.email === b.email);
-  if (!m || !verifyPassword(b.password || '', m.passHash)) return send(res, 401, { ok: false, error: 'メールアドレスまたはパスワードが違います' });
+  /* 会員が居ない場合もダミーハッシュで照合し、時間差で登録有無を漏らさない */
+  const passOk = verifyPassword(b.password || '', m ? m.passHash : DUMMY_PASS_HASH);
+  if (!m || !passOk) {
+    authFailRecord(req, 'member-login', loginId);
+    return send(res, 401, { ok: false, error: 'メールアドレスまたはパスワードが違います' });
+  }
+  authFailClear(req, 'member-login', loginId);
   // 連携開始前の会員・相手とパスワードが違う会員は、ログイン成功時に統一する（最後にログインした側が正）
   if (m.linkSyncHash !== m.passHash) linkEnqueueMemberUpsert(m, 'login');
   send(res, 200, { ok: true, token: createSession('member', m.id), member: memberPublic(m) });
@@ -6659,15 +6904,19 @@ route('POST', '/api/inquiries', async (req, res) => {
 /* ゲスト：受付番号＋電話番号で自分のスレッドを開く（開いたら店舗返信を既読にする） */
 route('POST', '/api/inquiries/lookup', async (req, res) => {
   const b = await readBody(req);
+  if (authRateLimited(req, res, 'inquiry-lookup', String(b.number || ''))) return;
   const t = findInquiryByNumberPhone(b.number, b.phone);
-  if (!t) return send(res, 404, { ok: false, error: 'お問い合わせが見つかりません。受付番号と電話番号をご確認ください' });
+  if (!t) { authFailRecord(req, 'inquiry-lookup', String(b.number || '')); return send(res, 404, { ok: false, error: 'お問い合わせが見つかりません。受付番号と電話番号をご確認ください' }); }
+  authFailClear(req, 'inquiry-lookup', String(b.number || ''));
   t.customerUnread = false; saveDB();
   send(res, 200, { ok: true, inquiry: inquiryCustomerView(t) });
 });
 route('POST', '/api/inquiries/lookup/reply', async (req, res) => {
   const b = await readBody(req);
+  if (authRateLimited(req, res, 'inquiry-lookup', String(b.number || ''))) return;
   const t = findInquiryByNumberPhone(b.number, b.phone);
-  if (!t) return send(res, 404, { ok: false, error: 'お問い合わせが見つかりません' });
+  if (!t) { authFailRecord(req, 'inquiry-lookup', String(b.number || '')); return send(res, 404, { ok: false, error: 'お問い合わせが見つかりません' }); }
+  authFailClear(req, 'inquiry-lookup', String(b.number || ''));
   const body = inquiryBodyOf(b);
   if (!body) return send(res, 400, { ok: false, error: '返信内容を入力してください' });
   const vErr = validateInquiryFields({ body });
@@ -6744,8 +6993,10 @@ route('POST', '/api/member/messages/:id/reply', memberInquiryReply);
    （会員本人の注文ならログインでも可。findCustomerOrder と同じ判定） */
 route('POST', '/api/orders/lookup/messages/:id/reply', async (req, res, p) => {
   const b = await readBody(req);
+  if (authRateLimited(req, res, 'order-lookup', String(b.number || ''))) return;
   const o = findCustomerOrder(req, b.number, b.phone);
-  if (!o) return send(res, 404, { ok: false, error: '注文が見つかりません。注文番号と電話番号をご確認ください' });
+  if (!o) { authFailRecord(req, 'order-lookup', String(b.number || '')); return send(res, 404, { ok: false, error: '注文が見つかりません。注文番号と電話番号をご確認ください' }); }
+  authFailClear(req, 'order-lookup', String(b.number || ''));
   const t = ensureInquiries().find((x) => x.id === p.id && x.orderId === o.id);
   if (!t) return send(res, 404, { ok: false, error: 'メッセージが見つかりません' });
   const body = inquiryBodyOf(b);
@@ -6956,14 +7207,14 @@ route('GET', '/api/member/lotteries', async (req, res) => {
     else if (e.status === 'declined') statusLabel = '辞退済み';
     else if (e.status === 'expired') statusLabel = '期限切れ';
     list.push({
-      id: l.id, title: l.title, image: l.image || (prod ? (prod.image || '') : ''), price: yen(l.price),
+      id: l.id, title: l.title, image: imageUrlOrEmpty(l.image) || (prod ? imageUrlOrEmpty(prod.image) : ''), price: yen(l.price),
       status: lotteryStatus(l), entryStatus: e.status, statusLabel,
       startsAt: l.startsAt, endsAt: l.endsAt, deadlineAt: e.deadlineAt || null, promoted: !!e.promoted,
       combineAllowed: lotteryCombineAllowed(l),
       // 当選者専用商品の購入手続き（落札分と同じ画面を使う）
       prizeProductId: prize ? prize.id : null,
       prizeName: prize ? prize.name : null, prizePrice: prize ? effectivePrice(prize) : null,
-      prizeImage: prize ? (prize.image || '') : '',
+      prizeImage: prize ? imageUrlOrEmpty(prize.image) : '',
       prizeTaxMode: prize ? prize.taxMode : '', prizeParcelSize: prize ? productParcelSize(prize) : '60',
       prizePackingFeeMode: prize ? productPackingModeOf(prize.packingFeeMode) : '',
       prizePackingFee: prize ? packingFeeOf(prize.packingFee, 0) : 0,
@@ -7059,7 +7310,7 @@ route('GET', '/api/member/auctions', async (req, res) => {
       const order = auctionActiveOrder(a);
       const prod = a.prizeProductId ? db.products.find((x) => x.id === a.prizeProductId) : null;
       return {
-        id: a.id, title: a.title, image: a.image || '', status: auctionStatus(a),
+        id: a.id, title: a.title, image: imageUrlOrEmpty(a.image), status: auctionStatus(a),
         startsAt: a.startsAt, endsAt: a.endsAt, finalizedAt: a.finalizedAt || null,
         currentPrice: auctionCurrentPrice(a), bidCount: a.bids ? a.bids.length : 0,
         myMaxBid: myBids.length ? Math.max(...myBids.map((b) => yen(b.amount))) : null,
@@ -7186,6 +7437,20 @@ function normalizeManualWinNumber(raw) {
 function manualWinNumbersOf(c) {
   return Array.isArray(c && c.manualWinNumbers) ? c.manualWinNumbers : [];
 }
+/* §205 キャンペーンの種類：抽選（lottery）／先着（first）／全員プレゼント（everyone）。
+   既存データは種類なし＝抽選としてそのまま動く */
+function lotteryCampaignType(c) {
+  return ['first', 'everyone'].includes(c && c.campaignType) ? c.campaignType : 'lottery';
+}
+function lotteryWinCount(c) {
+  ensureLotteryCampaigns();
+  return db.lotteryDraws.filter((d) => d.campaignId === c.id && d.result === 'win').length;
+}
+/* 先着の残り人数（先着以外は null） */
+function lotteryRemaining(c) {
+  if (lotteryCampaignType(c) !== 'first') return null;
+  return Math.max(0, (Number(c.capacity) || 0) - lotteryWinCount(c));
+}
 function lotteryEntryMethod(c) {
   return ['receipt', 'none', 'random'].includes(c.entryMethod) ? c.entryMethod : 'receipt';
 }
@@ -7218,9 +7483,14 @@ function parseLotteryCampaignBody(b, base) {
     return Number.isInteger(n) && n >= 0 && n <= max ? n : -1;
   };
   const maxWinners = intOr0('maxWinners', 999999);
+  const capacity = intOr0('capacity', 999999);
   const minPurchase = intOr0('minPurchase', 99999999);
   const couponValidDays = intOr0('couponValidDays', 3650);
-  if (maxWinners < 0 || minPurchase < 0 || couponValidDays < 0) return { error: '当選数上限・最低購入金額・クーポン有効日数は0以上の整数で入力してください' };
+  if (maxWinners < 0 || capacity < 0 || minPurchase < 0 || couponValidDays < 0) return { error: '当選数上限・定員・最低購入金額・クーポン有効日数は0以上の整数で入力してください' };
+  /* §205 種類：抽選／先着（定員まで全員当選）／全員プレゼント（期間内は全員） */
+  const campaignType = ['first', 'everyone'].includes(pick('campaignType', 'lottery'))
+    ? pick('campaignType', 'lottery') : 'lottery';
+  if (campaignType === 'first' && capacity < 1) return { error: '先着の定員を1人以上で入力してください' };
   const dateOrEmpty = (k) => {
     const v = String(pick(k, '') || '').trim();
     if (!v) return '';
@@ -7230,11 +7500,13 @@ function parseLotteryCampaignBody(b, base) {
   const announceDate = dateOrEmpty('announceDate');
   if (startsAt === null || expiresAt === null || announceDate === null) return { error: '日付が不正です' };
   if (startsAt && expiresAt && startsAt > expiresAt) return { error: '応募開始日が応募終了日より後になっています' };
+  if (campaignType === 'everyone' && !expiresAt) return { error: '全員プレゼントは終了日（何日まで）を選んでください' };
   /* 応募方法：レシート番号／レシートなし／ランダム発行番号 */
   const entryMethod = ['receipt', 'none', 'random'].includes(pick('entryMethod', 'receipt'))
     ? pick('entryMethod', 'receipt') : 'receipt';
   /* 結果発表：その場／発表日に確認 */
-  const resultMode = pick('resultMode', 'instant') === 'announce' ? 'announce' : 'instant';
+  /* 先着・全員プレゼントはその場で結果が分かる形だけ（発表日は抽選のみ） */
+  const resultMode = campaignType === 'lottery' && pick('resultMode', 'instant') === 'announce' ? 'announce' : 'instant';
   if (resultMode === 'announce') {
     if (!announceDate) return { error: '発表日を選んでください（結果が見られる日）' };
     if (expiresAt && announceDate <= expiresAt) {
@@ -7255,6 +7527,8 @@ function parseLotteryCampaignBody(b, base) {
     if (!manualWinNumbers.includes(num)) manualWinNumbers.push(num);
   }
   if (manualWinNumbers.length > 1000) return { error: '指定できる当選番号は1,000件までです' };
+  /* 当選番号の指定は抽選だけ（先着・全員プレゼントでは使わない） */
+  const manualWinNumbersFinal = campaignType === 'lottery' ? manualWinNumbers : [];
   /* 表示方法は作成時に選ぶ。QRのみ（qr）はサイト内に出さない隠し抽選 */
   const visibility = pick('visibility', 'qr') === 'public' ? 'public' : 'qr';
   return { fields: { name, prizeName, prizeType, prizeValue: prizeType === 'item' ? 0 : prizeValue,
@@ -7264,14 +7538,19 @@ function parseLotteryCampaignBody(b, base) {
     couponValidDays: couponValidDays || 30,
     startsAt, expiresAt, entryMethod, resultMode,
     announceDate: resultMode === 'announce' ? announceDate : '',
-    manualWinNumbers,
+    manualWinNumbers: manualWinNumbersFinal,
+    campaignType, capacity: campaignType === 'first' ? capacity : 0,
     visibility, active: pick('active', true) !== false } };
 }
 function lotteryCampaignState(c) {
   const today = lotteryTodayJst();
   if (c.active === false) return '停止中';
   if (c.startsAt && today < c.startsAt) return '開始前';
-  if (!c.expiresAt || today <= c.expiresAt) return '開催中';
+  if (!c.expiresAt || today <= c.expiresAt) {
+    /* §205 先着は定員に達したら終了表示 */
+    if (lotteryCampaignType(c) === 'first' && lotteryRemaining(c) <= 0) return '定員終了';
+    return '開催中';
+  }
   /* 応募期間が終わった後、発表日までは発表待ち、発表日からは結果確認できる */
   if (lotteryResultMode(c) === 'announce') return lotteryResultOpen(c) ? '発表中' : '発表待ち';
   return '終了';
@@ -7293,6 +7572,7 @@ function lotteryCampaignAdminView(c) {
       return { ...rest, result: 'pending', prizeName: '', prizeType: '', prizeBarcode: '', couponId: '' };
     });
   return { ...c, manualWinNumbers: manualWinNumbersOf(c), entryMethod: lotteryEntryMethod(c), resultMode: lotteryResultMode(c),
+    campaignType: lotteryCampaignType(c), capacity: Number(c.capacity) || 0, remaining: lotteryRemaining(c),
     announceDate: c.announceDate || '', state: lotteryCampaignState(c),
     drawCount: draws.length,
     winCount: reveal ? draws.filter((d) => d.result === 'win').length : null,
@@ -7304,6 +7584,8 @@ function lotteryCampaignAdminView(c) {
 function lotteryCampaignPublicView(c) {
   const state = lotteryCampaignState(c);
   return { code: c.code, name: c.name, prizeName: c.prizeName, minPurchase: c.minPurchase || 0,
+    campaignType: lotteryCampaignType(c), capacity: Number(c.capacity) || 0,
+    remaining: lotteryRemaining(c),
     startsAt: c.startsAt || '', expiresAt: c.expiresAt || '', state,
     entryMethod: lotteryEntryMethod(c), resultMode: lotteryResultMode(c),
     announceDate: c.announceDate || '',
@@ -7366,6 +7648,7 @@ function lotteryDrawIdentifiers(d) {
    一致する応募は当選にする。発表前で指定外の当選ははずれに戻すが、
    既に結果が見えている当選は取り消さない。交換済み・クーポン使用済みは変えない */
 function applyManualWinNumbers(c) {
+  if (lotteryCampaignType(c) !== 'lottery') return;
   const manual = manualWinNumbersOf(c);
   if (!manual.length) return;
   const reveal = lotteryResultOpen(c);
@@ -7392,7 +7675,8 @@ function lotteryDrawPublicResult(c, draw) {
       ticketNumber: draw.ticketNumber || '' };
   }
   issueLotteryPrize(c, draw);
-  return { ok: true, result: draw.result, prizeName: draw.result === 'win' ? draw.prizeName : '',
+  return { ok: true, result: draw.result, campaignType: lotteryCampaignType(c),
+    remaining: lotteryRemaining(c), prizeName: draw.result === 'win' ? draw.prizeName : '',
     prizeType: draw.result === 'win' ? draw.prizeType : '',
     prizeBarcode: draw.result === 'win' ? draw.prizeBarcode : '',
     couponExpiresAt: draw.couponExpiresAt || '',
@@ -7503,7 +7787,7 @@ route('GET', '/api/lottery/campaigns', async (req, res) => {
 route('GET', '/api/lottery/campaigns/:code', async (req, res, p) => {
   ensureLotteryCampaigns();
   const c = db.lotteryCampaigns.find((x) => x.code === String(p.code || '').toUpperCase());
-  if (!c) return send(res, 404, { ok: false, error: 'この抽選は見つかりませんでした' });
+  if (!c) return send(res, 404, { ok: false, error: 'このキャンペーンは見つかりませんでした' });
   send(res, 200, { ok: true, campaign: lotteryCampaignPublicView(c) });
 });
 /* 応募・抽選実行。応募方法ごとに1回だけ：
@@ -7514,13 +7798,14 @@ route('POST', '/api/lottery/draw', async (req, res) => {
   ensureLotteryCampaigns();
   const b = await readBody(req);
   const c = db.lotteryCampaigns.find((x) => x.code === String(b.code || '').trim().toUpperCase());
-  if (!c) return send(res, 404, { ok: false, error: 'この抽選は見つかりませんでした' });
+  if (!c) return send(res, 404, { ok: false, error: 'このキャンペーンは見つかりませんでした' });
   const state = lotteryCampaignState(c);
   if (state !== '開催中') {
-    const hint = state === '発表待ち' && c.announceDate
+    const hint = state === '定員終了' ? '先着の定員に達したため、このキャンペーンは終了しました'
+      : state === '発表待ち' && c.announceDate
       ? '応募は終了しています。結果は' + c.announceDate + 'に発表します'
       : state === '発表中' ? '応募は終了しています。応募受付番号で結果を確認してください'
-      : 'この抽選は現在' + state + 'です';
+      : 'このキャンペーンは現在' + state + 'です';
     return send(res, 400, { ok: false, error: hint });
   }
   const method = lotteryEntryMethod(c);
@@ -7535,18 +7820,18 @@ route('POST', '/api/lottery/draw', async (req, res) => {
     order = db.orders.find((o) => o.number === orderNumber);
     if (!order) return send(res, 404, { ok: false, error: 'レシート番号「' + orderNumber + '」の購入が見つかりませんでした。番号をご確認ください' });
     if (order.status === 'キャンセル' || !order.paid) {
-      return send(res, 400, { ok: false, error: 'このレシートは支払い済みの購入ではないため、抽選できません' });
+      return send(res, 400, { ok: false, error: 'このレシートは支払い済みの購入ではないため、参加できません' });
     }
     total = yen(order.total);
     if (c.minPurchase > 0 && total < c.minPurchase) {
-      return send(res, 400, { ok: false, error: 'この抽選は' + yen(c.minPurchase).toLocaleString('ja-JP') + '円以上の購入が対象です（このレシートは' + total.toLocaleString('ja-JP') + '円です）' });
+      return send(res, 400, { ok: false, error: 'このキャンペーンは' + yen(c.minPurchase).toLocaleString('ja-JP') + '円以上の購入が対象です（このレシートは' + total.toLocaleString('ja-JP') + '円です）' });
     }
     /* レシートは応募期間内の購入だけ有効 */
     const boughtDate = lotteryDateJst(order.paidAt || order.createdAt);
     if ((c.startsAt && boughtDate < c.startsAt) || (c.expiresAt && boughtDate > c.expiresAt)) {
       return send(res, 400, { ok: false, error: 'このレシートは応募期間（'
         + (c.startsAt || '開始日なし') + '〜' + (c.expiresAt || '期限なし')
-        + '）の購入ではないため、抽選できません（購入日：' + boughtDate + '）' });
+        + '）の購入ではないため、参加できません（購入日：' + boughtDate + '）' });
     }
     if (db.lotteryDraws.some((d) => d.campaignId === c.id && d.orderId === order.id)) {
       return send(res, 400, { ok: false, error: 'このレシート番号では既に応募済みです（1レシート1回まで）' });
@@ -7567,7 +7852,7 @@ route('POST', '/api/lottery/draw', async (req, res) => {
     const dup = db.lotteryDraws.some((d) => d.campaignId === c.id
       && ((member && d.memberId === member.id)
         || (entryKeyHash && d.entryKeyHash === entryKeyHash)));
-    if (dup) return send(res, 400, { ok: false, error: 'この抽選には既に応募済みです（1人1回まで）' });
+    if (dup) return send(res, 400, { ok: false, error: 'このキャンペーンには既に応募済みです（1人1回まで）' });
   }
   const entryNumber = newLotteryEntryNumber();
   /* §181 当選番号の指定があれば指定番号だけ当選（確率・当選上限は使わない）。
@@ -7575,8 +7860,13 @@ route('POST', '/api/lottery/draw', async (req, res) => {
   const manual = manualWinNumbersOf(c);
   const designated = manual.length > 0
     && [orderNumber, ticket ? ticket.number : '', entryNumber].some((num) => num && manual.includes(num));
-  const winners = db.lotteryDraws.filter((d) => d.campaignId === c.id && d.result === 'win').length;
-  const win = manual.length > 0 ? designated
+  const winners = lotteryWinCount(c);
+  /* §205 種類ごとの判定：先着は定員まで全員当選、全員プレゼントは条件を満たせば全員。
+     抽選は従来どおり（当選番号指定があれば指定だけ、無ければ確率＋当選上限） */
+  const campaignType = lotteryCampaignType(c);
+  const win = campaignType === 'everyone' ? true
+    : campaignType === 'first' ? winners < (Number(c.capacity) || 0)
+    : manual.length > 0 ? designated
     : ((c.maxWinners <= 0 || winners < c.maxWinners)
       && crypto.randomInt(100000) / 1000 < c.winPercent);
   const draw = { id: uid(), campaignId: c.id, campaignCode: c.code, campaignName: c.name,
@@ -7600,7 +7890,7 @@ route('POST', '/api/lottery/result', async (req, res) => {
   ensureLotteryCampaigns();
   const b = await readBody(req);
   const c = db.lotteryCampaigns.find((x) => x.code === String(b.code || '').trim().toUpperCase());
-  if (!c) return send(res, 404, { ok: false, error: 'この抽選は見つかりませんでした' });
+  if (!c) return send(res, 404, { ok: false, error: 'このキャンペーンは見つかりませんでした' });
   const raw = String(b.entryNumber || b.receiptNumber || b.ticketNumber || '').trim().toUpperCase().replace(/[\s　]/g, '');
   if (!raw) return send(res, 400, { ok: false, error: '応募受付番号（EN-…）かレシート番号・抽選番号を入力してください' });
   const entryNum = normalizeLotteryEntryNumber(raw);
@@ -7637,7 +7927,7 @@ route('PUT', '/api/admin/lottery-campaigns/:id', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
   ensureLotteryCampaigns();
   const c = db.lotteryCampaigns.find((x) => x.id === p.id);
-  if (!c) return send(res, 404, { ok: false, error: '抽選が見つかりません' });
+  if (!c) return send(res, 404, { ok: false, error: 'キャンペーンが見つかりません' });
   const b = await readBody(req);
   const parsed = parseLotteryCampaignBody(b, c);
   if (parsed.error) return send(res, 400, { ok: false, error: parsed.error });
@@ -7648,6 +7938,9 @@ route('PUT', '/api/admin/lottery-campaigns/:id', async (req, res, p) => {
   }
   if (hasDraws && parsed.fields.resultMode !== lotteryResultMode(c)) {
     return send(res, 400, { ok: false, error: '応募が始まっているため、結果発表の方法は変更できません' });
+  }
+  if (hasDraws && parsed.fields.campaignType !== lotteryCampaignType(c)) {
+    return send(res, 400, { ok: false, error: '応募が始まっているため、キャンペーンの種類は変更できません' });
   }
   Object.assign(c, parsed.fields, { updatedAt: new Date().toISOString() });
   applyManualWinNumbers(c); /* §181 応募後に指定した当選番号も反映する */
@@ -7660,7 +7953,7 @@ route('POST', '/api/admin/lottery-campaigns/:id/draws/:drawId/result', async (re
   if (!needAdmin(req, res)) return;
   ensureLotteryCampaigns();
   const c = db.lotteryCampaigns.find((x) => x.id === p.id);
-  if (!c) return send(res, 404, { ok: false, error: '抽選が見つかりません' });
+  if (!c) return send(res, 404, { ok: false, error: 'キャンペーンが見つかりません' });
   const draw = db.lotteryDraws.find((d) => d.id === p.drawId && d.campaignId === c.id);
   if (!draw) return send(res, 404, { ok: false, error: '応募が見つかりません' });
   const b = await readBody(req);
@@ -7675,7 +7968,7 @@ route('POST', '/api/admin/lottery-campaigns/:id/draws/:drawId/result', async (re
   if (!Array.isArray(c.manualWinNumbers)) c.manualWinNumbers = [];
   if (result === 'win') {
     draw.result = 'win';
-    if (identifier && !c.manualWinNumbers.includes(identifier)) c.manualWinNumbers.push(identifier);
+    if (lotteryCampaignType(c) === 'lottery' && identifier && !c.manualWinNumbers.includes(identifier)) c.manualWinNumbers.push(identifier);
     if (lotteryResultOpen(c)) issueLotteryPrize(c, draw);
   } else {
     draw.result = 'lose';
@@ -7693,7 +7986,7 @@ route('DELETE', '/api/admin/lottery-campaigns/:id', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
   ensureLotteryCampaigns();
   const idx = db.lotteryCampaigns.findIndex((x) => x.id === p.id);
-  if (idx < 0) return send(res, 404, { ok: false, error: '抽選が見つかりません' });
+  if (idx < 0) return send(res, 404, { ok: false, error: 'キャンペーンが見つかりません' });
   const [removed] = db.lotteryCampaigns.splice(idx, 1);
   db.lotteryDraws = db.lotteryDraws.filter((d) => d.campaignId !== removed.id);
   db.lotteryTickets = db.lotteryTickets.filter((t) => t.campaignId !== removed.id);
@@ -7705,9 +7998,9 @@ route('POST', '/api/admin/lottery-campaigns/:id/tickets', async (req, res, p) =>
   if (!needAdmin(req, res)) return;
   ensureLotteryCampaigns();
   const c = db.lotteryCampaigns.find((x) => x.id === p.id);
-  if (!c) return send(res, 404, { ok: false, error: '抽選が見つかりません' });
+  if (!c) return send(res, 404, { ok: false, error: 'キャンペーンが見つかりません' });
   if (lotteryEntryMethod(c) !== 'random') {
-    return send(res, 400, { ok: false, error: 'この抽選はランダム発行番号の応募方法ではありません' });
+    return send(res, 400, { ok: false, error: 'このキャンペーンはランダム発行番号の応募方法ではありません' });
   }
   const b = await readBody(req);
   const count = Number(b.count);
@@ -7821,8 +8114,11 @@ route('POST', '/api/coupons/preview', async (req, res) => {
   const b = await readBody(req);
   const s = getSession(req, 'member');
   const m = s ? db.members.find((x) => x.id === s.ownerId) : null;
+  const couponActor = m ? m.id : 'guest:' + clientIpOf(req);
+  if (authRateLimited(req, res, 'coupon-preview', couponActor)) return;
   const cpn = findCouponByBarcode(b.couponBarcode || '');
-  if (!cpn) return send(res, 400, { ok: false, error: 'このクーポンバーコードは見つかりませんでした。番号をご確認ください' });
+  if (!cpn) { authFailRecord(req, 'coupon-preview', couponActor); return send(res, 400, { ok: false, error: 'このクーポンバーコードは見つかりませんでした。番号をご確認ください' }); }
+  authFailClear(req, 'coupon-preview', couponActor);
   const rawItems = Array.isArray(b.items) ? b.items.slice(0, 200) : [];
   const items = [];
   for (const it of rawItems) {
@@ -7966,7 +8262,7 @@ route('POST', '/api/orders', async (req, res) => {
     // ポイント限定商品はお金の単価0円・必要ポイント数をスナップショットする（税区分は税込み扱いで課税しない）
     return { productId: p.id, variantId: v ? v.id : '', variantName: v ? (v.name || '') : '',
       name: orderItemName(p, v), qty: parseInt(it.qty, 10),
-      unitPrice: p.pointsOnly ? 0 : variantEffectivePrice(v), image: p.image || '',
+      unitPrice: p.pointsOnly ? 0 : variantEffectivePrice(v), image: imageUrlOrEmpty(p.image),
       taxMode: p.pointsOnly ? 'incl' : effectiveTaxMode(p, siteTaxMode),
       pointsOnly: !!p.pointsOnly,
       requiredPoints: p.pointsOnly ? (Number.isInteger(p.requiredPoints) && p.requiredPoints > 0 ? p.requiredPoints : 0) : 0,
@@ -8151,8 +8447,10 @@ route('POST', '/api/orders', async (req, res) => {
 /* 注文状況の確認（ゲストは注文番号＋電話番号、会員は自分の注文） */
 route('POST', '/api/orders/lookup', async (req, res) => {
   const b = await readBody(req);
+  if (authRateLimited(req, res, 'order-lookup', String(b.number || ''))) return;
   const o = findCustomerOrder(req, b.number, b.phone);
-  if (!o) return send(res, 404, { ok: false, error: '注文が見つかりません。注文番号と電話番号をご確認ください' });
+  if (!o) { authFailRecord(req, 'order-lookup', String(b.number || '')); return send(res, 404, { ok: false, error: '注文が見つかりません。注文番号と電話番号をご確認ください' }); }
+  authFailClear(req, 'order-lookup', String(b.number || ''));
   // この注文に紐付いた店舗メッセージも一緒に返す（ゲストは注文番号＋電話番号で読める）。
   // 表示した時点で店舗メッセージは既読にする
   const threads = ensureInquiries().filter((t) => t.orderId === o.id)
@@ -8388,8 +8686,10 @@ async function settlePaidOrderSquare(o, paymentId) {
    セッションを作らずに強制キャンセルして理由を返す */
 route('POST', '/api/orders/checkout', async (req, res) => {
   const b = await readBody(req);
+  if (authRateLimited(req, res, 'order-lookup', String(b.number || ''))) return;
   const o = findCustomerOrder(req, b.number, b.phone);
-  if (!o) return send(res, 404, { ok: false, error: '注文が見つかりません' });
+  if (!o) { authFailRecord(req, 'order-lookup', String(b.number || '')); return send(res, 404, { ok: false, error: '注文が見つかりません' }); }
+  authFailClear(req, 'order-lookup', String(b.number || ''));
   if (o.paid && o.status !== 'キャンセル') return send(res, 400, { ok: false, error: 'この注文はお支払い済みです' });
   if (yen(o.total) === 0 && orderTotalPointsDeducted(o) > 0 && o.status !== 'キャンセル') {
     return send(res, 400, { ok: false, error: 'この注文はポイントでお支払い済みです', order: orderPublic(o) });
@@ -8469,6 +8769,15 @@ route('POST', '/api/orders/verify-payment', async (req, res) => {
   const b = await readBody(req);
   const o = db.orders.find((x) => x.number === String(b.number || '').trim());
   if (!o) return send(res, 404, { ok: false, error: '決済情報が見つかりません' });
+  /* 注文詳細（個人情報入り）は、決済セッション／Square注文IDの一致・会員本人・
+     電話番号一致のいずれかがある場合だけ返す。注文番号だけでは返さない
+     （Squareの戻りURLに order_id が付かない場合でも確定処理自体は行う） */
+  const orderView = () => {
+    const proof = (b.sessionId && o.stripeSessionId === b.sessionId)
+      || (b.squareOrderId && o.squareOrderId === b.squareOrderId)
+      || !!findCustomerOrder(req, b.number, b.phone);
+    return proof ? orderPublic(o) : null;
+  };
   try {
     if (o.payMethod === 'square' || b.provider === 'square') {
       if (!o.squareOrderId) return send(res, 404, { ok: false, error: '決済情報が見つかりません' });
@@ -8482,7 +8791,7 @@ route('POST', '/api/orders/verify-payment', async (req, res) => {
         return send(res, 200, {
           ok: true, paid: settled.paid, cancelled: settled.cancelled,
           refunded: settled.refunded, refundRequired: settled.refundRequired,
-          order: orderPublic(o),
+          order: orderView(),
         });
       }
       return send(res, 200, { ok: true, paid: false, cancelled: o.status === 'キャンセル', order: orderPublic(o) });
@@ -8496,7 +8805,7 @@ route('POST', '/api/orders/verify-payment', async (req, res) => {
       return send(res, 200, {
         ok: true, paid: settled.paid, cancelled: settled.cancelled,
         refunded: settled.refunded, refundRequired: settled.refundRequired,
-        order: orderPublic(o),
+        order: orderView(),
       });
     }
     send(res, 200, { ok: true, paid: false, cancelled: o.status === 'キャンセル', order: orderPublic(o) });
@@ -8565,7 +8874,7 @@ route('POST', '/api/admin/orders/:id/additional-charges', async (req, res, p) =>
 }
 saveDB();
 emailAdditionalCharge(order, charge); // メール通知（追加請求）
-send(res, 200, { ok: true, charge: additionalChargeAdminView(charge), order: orderAdminView(order)});
+send(res, 200, { ok: true, charge: additionalChargeAdminView(charge), order: orderAdminView(order, req.adminActor)});
 });
 /* 追加請求の取消（店舗管理のみ・未払いのみ）。支払い済みは取消できず、
    返金が必要な場合は Stripe ダッシュボード等で店舗が対応する */
@@ -8586,7 +8895,7 @@ route('POST', '/api/admin/additional-charges/:id/cancel', async (req, res, p) =>
       `注文番号 ${order.number} の追加請求（${charge.reason}・${yen(charge.amount).toLocaleString('ja-JP')}円）は取り消しいたしました。お支払いの必要はございません。`);
   }
   saveDB();
-  send(res, 200, { ok: true, charge: additionalChargeAdminView(charge), order: order ? orderAdminView(order) : null });
+  send(res, 200, { ok: true, charge: additionalChargeAdminView(charge), order: order ? orderAdminView(order, req.adminActor) : null });
 });
 /* 追加請求の入金確認（店舗管理のみ・未払いのみ）。銀行振込等で受け取った分を
    手動で支払い済みにする。Stripe有効時でも使える */
@@ -8607,7 +8916,7 @@ route('POST', '/api/admin/additional-charges/:id/mark-paid', async (req, res, p)
       `注文番号 ${order.number} の追加請求（${charge.reason}・${yen(charge.amount).toLocaleString('ja-JP')}円）のお支払いを確認いたしました。ありがとうございました。`);
   }
   saveDB();
-  send(res, 200, { ok: true, charge: additionalChargeAdminView(charge), order: order ? orderAdminView(order) : null });
+  send(res, 200, { ok: true, charge: additionalChargeAdminView(charge), order: order ? orderAdminView(order, req.adminActor) : null });
 });
 /* 追加請求の決済開始（お客様本人：会員ログイン、または注文番号＋電話番号）。
    金額はサーバー側の請求レコードから取り、クライアント指定は受け付けない。
@@ -8615,8 +8924,10 @@ route('POST', '/api/admin/additional-charges/:id/mark-paid', async (req, res, p)
    決済方法は開始した時点で記録し、途中で切り替えてもその方法で検証できる */
 route('POST', '/api/orders/additional-charges/checkout', async (req, res) => {
   const b = await readBody(req);
+  if (authRateLimited(req, res, 'order-lookup', String(b.number || ''))) return;
   const order = findCustomerOrder(req, b.number, b.phone);
-  if (!order) return send(res, 404, { ok: false, error: '注文が見つかりません。注文番号と電話番号をご確認ください' });
+  if (!order) { authFailRecord(req, 'order-lookup', String(b.number || '')); return send(res, 404, { ok: false, error: '注文が見つかりません。注文番号と電話番号をご確認ください' }); }
+  authFailClear(req, 'order-lookup', String(b.number || ''));
   const charge = ensureAdditionalCharges().find((c) => c.id === String(b.chargeId || '') && c.orderId === order.id);
   if (!charge) return send(res, 404, { ok: false, error: '追加請求が見つかりません' });
   if (charge.status === 'paid') return send(res, 400, { ok: false, error: 'この追加請求はお支払い済みです' });
@@ -8700,8 +9011,14 @@ route('POST', '/api/orders/additional-charges/verify', async (req, res) => {
   if (!order || !charge) {
     return send(res, 404, { ok: false, error: '決済情報が見つかりません' });
   }
+  const orderView = () => {
+    const proof = (b.sessionId && charge.stripeSessionId === b.sessionId)
+      || (b.squareOrderId && charge.squareOrderId === b.squareOrderId)
+      || !!findCustomerOrder(req, b.number, b.phone);
+    return proof ? orderPublic(order) : null;
+  };
   if (charge.status === 'paid') {
-    return send(res, 200, { ok: true, paid: true, charge: additionalChargeCustomerView(charge), order: orderPublic(order) });
+    return send(res, 200, { ok: true, paid: true, charge: additionalChargeCustomerView(charge), order: orderView() });
   }
   try {
     if (charge.payProvider === 'square' || b.provider === 'square') {
@@ -8718,9 +9035,9 @@ route('POST', '/api/orders/additional-charges/verify', async (req, res) => {
         charge.squarePaymentId = check.paymentId;
         grantAdditionalChargePoints(charge, order);
         saveDB();
-        return send(res, 200, { ok: true, paid: true, charge: additionalChargeCustomerView(charge), order: orderPublic(order) });
+        return send(res, 200, { ok: true, paid: true, charge: additionalChargeCustomerView(charge), order: orderView() });
       }
-      return send(res, 200, { ok: true, paid: false, charge: additionalChargeCustomerView(charge), order: orderPublic(order) });
+      return send(res, 200, { ok: true, paid: false, charge: additionalChargeCustomerView(charge), order: orderView() });
     }
     const stripe = stripeClientForKey(stripeKeySource().key);
     if (!stripe) return send(res, 400, { ok: false, error: 'オンライン決済は現在利用できません' });
@@ -8739,9 +9056,9 @@ route('POST', '/api/orders/additional-charges/verify', async (req, res) => {
       charge.stripePaymentIntentId = typeof session.payment_intent === 'string' ? session.payment_intent : null;
       grantAdditionalChargePoints(charge, order);
       saveDB();
-      return send(res, 200, { ok: true, paid: true, charge: additionalChargeCustomerView(charge), order: orderPublic(order) });
+      return send(res, 200, { ok: true, paid: true, charge: additionalChargeCustomerView(charge), order: orderView() });
     }
-    send(res, 200, { ok: true, paid: false, charge: additionalChargeCustomerView(charge), order: orderPublic(order) });
+    send(res, 200, { ok: true, paid: false, charge: additionalChargeCustomerView(charge), order: orderView() });
   } catch (e) {
     send(res, 502, { ok: false, error: '決済の確認に失敗しました：' + e.message });
   }
@@ -8755,32 +9072,39 @@ route('GET', '/api/admin/state', async (req, res) => {
 route('POST', '/api/admin/setup', async (req, res) => {
   if (db.settings.adminPassHash) return send(res, 400, { ok: false, error: 'パスワードは設定済みです' });
   const b = await readBody(req);
-  if (!b.password || String(b.password).length < 4) return send(res, 400, { ok: false, error: '4文字以上のパスワードを設定してください' });
+  if (!b.password || String(b.password).length < 8) return send(res, 400, { ok: false, error: '8文字以上のパスワードを設定してください' });
   db.settings.adminPassHash = hashPassword(b.password); saveDB();
   checkAdminDeviceLogin(req, { role: 'owner', id: 'owner', name: 'オーナー' }, b.deviceId);
   send(res, 200, { ok: true, token: createSession('admin', 'owner') });
 });
 route('POST', '/api/admin/login', async (req, res) => {
   const b = await readBody(req);
+  const loginId = b.staffId ? 'staff:' + String(b.staffId) : 'owner';
+  if (authRateLimited(req, res, 'admin-login', loginId)) return;
   if (b.staffId && maintenanceState().enabled) {
     return send(res, 503, { ok: false, maintenance: true, error: 'メンテナンス中のため、スタッフはログインできません（オーナーのみ）' });
   }
   if (b.staffId) {
     const st = ensureStaffAccounts().find((x) => x.id === b.staffId);
-    if (!st || st.enabled === false || !verifyPassword(b.password || '', st.passHash)) {
+    const staffPassOk = verifyPassword(b.password || '', st ? st.passHash : DUMMY_PASS_HASH);
+    if (!st || st.enabled === false || !staffPassOk) {
+      authFailRecord(req, 'admin-login', loginId);
       logAdminOperation(st ? { role: 'staff', id: st.id, name: st.name } : null, 'POST', '/api/admin/login', 401, 'スタッフログイン失敗');
       return send(res, 401, { ok: false, error: '名前かパスワードが違います' });
     }
+    authFailClear(req, 'admin-login', loginId);
     st.lastLoginAt = new Date().toISOString(); saveDB();
     const actor = { role: 'staff', id: st.id, name: st.name, permissions: staffPermissionsOf(st) };
     const dev = checkAdminDeviceLogin(req, actor, b.deviceId);
     logAdminOperation(actor, 'POST', '/api/admin/login', 200, dev.note);
     return send(res, 200, { ok: true, token: createSession('admin', st.id), actor });
   }
-  if (!verifyPassword(b.password || '', db.settings.adminPassHash)) {
+  if (!verifyPassword(b.password || '', db.settings.adminPassHash || DUMMY_PASS_HASH) || !db.settings.adminPassHash) {
+    authFailRecord(req, 'admin-login', loginId);
     logAdminOperation({ role: 'owner', id: 'owner', name: 'オーナー' }, 'POST', '/api/admin/login', 401, 'ログイン失敗');
     return send(res, 401, { ok: false, error: 'パスワードが違います' });
   }
+  authFailClear(req, 'admin-login', loginId);
   const actor = { role: 'owner', id: 'owner', name: 'オーナー' };
   const dev = checkAdminDeviceLogin(req, actor, b.deviceId);
   logAdminOperation(actor, 'POST', '/api/admin/login', 200, dev.note);
@@ -8793,7 +9117,7 @@ route('GET', '/api/admin/staff', async (req, res) => {
   const logLimit = Math.min(500, Math.max(1, parseInt(q.get('logLimit'), 10) || 100));
   const log = db.adminOperationLog || [];
   send(res, 200, { ok: true, staff: ensureStaffAccounts().map(staffView), log: log.slice(0, logLimit), logTotal: log.length, logLimit,
-    deviceAlerts: adminDeviceAlertsView(), knownDevices: adminKnownDevicesView(), deviceNotify: deviceNotifyStatus(), permissionDefs: STAFF_PERMISSIONS });
+    deviceAlerts: adminDeviceAlertsView(), knownDevices: adminKnownDevicesView(), deviceNotify: deviceNotifyStatus(), permissionDefs: STAFF_PERMISSIONS, ...staffBarcodeStateView() });
 });
 /* 新しい端末ログインの未確認通知を確認済みにする／記録済み端末リセット（オーナーのみ、§151） */
 route('POST', '/api/admin/device-alerts/read', async (req, res) => {
@@ -8820,7 +9144,7 @@ route('POST', '/api/admin/staff', async (req, res) => {
   const b = await readBody(req);
   const name = String(b.name || '').trim().slice(0, 30);
   if (!name) return send(res, 400, { ok: false, error: 'スタッフ名を入力してください' });
-  if (!b.password || String(b.password).length < 4) return send(res, 400, { ok: false, error: 'パスワードは4文字以上で設定してください' });
+  if (!b.password || String(b.password).length < 8) return send(res, 400, { ok: false, error: 'パスワードは8文字以上で設定してください' });
   if (ensureStaffAccounts().some((x) => x.name === name)) return send(res, 400, { ok: false, error: '同じ名前のスタッフがいます' });
   const st = { id: uid(), name, passHash: hashPassword(b.password), enabled: true, createdAt: new Date().toISOString(), lastLoginAt: null,
     permissions: Array.isArray(b.permissions) ? staffPermissionsOf({ permissions: b.permissions }) : STAFF_DEFAULT_PERMISSIONS.slice() };
@@ -8837,7 +9161,7 @@ route('POST', '/api/admin/staff/:id', async (req, res, p) => {
     if (!st.enabled) db.sessions = db.sessions.filter((x) => !(x.kind === 'admin' && x.ownerId === st.id));
   }
   if (b.password !== undefined) {
-    if (!b.password || String(b.password).length < 4) return send(res, 400, { ok: false, error: 'パスワードは4文字以上で設定してください' });
+    if (!b.password || String(b.password).length < 8) return send(res, 400, { ok: false, error: 'パスワードは8文字以上で設定してください' });
     st.passHash = hashPassword(b.password);
     db.sessions = db.sessions.filter((x) => !(x.kind === 'admin' && x.ownerId === st.id));
   }
@@ -8855,6 +9179,115 @@ route('POST', '/api/admin/staff/:id', async (req, res, p) => {
   }
   saveDB();
   send(res, 200, { ok: true, staff: staffView(st) });
+});
+
+/* 店員バーコード（§204）：発行・再発行・無効化はオーナーのみ。
+   コードはオーナーにだけ返し、名札・ラベルはいつでも再印刷できる。
+   名札・ラベルの印刷は画面側でこのコードを使って行う */
+route('POST', '/api/admin/staff/:id/barcode', async (req, res, p) => {
+  if (!needOwner(req, res)) return;
+  const st = ensureStaffAccounts().find((x) => x.id === p.id);
+  if (!st) return send(res, 404, { ok: false, error: 'スタッフが見つかりません' });
+  const b = await readBody(req);
+  if (b.action === 'disable') {
+    st.barcodeCode = null; st.barcodeIssuedAt = null; saveDB();
+    req.adminLogNote = '店員バーコード無効化「' + st.name + '」';
+    return send(res, 200, { ok: true, staff: staffView(st) });
+  }
+  if (b.action !== 'issue') return send(res, 400, { ok: false, error: '操作を指定してください' });
+  if (st.enabled === false) return send(res, 400, { ok: false, error: '無効になっているスタッフには発行できません。先に有効にしてください' });
+  const reissue = !!st.barcodeCode;
+  const code = newStaffBarcode();
+  st.barcodeCode = code;
+  st.barcodeIssuedAt = new Date().toISOString();
+  saveDB();
+  req.adminLogNote = '店員バーコード' + (reissue ? '再発行' : '発行') + '「' + st.name + '」' + (reissue ? '（前のバーコードは使えなくなります）' : '');
+  send(res, 200, { ok: true, code, staff: staffView(st) });
+});
+route('POST', '/api/admin/owner-barcode', async (req, res) => {
+  if (!needOwner(req, res)) return;
+  const b = await readBody(req);
+  if (b.action === 'disable') {
+    db.settings.ownerBarcodeCode = null; db.settings.ownerBarcodeIssuedAt = null; saveDB();
+    req.adminLogNote = 'オーナーの店員バーコード無効化';
+    return send(res, 200, { ok: true, ...staffBarcodeStateView() });
+  }
+  if (b.action !== 'issue') return send(res, 400, { ok: false, error: '操作を指定してください' });
+  const reissue = !!db.settings.ownerBarcodeCode;
+  const code = newStaffBarcode();
+  db.settings.ownerBarcodeCode = code;
+  db.settings.ownerBarcodeIssuedAt = new Date().toISOString();
+  saveDB();
+  req.adminLogNote = 'オーナーの店員バーコード' + (reissue ? '再発行' : '発行') + (reissue ? '（前のバーコードは使えなくなります）' : '');
+  send(res, 200, { ok: true, code, ...staffBarcodeStateView() });
+});
+route('POST', '/api/admin/staff-barcode/settings', async (req, res) => {
+  if (!needOwner(req, res)) return;
+  const b = await readBody(req);
+  if (typeof b.passwordRequired !== 'boolean') return send(res, 400, { ok: false, error: '設定を指定してください' });
+  db.settings.staffBarcodePasswordRequired = b.passwordRequired;
+  saveDB();
+  req.adminLogNote = '店員バーコード切り替えのパスワード入力を' + (b.passwordRequired ? '必須に変更' : '不要に変更');
+  send(res, 200, { ok: true, ...staffBarcodeStateView() });
+});
+/* 店員バーコードで担当を切り替える（§204）。管理ログイン済みの端末でのみ使える。
+   未ログインでは管理画面に入れない。切り替えると新しいセッションを発行し、
+   前のセッションは無効にする（権限がその人のものに切り替わる）。
+   同じ人のバーコードは切り替えなしで担当確認として扱う（レジ担当の記録用） */
+route('POST', '/api/admin/staff-barcode/switch', async (req, res) => {
+  const current = adminActorOf(req);
+  if (!current) {
+    logAdminOperation(null, 'POST', '/api/admin/staff-barcode/switch', 401, '店員バーコード切替を拒否（管理ログインなし）');
+    return send(res, 401, { ok: false, code: 'admin-login-required', error: '店員バーコードだけでは管理画面に入れません。先に管理ログインしてください' });
+  }
+  req.adminActor = current;
+  const b = await readBody(req);
+  const identifier = 'switch:' + current.id;
+  if (authRateLimited(req, res, 'staff-barcode-switch', identifier)) return;
+  const code = normalizeStaffBarcode(b.code);
+  const target = code ? findStaffBarcodeTarget(code) : null;
+  if (!target || (target.role === 'staff' && target.staff.enabled === false)) {
+    authFailRecord(req, 'staff-barcode-switch', identifier);
+    req.adminLogNote = '店員バーコード切替を拒否（使えないバーコード）';
+    return send(res, 403, { ok: false, code: 'staff-barcode-unusable', error: 'この店員バーコードは使えません（無効化・再発行・削除済みの可能性があります）' });
+  }
+  if (maintenanceState().enabled && target.role === 'staff') {
+    req.adminLogNote = '店員バーコード切替を拒否（メンテナンス中）';
+    return send(res, 503, { ok: false, error: 'メンテナンス停止中はスタッフへ切り替えできません。解除はオーナーが行います' });
+  }
+  if (staffBarcodePasswordRequired()) {
+    if (!b.password) {
+      return send(res, 401, { ok: false, code: 'staff-barcode-password-required', targetName: target.name, error: '「' + target.name + '」のパスワードを入力してください' });
+    }
+    if (!verifyPassword(b.password, target.passHash || DUMMY_PASS_HASH) || !target.passHash) {
+      authFailRecord(req, 'staff-barcode-switch', identifier);
+      req.adminLogNote = '店員バーコード切替を拒否（パスワード不一致・「' + target.name + '」）';
+      return send(res, 401, { ok: false, code: 'staff-barcode-password-invalid', targetName: target.name, error: 'パスワードが違います' });
+    }
+  }
+  authFailClear(req, 'staff-barcode-switch', identifier);
+  const actor = target.role === 'owner'
+    ? { role: 'owner', id: 'owner', name: 'オーナー' }
+    : { role: 'staff', id: target.id, name: target.name, permissions: staffPermissionsOf(target.staff) };
+  const same = current.role === actor.role && current.id === actor.id;
+  let token = null;
+  let sessionTokenHash = '';
+  if (same) {
+    const session = getSession(req, 'admin');
+    sessionTokenHash = session ? session.tokenHash : '';
+    req.adminLogNote = '店員バーコード確認「' + actor.name + '」（同じ担当）';
+  } else {
+    const old = getSession(req, 'admin');
+    token = createSession('admin', actor.role === 'owner' ? 'owner' : actor.id);
+    sessionTokenHash = sha256(token);
+    if (old) db.sessions = db.sessions.filter((x) => x.tokenHash !== old.tokenHash);
+    saveDB();
+    req.adminLogNote = '担当切替「' + current.name + '」→「' + actor.name + '」（店員バーコード）';
+  }
+  send(res, 200, {
+    ok: true, token, actor, previousActor: current, switched: !same,
+    handlerToken: issueStaffBarcodeHandlerToken(actor, sessionTokenHash),
+  });
 });
 
 /* メンテナンス停止・解除と緊急の強制ログアウト（オーナーのみ、§162） */
@@ -8903,7 +9336,7 @@ route('POST', '/api/admin/change-password', async (req, res) => {
   if (!needAdmin(req, res)) return;
   const b = await readBody(req);
   if (!verifyPassword(b.currentPassword || '', db.settings.adminPassHash)) return send(res, 401, { ok: false, error: '現在のパスワードが違います' });
-  if (!b.newPassword || String(b.newPassword).length < 4) return send(res, 400, { ok: false, error: '新しいパスワードは4文字以上で設定してください' });
+  if (!b.newPassword || String(b.newPassword).length < 8) return send(res, 400, { ok: false, error: '新しいパスワードは8文字以上で設定してください' });
   db.settings.adminPassHash = hashPassword(b.newPassword); saveDB();
   send(res, 200, { ok: true });
 });
@@ -8915,7 +9348,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   const b = await readBody(req);
   if (!verifyPassword(b.currentPassword || '', db.settings.adminPassHash)) return send(res, 401, { ok: false, error: '現在のパスワードが違います' });
   const wipe = b.wipeData === true;
-  db.settings.adminPassHash = null; db.staffAccounts = []; if (db.settings) db.settings.maintenance = { enabled: false, message: '', since: null }; db.adminOperationLog = []; db.adminKnownDevices = []; db.adminDeviceAlerts = [];
+  db.settings.adminPassHash = null; db.settings.ownerBarcodeCode = null; db.settings.ownerBarcodeIssuedAt = null; db.settings.staffBarcodePasswordRequired = false; db.staffAccounts = []; if (db.settings) db.settings.maintenance = { enabled: false, message: '', since: null }; db.adminOperationLog = []; db.adminKnownDevices = []; db.adminDeviceAlerts = [];
   // Stripe のキーは所有者が変わるため、データ保持モードでも必ず消去する（次の所有者に残さない）
   db.settings.stripeSecretKey = '';
  resetEmailSettings(); // メール通知のAPIキー・設定・送信ログも所有者に紐付くため必ず消去する
@@ -9067,7 +9500,7 @@ route('POST', '/api/admin/clone-reset', async (req, res) => {
     members: inheritMembers ? 0 : db.members.length,
   };
   /* --- 店舗・秘密情報の消去（設定は触らない） --- */
-  s.adminPassHash = null; db.staffAccounts = []; if (db.settings) db.settings.maintenance = { enabled: false, message: '', since: null }; db.adminOperationLog = []; db.adminKnownDevices = []; db.adminDeviceAlerts = []; // 次に開いた方が新しい管理パスワードを設定する（譲渡用リセットと同じ）
+  s.adminPassHash = null; s.ownerBarcodeCode = null; s.ownerBarcodeIssuedAt = null; s.staffBarcodePasswordRequired = false; db.staffAccounts = []; if (db.settings) db.settings.maintenance = { enabled: false, message: '', since: null }; db.adminOperationLog = []; db.adminKnownDevices = []; db.adminDeviceAlerts = []; // 次に開いた方が新しい管理パスワードを設定する（譲渡用リセットと同じ）
   s.stripeSecretKey = '';
   s.stripeTerminalEnabled = false; s.stripeTerminalReaderId = ''; s.stripeTerminalLocationId = '';
   s.paymentProvider = 'stripe'; s.squareAccessToken = ''; s.squareLocationId = '';
@@ -9546,13 +9979,17 @@ route('GET', '/api/admin/overview', async (req, res) => {
   if (!needAdmin(req, res)) return;
   const adminActor = req.adminActor;
   const s = db.settings;
+  /* 注文・会員の個人情報は注文対応か店頭レジの権限があるスタッフだけ
+     （セキュリティ点検）。どちらも無いスタッフには空で返し、画面の土台は保つ。
+     仕入単価は adminProduct 側でスタッフ全員から落とす */
+  const canSeeOrdersMembers = actorHasPerm(adminActor, 'orders') || actorHasPerm(adminActor, 'register');
   send(res, 200, {
     ok: true, actor: adminActor, maintenance: maintenanceState(),
-    products: (() => { const lm = likeCountsMap(); return db.products.map((p) => adminProduct(p, lm)); })(),
+    products: (() => { const lm = likeCountsMap(); return db.products.map((p) => adminProduct(p, lm, adminActor)); })(),
     labelUndo: labelUndoView(),
     markdownUndo: markdownUndoView(),
-    orders: [...db.orders].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(orderAdminView),
-    members: db.members.map(adminMemberView),
+    orders: canSeeOrdersMembers ? [...db.orders].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((o) => orderAdminView(o, adminActor)) : [],
+    members: canSeeOrdersMembers ? db.members.map(adminMemberView) : [],
     settings: {
       shopName: s.shopName, shopIcon: imageUrlOrEmpty(s.shopIcon), headerDisplay: headerDisplay(), taxMode: taxModeOf(s.taxMode), address: s.address, hours: s.hours, phone: s.phone || '', invoiceNumber: s.invoiceNumber || '', legal: s.legal, shipFrom: s.shipFrom,
       originPrefecture: s.originPrefecture || '兵庫県',
@@ -9578,13 +10015,13 @@ route('GET', '/api/admin/overview', async (req, res) => {
       pointRedeemMaxPercent: pointSettingsView().redeemMaxPercent,
       label72295: normalizeLabel72295(s.label72295),
     },
-    shelves: shelfRegistryView(), /* §198 棚・ケース登録（管理のみ） */
+    shelves: actorHasPerm(adminActor, 'products') ? shelfRegistryView() : [], /* §198 棚・ケース登録（商品権限のみ） */
     rankTiers: rankTiersView(),
     deliveryMethods: (s.deliveryMethods || []).map(deliveryMethodPublic),
     areas: AREA_NAMES, prefectures: PREFECTURES,
     statuses: ORDER_STATUSES, stripeEnabled: onlinePaymentEnabled(), paymentEnabled: onlinePaymentEnabled(), paymentProvider: paymentProvider(),
-    inquiryUnreadCount: inquiryAdminUnreadCount(), // 管理メニューの未読バッジ用
-    messageUnreadCount: inquiryAdminUnreadCount(),
+    inquiryUnreadCount: actorHasPerm(adminActor, 'messages') ? inquiryAdminUnreadCount() : 0, // 管理メニューの未読バッジ用
+    messageUnreadCount: actorHasPerm(adminActor, 'messages') ? inquiryAdminUnreadCount() : 0,
   });
 });
 /* 会員番号で会員を検索する（店舗管理のみ。完全一致・前方一致）。
@@ -9592,6 +10029,9 @@ route('GET', '/api/admin/overview', async (req, res) => {
    管理画面のお客様一覧の検索欄からそのまま使える。公開側に会員番号の照会口は無い */
 route('GET', '/api/admin/members/search', async (req, res) => {
   if (!needAdmin(req, res)) return;
+  if (!['orders', 'register', 'points'].some((k) => actorHasPerm(req.adminActor, k))) {
+    return send(res, 403, { ok: false, error: 'この操作はあなたの権限ではできません（オーナーに確認してください）' });
+  }
   const q = normalizeMemberNumberQuery(new URL(req.url, 'http://localhost').searchParams.get('q'));
   const members = db.members
     .filter((m) => !q || normalizeMemberNumberQuery(m.memberNumber).startsWith(q))
@@ -9601,6 +10041,9 @@ route('GET', '/api/admin/members/search', async (req, res) => {
 /* 会員詳細＋ポイント残高・履歴（店舗管理のみ。会員証バーコードを読み取った後の画面用） */
 route('GET', '/api/admin/members/:id/points', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
+  if (!['orders', 'register', 'points'].some((k) => actorHasPerm(req.adminActor, k))) {
+    return send(res, 403, { ok: false, error: 'この操作はあなたの権限ではできません（オーナーに確認してください）' });
+  }
   const m = db.members.find((x) => x.id === p.id);
   if (!m) return send(res, 404, { ok: false, error: '会員が見つかりません' });
   send(res, 200, {
@@ -9711,7 +10154,7 @@ route('GET', '/api/admin/scan', async (req, res) => {
     if (!canScan('register')) return scanForbidden('店頭レジ・現金');
     const found = findProductByBarcode(code);
     if (!found) return send(res, 404, { ok: false, type: 'product', code, error: `商品バーコード「${code}」の商品は見つかりませんでした` });
-    return send(res, 200, { ok: true, type: 'product', code, product: adminProduct(found.prod),
+    return send(res, 200, { ok: true, type: 'product', code, product: adminProduct(found.prod, null, req.adminActor),
       variantId: found.variant ? found.variant.id : '', variantName: found.variant ? (found.variant.name || '') : '' });
   }
   if (code.startsWith('M')) {
@@ -9772,7 +10215,7 @@ function normalizeRegisterPriceAdjustment(raw, originalUnitPrice, itemName) {
   if (unitPrice === originalUnitPrice) return null; /* 変更なしは記録しない */
   return { type, value, originalUnitPrice, unitPrice, discountPerUnit: originalUnitPrice - unitPrice };
 }
-function prepareRegisterSale(b, actor) {
+function prepareRegisterSale(b, actor, req) {
   if (!Array.isArray(b.items) || !b.items.length) return { errorStatus: 400, error: '商品が読み取られていません' };
   // 明細を商品＋状態ごとに合算する（同じ状態を複数回読み取った分・重複行をまとめる。
   // 状態が違えば価格・在庫が違うため別明細にする。バーコードは状態を特定する）
@@ -9837,7 +10280,7 @@ function prepareRegisterSale(b, actor) {
     name: orderItemName(prod, variant), qty,
     originalUnitPrice: prod.pointsOnly ? 0 : variantEffectivePrice(variant),
     unitPrice: prod.pointsOnly ? 0 : (priceAdjustment ? priceAdjustment.unitPrice : variantEffectivePrice(variant)),
-    priceAdjustment: priceAdjustment || null, image: prod.image || '',
+    priceAdjustment: priceAdjustment || null, image: imageUrlOrEmpty(prod.image),
     taxMode: prod.pointsOnly ? 'incl' : effectiveTaxMode(prod, siteTaxMode),
     storeOnly: !!prod.storeOnly, // §179 店頭専用商品の明細（売上記録・台帳印刷で分かるように）
     amountOnly: !!prod.amountOnly, // §202 金額バーコードの明細（在庫を減らさない）
@@ -9866,7 +10309,11 @@ function prepareRegisterSale(b, actor) {
   const hasExcl = items.some((it) => it.taxMode === 'excl');
   const hasIncl = items.some((it) => it.taxMode !== 'excl');
   const taxMode = !hasExcl ? 'incl' : (!hasIncl ? 'excl' : 'mixed');
+  /* §204 レジ担当：店員バーコード読み取りで確認された人だけを担当として記録する。
+     読み取り忘れ（確認トークンなし）は会計を止めず、担当者未記録として残す */
+  const registerHandler = req ? staffBarcodeHandlerFromToken(b.handlerToken, actor, req) : null;
   return { member, items, subtotal, originalSubtotal, registerPriceAdjustmentTotal,
+    registerHandler, checkoutActor: actor ? { role: actor.role, id: actor.id, name: actor.name } : null,
     priceAdjustedBy: adjustedItems.length && actor ? { role: actor.role, id: actor.id, name: actor.name } : null,
     priceAdjustmentLogNote: adjustedItems.length
       ? 'レジ価格変更 ' + adjustedItems.length + '明細 ' + (registerPriceAdjustmentTotal >= 0 ? '-' : '+')
@@ -9915,6 +10362,7 @@ function finalizeRegisterSale(prep, paymentMethod, paymentIds) {
     subtotal: prep.subtotal, originalSubtotal: prep.originalSubtotal,
     registerPriceAdjustmentTotal: prep.registerPriceAdjustmentTotal,
     priceAdjustedBy: prep.priceAdjustedBy || null,
+    registerHandler: prep.registerHandler ? { role: prep.registerHandler.role, id: prep.registerHandler.id, name: prep.registerHandler.name, confirmedAt: prep.registerHandler.confirmedAt } : null, /* §204 担当者（読み取り忘れは null＝担当者未記録） */
     shippingFee: 0, packingFee: 0, packingBreakdown: null,
     taxMode: prep.taxMode, taxableBase: prep.taxableBase,
     taxAmount: prep.taxAmount, total: prep.total,
@@ -9968,6 +10416,7 @@ function finalizeRegisterSale(prep, paymentMethod, paymentIds) {
   linkOrderPaid(order); linkPushOrderStock(order);
   // 店頭販売で売り切れて満たせなくなった未払い注文は強制キャンセルする
   cancelUnfulfillableUnpaidOrders(order.id);
+  consumeStaffBarcodeHandler(prep.registerHandler); /* §204 担当確認は会計1回分で使い切る */
   saveDB();
   return {
     order,
@@ -9981,12 +10430,14 @@ route('POST', '/api/admin/register/sale', async (req, res) => {
   const b = await readBody(req);
   const paymentMethod = b.paymentMethod === undefined ? '現金' : String(b.paymentMethod);
   if (!STORE_PAYMENT_METHODS.includes(paymentMethod)) return send(res, 400, { ok: false, error: '支払い方法が不正です' });
-  const prep = prepareRegisterSale(b, req.adminActor);
+  const prep = prepareRegisterSale(b, req.adminActor, req);
   if (prep.error) return send(res, prep.errorStatus || 400, { ok: false, error: prep.error });
-  if (prep.priceAdjustmentLogNote) req.adminLogNote = prep.priceAdjustmentLogNote;
   const done = finalizeRegisterSale(prep, paymentMethod, null);
   if (done.error) return send(res, 400, { ok: false, error: done.error });
-  send(res, 200, { ok: true, order: orderAdminView(done.order), member: done.member, points: done.points, drawerKickQueued: !!done.drawerKickQueued, cashDenominationPrompt: !!done.cashDenominationPrompt, cashSaleAmount: done.cashSaleAmount });
+  req.adminLogNote = '店頭レジ会計 ' + done.order.number + ' ' + yen(done.order.total).toLocaleString('ja-JP') + '円（' + paymentMethod + '）担当：'
+    + (done.order.registerHandler ? done.order.registerHandler.name : '担当者未記録')
+    + (prep.priceAdjustmentLogNote ? '／' + prep.priceAdjustmentLogNote : '');
+  send(res, 200, { ok: true, order: orderAdminView(done.order, req.adminActor), member: done.member, points: done.points, drawerKickQueued: !!done.drawerKickQueued, cashDenominationPrompt: !!done.cashDenominationPrompt, cashSaleAmount: done.cashSaleAmount });
 });
 /* ---- Stripe Terminal（店頭カード決済・Reader S700等のサーバー主導型） ----
    店頭レジの合計金額で PaymentIntent（card_present）を作成し、登録済みリーダーへ
@@ -10041,6 +10492,9 @@ async function refreshSquareTerminalCheckout(c) {
         return c;
       }
       c.order = done.order; c.member = done.member; c.points = done.points;
+      logAdminOperation(c.prep.checkoutActor || null, 'POST', '/api/admin/register/terminal/checkout', 200,
+        '店頭レジ会計 ' + done.order.number + ' ' + yen(done.order.total).toLocaleString('ja-JP') + '円（カード端末）担当：'
+        + (done.order.registerHandler ? done.order.registerHandler.name : '担当者未記録'));
     }
     c.status = 'succeeded'; c.message = '';
     return c;
@@ -10087,6 +10541,9 @@ async function refreshTerminalCheckout(c) {
         return c;
       }
       c.order = done.order; c.member = done.member; c.points = done.points;
+      logAdminOperation(c.prep.checkoutActor || null, 'POST', '/api/admin/register/terminal/checkout', 200,
+        '店頭レジ会計 ' + done.order.number + ' ' + yen(done.order.total).toLocaleString('ja-JP') + '円（カード端末）担当：'
+        + (done.order.registerHandler ? done.order.registerHandler.name : '担当者未記録'));
     }
     c.status = 'succeeded'; c.message = '';
     return c;
@@ -10136,9 +10593,11 @@ route('POST', '/api/admin/register/terminal/checkout', async (req, res) => {
       ? 'Square Terminalが設定されていません。店舗情報のSquare設定で、Terminalを有効にして端末をペアリングしてください'
       : 'Stripe Terminalが設定されていません。店舗情報のStripe設定で、Terminalを有効にしてリーダーを登録してください' });
   }
-  const prep = prepareRegisterSale(b, req.adminActor);
+  const prep = prepareRegisterSale(b, req.adminActor, req);
   if (prep.error) return send(res, prep.errorStatus || 400, { ok: false, error: prep.error });
-  if (prep.priceAdjustmentLogNote) req.adminLogNote = prep.priceAdjustmentLogNote;
+  req.adminLogNote = '店頭レジ カード会計開始 ' + yen(prep.total).toLocaleString('ja-JP') + '円 担当：'
+    + (prep.registerHandler ? prep.registerHandler.name : '担当者未記録')
+    + (prep.priceAdjustmentLogNote ? '／' + prep.priceAdjustmentLogNote : '');
   const minAmount = provider === 'square' ? 1 : TERMINAL_MIN_AMOUNT;
   if (prep.total < minAmount) {
     return send(res, 400, { ok: false, error: `${paymentProviderName(provider)} Terminalの最低請求額は${minAmount}円です（合計 ${prep.total} 円）。現金など他の支払い方法をお使いください` });
@@ -10300,7 +10759,7 @@ route('POST', '/api/admin/register/sale/:id/void', async (req, res, p) => {
   linkOrderReversed(o); linkPushOrderStock(o);
   saveDB();
   send(res, 200, {
-    ok: true, order: orderAdminView(o), pointsReversed,
+    ok: true, order: orderAdminView(o, req.adminActor), pointsReversed,
     refunded: !!(o.stripeRefundId || o.squareRefundId), stripeRefundId: o.stripeRefundId || null, squareRefundId: o.squareRefundId || null,
     member: member ? adminMemberView(member) : null,
     balance: member ? pointBalanceOf(member.id) : null,
@@ -10465,7 +10924,7 @@ route('POST', '/api/admin/products', async (req, res) => {
   ensureProductVariants(p); // 先頭状態のバーコードが商品バーコードになる
   if (p.amountOnly) { for (const v of p.variants) v.stock = 0; p.stock = 0; syncProductAggregates(p); }
   db.products.push(p); saveDB();
-  send(res, 200, { ok: true, product: adminProduct(p) });
+  send(res, 200, { ok: true, product: adminProduct(p, null, req.adminActor) });
 });
 /* §202 金額バーコードの発行（100円・500円・1000円など金額だけ）。
    店頭専用商品（§179）の仕組みを使い、amountOnly で在庫管理から外す。
@@ -10483,7 +10942,7 @@ route('POST', '/api/admin/products/amount-barcodes', async (req, res) => {
   const products = [], created = [], existing = [];
   for (const amount of amounts) {
     const found = (db.products || []).find((x) => x.amountOnly && effectivePrice(x) === amount);
-    if (found) { products.push(adminProduct(found)); existing.push(amount); continue; }
+    if (found) { products.push(adminProduct(found, null, req.adminActor)); existing.push(amount); continue; }
     const p = productFromBody({
       name: amount.toLocaleString('ja-JP') + '円', category: '金額バーコード',
       variants: [{ name: '', price: amount, salePrice: null, stock: 0 }],
@@ -10501,7 +10960,7 @@ route('POST', '/api/admin/products/amount-barcodes', async (req, res) => {
     for (const v of p.variants) v.stock = 0;
     p.stock = 0; syncProductAggregates(p);
     db.products.push(p);
-    products.push(adminProduct(p)); created.push(amount);
+    products.push(adminProduct(p, null, req.adminActor)); created.push(amount);
   }
   saveDB();
   send(res, 200, { ok: true, products, created, existing });
@@ -10545,7 +11004,7 @@ route('PUT', '/api/admin/products/:id', async (req, res, p) => {
   cancelUnfulfillableUnpaidOrders(null);
   saveDB();
   linkPushStock(prod);
-  send(res, 200, { ok: true, product: adminProduct(prod) });
+  send(res, 200, { ok: true, product: adminProduct(prod, null, req.adminActor) });
 });
 route('DELETE', '/api/admin/products/:id', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
@@ -10627,15 +11086,14 @@ route('POST', '/api/admin/products/:id/image', async (req, res, p) => {
   const prod = db.products.find((x) => x.id === p.id);
   if (!prod) return send(res, 404, { ok: false, error: '商品が見つかりません' });
   const b = await readBody(req);
-  const m = /^data:image\/(jpeg|png);base64,(.+)$/.exec(b.data || '');
-  if (!m) return send(res, 400, { ok: false, error: 'JPEG/PNG画像が必要です' });
-  const ext = m[1] === 'jpeg' ? 'jpg' : 'png';
-  const fname = `product-${prod.id}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${ext}`;
-  fs.writeFileSync(path.join(UPLOAD_DIR, fname), Buffer.from(m[2], 'base64'));
+  const parsed = parseImageData(b.data, 10 * 1024 * 1024, false);
+  if (!parsed) return send(res, 400, { ok: false, error: 'JPEG/PNG画像が必要です（10MBまで）' });
+  const fname = `product-${prod.id}-${Date.now()}-${crypto.randomBytes(8).toString('hex')}.${parsed.ext}`;
+  fs.writeFileSync(path.join(UPLOAD_DIR, fname), parsed.buf);
   deleteUploadFile(prod.image);
   prod.image = '/uploads/' + fname;
   saveDB();
-  send(res, 200, { ok: true, url: prod.image, product: adminProduct(prod) });
+  send(res, 200, { ok: true, url: prod.image, product: adminProduct(prod, null, req.adminActor) });
 });
 route('DELETE', '/api/admin/products/:id/image', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
@@ -10644,7 +11102,7 @@ route('DELETE', '/api/admin/products/:id/image', async (req, res, p) => {
   deleteUploadFile(prod.image);
   prod.image = '';
   saveDB();
-  send(res, 200, { ok: true, product: adminProduct(prod) });
+  send(res, 200, { ok: true, product: adminProduct(prod, null, req.adminActor) });
 });
 /* ---- 一括値下げ・セール解除・インライン価格変更（店舗管理のみ） ----
    値下げは通常価格（price）を変えず、セール価格（salePrice）にだけ入れる。
@@ -10746,7 +11204,7 @@ route('POST', '/api/admin/products/markdown', async (req, res) => {
   if (db.markdownHistory.length > 20) db.markdownHistory = db.markdownHistory.slice(-20);
   saveDB();
   send(res, 200, { ok: true, label, count: items.length, items, skipped,
-    products: items.map((it) => adminProduct(db.products.find((x) => x.id === it.id))),
+    products: items.map((it) => adminProduct(db.products.find((x) => x.id === it.id), null, req.adminActor)),
     markdownUndo: markdownUndoView() });
 });
 /* 直前の一括値下げ・セール解除を取り消す（変更後に手で直した商品は上書きしない） */
@@ -10780,7 +11238,7 @@ route('POST', '/api/admin/products/markdown/undo', async (req, res) => {
   }
   saveDB();
   send(res, 200, { ok: true, label: h.label || '', count: updated.length, skipped,
-    products: updated.map((p) => adminProduct(p)), markdownUndo: markdownUndoView() });
+    products: updated.map((p) => adminProduct(p, null, req.adminActor)), markdownUndo: markdownUndoView() });
 });
 /* 商品一覧からのインライン価格変更（通常価格＋セール価格だけを保存する） */
 route('POST', '/api/admin/products/:id/price', async (req, res, p) => {
@@ -10820,7 +11278,7 @@ route('POST', '/api/admin/products/:id/price', async (req, res, p) => {
   }
   if (effectivePrice(prod) !== before) recordPriceChange(prod, '価格を変更', before, effectivePrice(prod));
   saveDB();
-  send(res, 200, { ok: true, product: adminProduct(prod) });
+  send(res, 200, { ok: true, product: adminProduct(prod, null, req.adminActor) });
 });
 /* §189 在庫欄：在庫数だけをその場で変更する（状態ごと）。
    オリパ・福袋は残り口数と連動するためここでは変えられない */
@@ -10843,7 +11301,7 @@ route('POST', '/api/admin/products/:id/stock', async (req, res, p) => {
   cancelUnfulfillableUnpaidOrders(null);
   saveDB();
   linkPushStock(prod);
-  send(res, 200, { ok: true, product: adminProduct(prod) });
+  send(res, 200, { ok: true, product: adminProduct(prod, null, req.adminActor) });
 });
 /* ---- レシート保管 API（仕入／備品／送料・店舗管理のみ） ---- */
 route('GET', '/api/admin/purchase-receipts', async (req, res) => {
@@ -10995,7 +11453,7 @@ function sendReceiptImage(req, res, receiptId, index) {
   if (!fs.existsSync(f)) return send(res, 404, { ok: false, error: 'レシート画像が見つかりません' });
   const ext = path.extname(fname).toLowerCase();
   const type = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
-  res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'private, no-store' });
+  res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox" });
   fs.createReadStream(f).pipe(res);
 }
 route('GET', '/api/admin/purchase-receipts/:id/images/:index', async (req, res, p) => {
@@ -11155,7 +11613,7 @@ route('POST', '/api/admin/orders/:id/status', async (req, res, p) => {
     return send(res, 400, {
       ok: false, cancelled: true,
       error: '売り切れのため、この注文は自動的にキャンセルとなりました。入金を受け取っている場合は返金対応をお願いします',
-      order: orderAdminView(o),
+      order: orderAdminView(o, req.adminActor),
     });
   }
   if (markingPaid && o.status === 'キャンセル' && !isAuctionOrder(o) && orderStockShortage(o)) {
@@ -11257,43 +11715,34 @@ route('POST', '/api/admin/orders/:id/packed', async (req, res, p) => {
   // 既に梱包済みの注文へ再度付けても、最初の日時を上書きしない
   o.packedAt = b.packed ? (o.packedAt || new Date().toISOString()) : null;
   saveDB();
-  send(res, 200, { ok: true, order: orderAdminView(o) });
+  send(res, 200, { ok: true, order: orderAdminView(o, req.adminActor) });
 });
 /* 店舗アイコン（店名の横に表示する画像）：管理画面から設定・差し替え・削除できる。
    未設定（空文字）のときはお客様画面に何も表示しない（従来どおり店名のみ） */
 route('POST', '/api/admin/shop-icon', async (req, res) => {
   if (!needAdmin(req, res)) return;
   const b = await readBody(req);
-  const m = /^data:image\/(jpeg|png);base64,(.+)$/.exec(b.data || '');
-  if (!m) return send(res, 400, { ok: false, error: 'JPEG/PNG画像が必要です' });
-  const buf = Buffer.from(m[2], 'base64');
-  if (!buf.length || buf.length > 5 * 1024 * 1024) return send(res, 400, { ok: false, error: '画像サイズが大きすぎます（5MBまで）' });
-  const ext = m[1] === 'jpeg' ? 'jpg' : 'png';
-  const fname = `shop-icon-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${ext}`;
-  fs.writeFileSync(path.join(UPLOAD_DIR, fname), buf);
+  const parsed = parseImageData(b.data, 5 * 1024 * 1024, false);
+  if (!parsed) return send(res, 400, { ok: false, error: 'JPEG/PNG画像が必要です（5MBまで）' });
+  const fname = `shop-icon-${Date.now()}-${crypto.randomBytes(8).toString('hex')}.${parsed.ext}`;
+  fs.writeFileSync(path.join(UPLOAD_DIR, fname), parsed.buf);
   deleteUploadFile(db.settings.shopIcon);
   db.settings.shopIcon = '/uploads/' + fname;
   /* ホーム画面用正方形版（白背景512×512PNG、管理画面が生成）。不正・未送信なら正方形版なし */
   deleteUploadFile(db.settings.shopIconSquare); db.settings.shopIconSquare = '';
-  const sm = /^data:image\/png;base64,(.+)$/.exec(b.squareData || '');
-  if (sm) {
-    const sbuf = Buffer.from(sm[1], 'base64');
-    if (sbuf.length && sbuf.length <= 5 * 1024 * 1024) {
-      const sfname = `shop-icon-square-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.png`;
-      fs.writeFileSync(path.join(UPLOAD_DIR, sfname), sbuf);
-      db.settings.shopIconSquare = '/uploads/' + sfname;
-    }
+  const square = parseImageData(b.squareData, 5 * 1024 * 1024, false);
+  if (square && square.ext === 'png') {
+    const sfname = `shop-icon-square-${Date.now()}-${crypto.randomBytes(8).toString('hex')}.png`;
+    fs.writeFileSync(path.join(UPLOAD_DIR, sfname), square.buf);
+    db.settings.shopIconSquare = '/uploads/' + sfname;
   }
   /* 管理画面ホーム画面用正方形版（ロゴ＋下部「管理」帯、管理画面が生成） */
   deleteUploadFile(db.settings.shopIconSquareAdmin); db.settings.shopIconSquareAdmin = '';
-  const am = /^data:image\/png;base64,(.+)$/.exec(b.squareAdminData || '');
-  if (am) {
-    const abuf = Buffer.from(am[1], 'base64');
-    if (abuf.length && abuf.length <= 5 * 1024 * 1024) {
-      const afname = `shop-icon-square-admin-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.png`;
-      fs.writeFileSync(path.join(UPLOAD_DIR, afname), abuf);
-      db.settings.shopIconSquareAdmin = '/uploads/' + afname;
-    }
+  const squareAdmin = parseImageData(b.squareAdminData, 5 * 1024 * 1024, false);
+  if (squareAdmin && squareAdmin.ext === 'png') {
+    const afname = `shop-icon-square-admin-${Date.now()}-${crypto.randomBytes(8).toString('hex')}.png`;
+    fs.writeFileSync(path.join(UPLOAD_DIR, afname), squareAdmin.buf);
+    db.settings.shopIconSquareAdmin = '/uploads/' + afname;
   }
   saveDB();
   send(res, 200, { ok: true, url: db.settings.shopIcon });
@@ -11508,13 +11957,10 @@ route('POST', '/api/admin/rank-tiers/:id/icon', async (req, res, p) => {
   const tier = db.rankTiers.find((t) => t.id === p.id);
   if (!tier) return send(res, 404, { ok: false, error: 'ランクが見つかりません' });
   const b = await readBody(req);
-  const m = /^data:image\/(jpeg|png);base64,(.+)$/.exec(b.data || '');
-  if (!m) return send(res, 400, { ok: false, error: 'JPEG/PNG画像が必要です' });
-  const buf = Buffer.from(m[2], 'base64');
-  if (!buf.length || buf.length > 5 * 1024 * 1024) return send(res, 400, { ok: false, error: '画像サイズが大きすぎます（5MBまで）' });
-  const ext = m[1] === 'jpeg' ? 'jpg' : 'png';
-  const fname = `rank-icon-${p.id}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${ext}`;
-  fs.writeFileSync(path.join(UPLOAD_DIR, fname), buf);
+  const parsed = parseImageData(b.data, 5 * 1024 * 1024, false);
+  if (!parsed) return send(res, 400, { ok: false, error: 'JPEG/PNG画像が必要です（5MBまで）' });
+  const fname = `rank-icon-${String(p.id).replace(/[^A-Za-z0-9_-]/g, '-')}-${Date.now()}-${crypto.randomBytes(8).toString('hex')}.${parsed.ext}`;
+  fs.writeFileSync(path.join(UPLOAD_DIR, fname), parsed.buf);
   deleteUploadFile(tier.icon);
   tier.icon = '/uploads/' + fname;
   saveDB();
@@ -11684,6 +12130,7 @@ function auctionAdmin(a) {
   };
   return {
     ...a,
+    image: imageUrlOrEmpty(a.image),
     bids: (a.bids || []).map((b) => ({ ...b, nickname: nickOf(b) })),
     status: auctionStatus(a),
     currentPrice: auctionCurrentPrice(a),
@@ -11779,7 +12226,7 @@ route('POST', '/api/admin/auctions/:id/relist', async (req, res, p) => {
   if (auctionActiveOrder(src)) return send(res, 400, { ok: false, error: '落札分の注文が作成されているため再出品できません' });
   const now = Date.now();
   const a = {
-    id: uid(), title: src.title, description: src.description || '', image: src.image || '',
+    id: uid(), title: src.title, description: src.description || '', image: imageUrlOrEmpty(src.image),
     startPrice: yen(src.startPrice), buyNowPrice: yen(src.buyNowPrice), increment: yen(src.increment) || 100,
     startsAt: new Date(now).toISOString(), endsAt: new Date(now + 3 * 24 * 60 * 60 * 1000).toISOString(),
     bids: [], winnerId: null, prizeProductId: null, orderId: null, finalizedAt: null,
@@ -11813,11 +12260,10 @@ route('POST', '/api/admin/auctions/:id/image', async (req, res, p) => {
   const a = db.auctions.find((x) => x.id === p.id);
   if (!a) return send(res, 404, { ok: false, error: 'オークションが見つかりません' });
   const b = await readBody(req);
-  const m = /^data:image\/(jpeg|png);base64,(.+)$/.exec(b.data || '');
-  if (!m) return send(res, 400, { ok: false, error: 'JPEG/PNG画像が必要です' });
-  const ext = m[1] === 'jpeg' ? 'jpg' : 'png';
-  const fname = `auction-${a.id}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${ext}`;
-  fs.writeFileSync(path.join(UPLOAD_DIR, fname), Buffer.from(m[2], 'base64'));
+  const parsed = parseImageData(b.data, 10 * 1024 * 1024, false);
+  if (!parsed) return send(res, 400, { ok: false, error: 'JPEG/PNG画像が必要です（10MBまで）' });
+  const fname = `auction-${a.id}-${Date.now()}-${crypto.randomBytes(8).toString('hex')}.${parsed.ext}`;
+  fs.writeFileSync(path.join(UPLOAD_DIR, fname), parsed.buf);
   deleteUploadFile(a.image);
   a.image = '/uploads/' + fname;
   saveDB();
@@ -11937,11 +12383,10 @@ route('POST', '/api/admin/lotteries/:id/image', async (req, res, p) => {
   const l = ensureLotteries().find((x) => x.id === p.id);
   if (!l) return send(res, 404, { ok: false, error: '抽選が見つかりません' });
   const b = await readBody(req);
-  const m = /^data:image\/(jpeg|png);base64,(.+)$/.exec(b.data || '');
-  if (!m) return send(res, 400, { ok: false, error: 'JPEG/PNG画像が必要です' });
-  const ext = m[1] === 'jpeg' ? 'jpg' : 'png';
-  const fname = `lottery-${l.id}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${ext}`;
-  fs.writeFileSync(path.join(UPLOAD_DIR, fname), Buffer.from(m[2], 'base64'));
+  const parsed = parseImageData(b.data, 10 * 1024 * 1024, false);
+  if (!parsed) return send(res, 400, { ok: false, error: 'JPEG/PNG画像が必要です（10MBまで）' });
+  const fname = `lottery-${l.id}-${Date.now()}-${crypto.randomBytes(8).toString('hex')}.${parsed.ext}`;
+  fs.writeFileSync(path.join(UPLOAD_DIR, fname), parsed.buf);
   deleteLotteryImageFile(l);
   l.image = '/uploads/' + fname;
   saveDB();
@@ -12411,14 +12856,14 @@ route('DELETE', '/cloudprnt/:role/:token', async (req, res, p) => {
    トークンを含むため管理ログイン必須。公開API・お客様画面には出さない */
 route('GET', '/api/admin/cloudprnt', async (req, res) => {
   if (!needAdmin(req, res)) return;
-  send(res, 200, { ok: true, ...cloudPrntAdminView() });
+  send(res, 200, { ok: true, ...cloudPrntAdminView(req.adminActor) });
 });
 route('PUT', '/api/admin/cloudprnt', async (req, res) => {
   if (!needAdmin(req, res)) return;
   const b = await readBody(req);
   ensureCloudPrnt();
   if (typeof b.drawerKickOnCashSale === 'boolean') db.settings.cloudPrnt.drawerKickOnCashSale = b.drawerKickOnCashSale;
-  if (b.role === undefined && typeof b.drawerKickOnCashSale === 'boolean') { saveDB(); return send(res, 200, { ok: true, ...cloudPrntAdminView() }); }
+  if (b.role === undefined && typeof b.drawerKickOnCashSale === 'boolean') { saveDB(); return send(res, 200, { ok: true, ...cloudPrntAdminView(req.adminActor) }); }
   const r = cloudPrntRole(b.role);
   if (!r) return send(res, 400, { ok: false, error: 'プリンターの種類が不正です' });
   if (b.enabled !== undefined) {
@@ -12427,7 +12872,7 @@ route('PUT', '/api/admin/cloudprnt', async (req, res) => {
     if (r.enabled && !r.token) r.token = crypto.randomBytes(24).toString('hex');
   }
   saveDB();
-  send(res, 200, { ok: true, ...cloudPrntAdminView() });
+  send(res, 200, { ok: true, ...cloudPrntAdminView(req.adminActor) });
 });
 route('POST', '/api/admin/cloudprnt/:role/regenerate-token', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
@@ -12436,7 +12881,7 @@ route('POST', '/api/admin/cloudprnt/:role/regenerate-token', async (req, res, p)
   // 再発行すると旧URLは即座に使えなくなる（プリンター側の設定変更が必要）
   r.token = crypto.randomBytes(24).toString('hex');
   saveDB();
-  send(res, 200, { ok: true, ...cloudPrntAdminView() });
+  send(res, 200, { ok: true, ...cloudPrntAdminView(req.adminActor) });
 });
 route('POST', '/api/admin/cloudprnt/:role/test-print', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
@@ -12445,7 +12890,7 @@ route('POST', '/api/admin/cloudprnt/:role/test-print', async (req, res, p) => {
   if (!r.enabled) return send(res, 400, { ok: false, error: 'プリンターが無効です。先に有効にして、表示されたURLをプリンターに設定してください' });
   const built = buildCloudPrntTest(p.role);
   const job = enqueuePrintJob(p.role, 'test', 'テスト印刷（' + (p.role === 'label' ? 'ラベル' : 'レシート') + '）', built.buffer, built.textPreview);
-  send(res, 200, { ok: true, job: printJobView(job), ...cloudPrntAdminView() });
+  send(res, 200, { ok: true, job: printJobView(job), ...cloudPrntAdminView(req.adminActor) });
 });
 
 /* レジを開く（テスト／手動）：レシートプリンターに繋いだドロアへ駆動コマンドを送る */
@@ -12454,7 +12899,7 @@ route('POST', '/api/admin/cloudprnt/open-drawer', async (req, res) => {
   ensureCloudPrnt();
   if (!db.settings.cloudPrnt.receipt.enabled) return send(res, 400, { ok: false, error: 'レシートプリンターが有効になっていません。先に有効化してください' });
   const job = enqueueDrawerKick('レジを開く（手動）');
-  send(res, 200, { ok: true, job: printJobView(job), queued: 1, ...cloudPrntAdminView() });
+  send(res, 200, { ok: true, job: printJobView(job), queued: 1, ...cloudPrntAdminView(req.adminActor) });
 });
 
 /* ---- レジ現金の金種記録API（§131・店舗管理のみ） ---- */
@@ -12550,7 +12995,7 @@ route('POST', '/api/admin/cloudprnt/jobs/:id/cancel', async (req, res, p) => {
   job.status = 'cancelled';
   job.completedAt = new Date().toISOString();
   saveDB();
-  send(res, 200, { ok: true, job: printJobView(job), ...cloudPrntAdminView() });
+  send(res, 200, { ok: true, job: printJobView(job), ...cloudPrntAdminView(req.adminActor) });
 });
 route('POST', '/api/admin/cloudprnt/jobs/:id/reprint', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
@@ -12560,7 +13005,7 @@ route('POST', '/api/admin/cloudprnt/jobs/:id/reprint', async (req, res, p) => {
   const r = cloudPrntRole(src.role);
   if (!r || !r.enabled) return send(res, 400, { ok: false, error: '対象のプリンターが無効です。有効にしてから再印刷してください' });
   const job = enqueuePrintJob(src.role, src.kind, src.title, Buffer.from(src.contentB64 || '', 'base64'), src.textPreview);
-  send(res, 200, { ok: true, job: printJobView(job), ...cloudPrntAdminView() });
+  send(res, 200, { ok: true, job: printJobView(job), ...cloudPrntAdminView(req.adminActor) });
 });
 /* 注文のレシート／領収書をレシートプリンターへ送る（店舗管理のみ）。
    領収書は支払い済み・キャンセル以外の注文だけ（A4領収書と同じ条件） */
@@ -12592,7 +13037,7 @@ route('POST', '/api/admin/cloudprnt/print-order', async (req, res) => {
   // jobs は管理画面のジョブ一覧（全件）として cloudPrntAdminView のものを残し、
   // 今回投入した分は queuedJobs（お客様用→店用控えの順）と count で返す
   send(res, 200, {
-    ok: true, ...cloudPrntAdminView(),
+    ok: true, ...cloudPrntAdminView(req.adminActor),
     job: jobs.length ? printJobView(jobs[0]) : null,
     queuedJobs: jobs.map(printJobView), count: jobs.length, storeCopy,
   });
@@ -12646,7 +13091,7 @@ route('POST', '/api/admin/cloudprnt/print-labels', async (req, res) => {
   if (!jobs.length) return send(res, 400, { ok: false, error: 'バーコードが発行された商品がありません' });
   pushLabelHistory('print', labelBefore);
   saveDB();
-  send(res, 200, { ok: true, count: jobs.length, jobs, labelUndo: labelUndoView(), ...cloudPrntAdminView() });
+  send(res, 200, { ok: true, count: jobs.length, jobs, labelUndo: labelUndoView(), ...cloudPrntAdminView(req.adminActor) });
 });
 
 /* ブラウザ印刷した商品ラベルを印刷済みとして記録する（店舗管理のみ・最大200件）。
@@ -12673,7 +13118,7 @@ route('POST', '/api/admin/labels/mark-printed', async (req, res) => {
       price = it.price;
     }
     markLabelPrinted(prod, price, variant);
-    if (!updated.some((u) => u.id === prod.id)) updated.push(adminProduct(prod));
+    if (!updated.some((u) => u.id === prod.id)) updated.push(adminProduct(prod, null, req.adminActor));
   }
   if (!updated.length) return send(res, 400, { ok: false, error: 'ラベル印刷の対象商品がありません' });
   pushLabelHistory('print', labelBefore);
@@ -12721,7 +13166,7 @@ route('POST', '/api/admin/labels/reset', async (req, res) => {
   pushLabelHistory('reset', labelBefore);
   saveDB();
   const targetProducts = [...new Set(targets.map((t) => t.prod))];
-  send(res, 200, { ok: true, count: changed.length, products: targetProducts.map((p) => adminProduct(p)), labelUndo: labelUndoView() });
+  send(res, 200, { ok: true, count: changed.length, products: targetProducts.map((p) => adminProduct(p, null, req.adminActor)), labelUndo: labelUndoView() });
 });
 
 /* ラベル印刷記録の直前の変更（印刷記録／リセット）を1つ戻す（店舗管理のみ）。
@@ -12740,7 +13185,7 @@ route('POST', '/api/admin/labels/undo', async (req, res) => {
     variant.labelPrintedAt = typeof it.at === 'string' ? it.at : null;
     variant.labelPrintedPrice = Number.isInteger(it.price) ? it.price : null;
     syncProductAggregates(prod);
-    if (!updated.some((u) => u.id === prod.id)) updated.push(adminProduct(prod));
+    if (!updated.some((u) => u.id === prod.id)) updated.push(adminProduct(prod, null, req.adminActor));
   }
   saveDB();
   send(res, 200, { ok: true, count: updated.length, undoneType: h.type, products: updated, labelUndo: labelUndoView() });
@@ -13875,7 +14320,7 @@ route('GET', '/api/admin/trade-sales/:id/images/:index', async (req, res, p) => 
   if(!fs.existsSync(f)) return send(res,404,{ok:false,error:'写真が見つかりません'});
   const ext=path.extname(fname).toLowerCase();
   const type=ext==='.png'?'image/png':ext==='.webp'?'image/webp':'image/jpeg';
-  res.writeHead(200,{'Content-Type':type,'Cache-Control':'private, no-store'});
+  res.writeHead(200,{'Content-Type':type,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; sandbox"});
   fs.createReadStream(f).pipe(res);
 });
 
@@ -13989,6 +14434,8 @@ function serveUpload(req, res, file) {
     'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream',
     'Cache-Control': 'public, max-age=31536000, immutable',
     'ETag': etag,
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'none'; sandbox",
   };
   if (ifNoneMatchHits(req.headers['if-none-match'], etag)) {
     res.writeHead(304, headers);
@@ -14015,13 +14462,13 @@ const HOME_ICON_ADMIN_PATHS = new Set(['/apple-touch-icon-admin.png', '/apple-to
 function serveHomeIcon(req, res, admin) {
   for (const key of (admin ? ['shopIconSquareAdmin', 'shopIconSquare', 'shopIcon'] : ['shopIconSquare', 'shopIcon'])) {
     const url = db.settings && db.settings[key];
-    if (typeof url !== 'string' || !url.startsWith('/uploads/')) continue;
+    if (typeof url !== 'string' || !/^\/uploads\/[A-Za-z0-9._-]+$/.test(url)) continue;
     const file = path.join(UPLOAD_DIR, path.basename(url));
     let st = null;
     try { st = fs.statSync(file); } catch {}
     if (!st || !st.isFile()) continue;
     const etag = '"' + st.size.toString(16) + '-' + Math.floor(st.mtimeMs).toString(16) + '"';
-    const headers = { 'Content-Type': MIME[path.extname(file).toLowerCase()] || 'image/png', 'Cache-Control': 'no-cache', ETag: etag };
+    const headers = { 'Content-Type': MIME[path.extname(file).toLowerCase()] || 'image/png', 'Cache-Control': 'no-cache', ETag: etag, 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox" };
     if (req.headers['if-none-match'] === etag) { res.writeHead(304, headers); res.end(); return; }
     headers['Content-Length'] = st.size;
     res.writeHead(200, headers);
@@ -14054,6 +14501,10 @@ function serveManifest(req, res, admin) {
 /* HOME-ICON-END */
 const server = http.createServer(async (req, res) => {
   try {
+    /* セキュリティヘッダー（買取側と同水準）。全応答に付ける */
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'same-origin');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     // send() が gzip 可否を判定できるよう保持する（send の呼び出し元は全てここ経由）
     res._acceptEncoding = req.headers['accept-encoding'] || '';
     emailCaptureOrigin(req);
