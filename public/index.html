@@ -761,6 +761,8 @@ tr.memberExact td{background:var(--acc-soft)}
   </div>
   <nav id="adminNav">
     <button data-t="aSecProducts">商品管理</button>
+    <button data-t="aSecBarcode">バーコード（印刷）</button>
+    <button data-t="aSecStock">在庫</button>
     <button data-t="aSecPackPromo">オリパ・福袋の宣伝画像</button>
     <button data-t="aSecReceipts">レシート保管</button>
     <button data-t="aSecAnalytics">売上集計</button>
@@ -1091,7 +1093,7 @@ tr.memberExact td{background:var(--acc-soft)}
       <p>2. トレーディングカード等の商品には中古品が含まれます。商品の状態は商品ページの「状態」欄に記載しますが、微細な傷・擦れ等について感じ方には個人差があることをご了承ください。</p>
       <p>3. 在庫数はできる限り正確に表示しますが、表示と実在庫に差異が生じた場合は、当店からご連絡のうえ、注文の取消しまたは数量の調整をお願いすることがあります。</p>
       <h3>第5条（お支払い）</h3>
-      <p>1. 本サイトがオンライン決済（クレジットカード等、Stripeを通じた決済）に対応している場合、お客様は注文後に表示される決済画面からお支払いいただけます。決済は Stripe, Inc. の決済システムを通じて処理され、当店がお客様のカード情報を保持することはありません。</p>
+      <p>1. 本サイトがオンライン決済（クレジットカード等）に対応している場合、お客様は注文後に表示される決済画面からお支払いいただけます。決済は Stripe, Inc. または Square（Block, Inc.／Square株式会社）の決済システムを通じて処理され、当店がお客様のカード情報を保持することはありません。</p>
       <p>2. オンライン決済に対応していない場合、または店舗が別途案内する場合は、お支払い方法・期限は当店からの案内に従ってください。期限までにお支払いが確認できない場合、当店は注文を取り消すことがあります。</p>
       <p>3. 商品代金のほか、送料・梱包料金がかかる場合は注文確認画面に表示する金額が請求金額となります。</p>
       <p>4. 配送方法の変更等により送料の差額等が生じる場合は、当店からメッセージでご連絡のうえ、追加請求として別途お支払いをお願いする場合があります。追加請求の金額・理由は注文詳細に表示し、オンライン決済に対応している場合は注文詳細のボタンからお支払いいただけます。</p>
@@ -1147,7 +1149,7 @@ tr.memberExact td{background:var(--acc-soft)}
       <ul>
         <li>氏名、住所、郵便番号、電話番号、メールアドレス</li>
         <li>ご注文の内容、配送先に関する情報</li>
-        <li>決済に関する情報（決済は Stripe, Inc. のシステムを通じて処理され、当店はクレジットカード番号等の決済情報を保持しません。保持するのは決済の完了有無・日時等の取引記録です）</li>
+        <li>決済に関する情報（決済は Stripe, Inc. または Square（Block, Inc.／Square株式会社）のシステムを通じて処理され、当店はクレジットカード番号等の決済情報を保持しません。保持するのは決済の完了有無・日時等の取引記録です）</li>
         <li>お問い合わせの内容その他、お客様からご提供いただいた情報</li>
       </ul>
       <h3>2. 利用目的</h3>
@@ -1442,6 +1444,48 @@ tr.memberExact td{background:var(--acc-soft)}
           </div>
         </div>
       </div>
+      <div id="aSecBarcode" class="hidden">
+        <h3>バーコード</h3>
+        <div class="card" style="margin-bottom:8px">
+          <p class="mut" style="margin-top:0">バーコードラベルの印刷はここからできます。商品にチェックを付けて印刷するか、1件ずつ「ラベル印刷」を押してください。新しいバーコードを発行するときは「店頭専用バーコードを発行」か、商品管理で商品を登録してください（登録時に自動で発行されます）。</p>
+          <div class="row" style="align-items:center;flex-wrap:wrap">
+            <label style="margin:0">ラベルサイズ</label>
+            <select id="bcLabelSize" style="width:auto;margin:0">
+              <option value="a4">A4（3列・複数ラベル）</option>
+              <option value="ql29">Brother QL 62×29mm（連続ラベル・1枚ずつ）</option>
+              <option value="ql100">Brother QL 62×100mm（連続ラベル・1枚ずつ）</option>
+              <option value="aone72295">エーワン72295（A4 95面 35×12mm）</option>
+            </select>
+            <button type="button" class="btn primary" id="bcPrintSelected">選択した商品を印刷</button>
+            <button type="button" class="btn" id="bcPrintTodo">未印刷＋価格変更を印刷</button>
+            <button type="button" class="btn" id="bcPrintAll">全商品を印刷</button>
+            <button type="button" class="btn hidden" id="bcQueueSelected">選択した商品をプリンターへ送信</button>
+          </div>
+          <div class="row" style="align-items:center;flex-wrap:wrap;margin-top:6px">
+            <input id="bcSearch" placeholder="商品名・バーコードで検索" style="flex:1;min-width:220px;margin:0">
+            <button type="button" class="btn" id="bcSelectShown">表示中をすべて選択</button>
+            <button type="button" class="btn" id="bcClearSel">選択を解除</button>
+            <button type="button" class="btn" id="bcGoStoreOnly">店頭専用バーコードを発行</button>
+          </div>
+          <p class="mut" id="bcCount" style="margin-bottom:0"></p>
+        </div>
+        <div id="bcList"></div>
+      </div>
+      <div id="aSecStock" class="hidden">
+        <h3>在庫</h3>
+        <div class="card" style="margin-bottom:8px">
+          <p class="mut" style="margin-top:0">在庫の確認と変更はここからできます。−／＋を押すか、数を入れて「保存」を押すとその場で反映されます。オリパ・福袋の残り口数は商品管理の編集で変更してください。</p>
+          <div class="row" style="align-items:center;flex-wrap:wrap">
+            <input id="stSearch" placeholder="商品名・バーコードで検索" style="flex:1;min-width:220px;margin:0">
+            <button type="button" class="btn" data-stock-filter="all">すべて</button>
+            <button type="button" class="btn" data-stock-filter="in">在庫あり</button>
+            <button type="button" class="btn" data-stock-filter="out">売り切れ</button>
+            <button type="button" class="btn" data-stock-filter="storeOnly">店頭専用</button>
+          </div>
+          <p class="mut" id="stCount" style="margin-bottom:0"></p>
+        </div>
+        <div id="stList"></div>
+      </div>
       <div id="aSecPackPromo">
       <h3>オリパ・福袋の宣伝画像（X投稿・店頭掲示）</h3>
       <p class="mut">登録済みのオリパ・福袋を選ぶだけで、中身のカード画像・金額・残り口数が入った豪華な宣伝画像が作れます。X投稿用のPNGダウンロードと、店頭に貼るA4印刷に対応しています。残り口数・当たり残りは今の在庫で自動で入ります。</p>
@@ -1526,7 +1570,7 @@ tr.memberExact td{background:var(--acc-soft)}
       </div>
       <div id="aSecAnalytics">
         <h3>売上集計</h3>
-        <p class="mut">売上は「支払い済みで、キャンセル・取消・返金されていない注文＋店頭販売」の税込合計（送料・梱包料金・消費税込み。オンライン注文のポイント利用分は差し引かれた実際に受け取る額）に、支払い済みの追加請求（支払い日のオンライン売上。注文件数には数えません）を加えたものです。支払い日時（無い旧注文は注文日時）を日本時間の日付で集計します。商品別・カテゴリ別は明細金額（単価×数量）の合計で、送料・梱包料金・消費税の加算分は含みません。仕入・備品・送料はレシート保管の購入日で集計します（購入日が無いレシートは全期間のときだけ含みます）。純売上は総売上からStripe手数料・返金・紛争を引いたもので、Stripeの実額を取得して計算します（取得できない場合は手数料率による概算と表示します。現金等の店頭売上には手数料を引きません）。差引（純売上−仕入−備品−送料レシート）は在庫の増減や未払い分を考えない大まかな目安です。送料レシートは発送時に払った運賃の実費で、お客様から受け取った送料とは別に引いています。</p>
+        <p class="mut">売上は「支払い済みで、キャンセル・取消・返金されていない注文＋店頭販売」の税込合計（送料・梱包料金・消費税込み。オンライン注文のポイント利用分は差し引かれた実際に受け取る額）に、支払い済みの追加請求（支払い日のオンライン売上。注文件数には数えません）を加えたものです。支払い日時（無い旧注文は注文日時）を日本時間の日付で集計します。商品別・カテゴリ別は明細金額（単価×数量）の合計で、送料・梱包料金・消費税の加算分は含みません。仕入・備品・送料はレシート保管の購入日で集計します（購入日が無いレシートは全期間のときだけ含みます）。純売上は総売上から決済手数料・返金・紛争を引いたもので、Stripe分は実額を取得して計算し、Square分と取得できない分は手数料率による概算と表示します（現金等の店頭売上には手数料を引きません）。差引（純売上−仕入−備品−送料レシート）は在庫の増減や未払い分を考えない大まかな目安です。送料レシートは発送時に払った運賃の実費で、お客様から受け取った送料とは別に引いています。</p>
         <div class="analyticsPeriod" id="salesPeriodChips"></div>
         <div class="row hidden" id="salesCustomRow" style="align-items:center">
           <label style="margin:0">開始日<input id="salesFrom" type="date" style="width:auto;margin:0 4px"></label>
@@ -1842,8 +1886,8 @@ tr.memberExact td{background:var(--acc-soft)}
           <label>合計何点以上で小型配送不可（注文の合計点数・0=なし）</label><input id="sSmallTotalTh" type="number" min="0" max="9999" step="1">
           <label><input type="checkbox" id="sSizeUpEnabled" style="width:auto"> 合算でサイズアップする（初期値は有効）</label>
           <label>未払い注文の支払い期限（時間・初期値48時間）</label><input id="sUnpaidExpiryHours" type="number" min="1" max="720" step="1">
-          <label>Stripe手数料率（概算・%・初期値3.6%）</label><input id="sStripeFeeRate" type="number" min="0" max="20" step="0.01">
-          <p class="mut">売上集計の純売上は、Stripeの実手数料・返金を取得して計算します。取得できない場合だけ、この手数料率で概算します（概算と表示されます）。</p>
+          <label>決済手数料率（概算・%・初期値3.6%）</label><input id="sStripeFeeRate" type="number" min="0" max="20" step="0.01">
+          <p class="mut">売上集計の純売上は、Stripe分は実手数料・返金を取得して計算し、Square分と取得できない分はこの手数料率で概算します（概算と表示されます）。オンライン決済はStripe・Squareとも3.6%です。</p>
           <p class="mut">在庫はお支払いが完了するまで確保されません。未払いの間に売り切れた注文と、支払い期限を過ぎた未払い注文は自動的にキャンセルされ、お客様へサイト内メッセージで知らせます。オークション落札分は対象外です（購入期限は7日間）。</p>
           <p class="mut">60サイズ以上の商品を体積で合算して送料のサイズを決めます。60サイズ＝1単位、80＝2単位、100＝4単位、120＝8単位、140＝16単位、160＝32単位で、合計1単位＝60サイズ、2〜3単位＝80、4〜7単位＝100、8〜15単位＝120、16〜31単位＝140、32単位以上＝160サイズ扱いです。例えば60サイズが2個で80サイズ、80サイズが2個で100サイズ、60サイズが4個で100サイズ、60＋80（1＋2＝3単位）で80サイズ扱いになります。小型商品は、60サイズ以上の商品と一緒の場合は5個で1単位として数えます（60サイズ＋小型5個＝2単位で80サイズ扱い、60サイズ＋小型15個＝4単位で100サイズ扱い）。小型のみの注文は3個で1単位として数えます（小型のみ1〜2個は小型のまま、3〜5個で60サイズ扱い、6〜11個で80サイズ扱い、12〜23個で100サイズ扱い。3個以上は小型配送も選べません）。チェックを外すと、カート内で一番大きい商品のサイズだけで送料を決め、小型のみの注文もサイズアップしません。</p>
           <button class="btn primary" id="sSave">設定を保存</button>
@@ -1860,6 +1904,14 @@ tr.memberExact td{background:var(--acc-soft)}
           <label>説明文（補償・手渡し／ポスト投函など。空欄なら名前から自動で初期値。注文画面に表示）</label><input id="dmNewDescription" maxlength="200" placeholder="例：手渡し・補償30万円まで・時間帯指定可">
           <label><input type="checkbox" id="dmNewSmall" style="width:auto"> 小型配送として扱う（小型配送不可の商品がある注文では選べなくなります）</label>
           <button class="btn" id="dmAdd">配送方法を追加</button>
+        </div>
+        <h3>決済設定（Stripe／Square）</h3>
+        <div class="card">
+          <p class="mut" style="margin-top:0">オンライン決済と店頭レジのカード払いに使う決済方法を選んでください。お客様の支払い画面はどちらもほぼ同じです（注文後に決済ページへ進みます）。切り替える前に作られた未払い注文は、元の決済方法のまま支払えます。</p>
+          <p id="paymentStatus" class="mut">読み込み中…</p>
+          <label style="font-weight:400"><input type="radio" name="paymentProvider" value="stripe" style="width:auto"> Stripe（オンライン3.6%／店頭Terminal 3.24%・リーダーS700等）</label>
+          <label style="font-weight:400"><input type="radio" name="paymentProvider" value="square" style="width:auto"> Square（オンライン3.6%／店頭Terminal 対面2.5%〜・Squareターミナル等）</label>
+          <div class="row"><button class="btn primary" id="paymentProviderSave">決済方法を保存</button></div>
         </div>
         <h3>Stripe設定（オンライン決済）</h3>
         <div class="card">
@@ -1900,6 +1952,37 @@ tr.memberExact td{background:var(--acc-soft)}
           <label>リーダー名（任意）</label><input id="terminalRegLabel" placeholder="例：レジ横S700">
           <button class="btn" id="terminalRegisterReader">リーダーを登録する</button>
           <div id="terminalResult"></div>
+        </div>
+        <h3>Square設定（オンライン決済）</h3>
+        <div class="card">
+          <p id="squareStatus" class="mut">読み込み中…</p>
+          <label>Square アクセストークン</label>
+          <input id="squareToken" type="password" placeholder="変更する場合のみ入力" autocomplete="off">
+          <p class="mut">Square開発者ダッシュボード（developer.squareup.com）でアプリを作り、「本番用アクセストークン」をここに保存してください。トークンはサーバー側にのみ保存され、画面には再表示されません（設定済みかどうかと末尾4文字だけが分かります）。</p>
+          <label>店舗（ロケーション）ID</label>
+          <input id="squareLocationId" placeholder="接続テストで一覧から選べます" autocomplete="off">
+          <label>環境</label>
+          <select id="squareEnvironment"><option value="production">本番</option><option value="sandbox">テスト（サンドボックス）</option></select>
+          <label><input type="checkbox" id="squareEnabledFlag" style="width:auto"> Square決済を有効にする（無効の間は「注文のみ」の受付になります）</label>
+          <div class="row">
+            <button class="btn primary" id="squareSave">Square設定を保存</button>
+            <button class="btn" id="squareTest">接続テスト（店舗一覧）</button>
+            <button class="btn" id="squareClear">トークンを削除</button>
+          </div>
+          <div id="squareTestResult"></div>
+          <h4 style="margin:16px 0 6px">Square Terminal（店頭カード決済）</h4>
+          <p class="mut">Squareターミナルを店頭レジと連携し、合計金額を端末へ送ってカード決済を受け付けます。オンライン決済と同じSquareアカウント・アクセストークンを使います。手数料は対面2.5%〜（条件あり）。交通系IC・iD・QUICPay・QRコード決済にも対応します。</p>
+          <p id="squareTerminalStatus" class="mut">読み込み中…</p>
+          <label><input type="checkbox" id="squareTerminalEnabledFlag" style="width:auto"> Square Terminalを有効にする</label>
+          <label>デバイスID（ペアリングすると自動で入ります）</label>
+          <input id="squareTerminalDeviceId" placeholder="未ペアリング" autocomplete="off">
+          <div class="row">
+            <button class="btn primary" id="squareTerminalSave">Terminal設定を保存</button>
+            <button class="btn" id="squareDeviceCode">ペアリング用コードを発行</button>
+            <button class="btn" id="squareDeviceCheck">ペアリング状態を確認</button>
+          </div>
+          <p class="mut">ペアリング：コードを発行し、Squareターミナルのサインイン画面で「デバイスコード」を選んでコードを入力してください（コードは発行から数分だけ有効です）。入力したら「ペアリング状態を確認」を押すとデバイスIDが自動で入ります。</p>
+          <div id="squareTerminalResult"></div>
         </div>
         
 <h3>メール通知（Resend）</h3>
@@ -1992,7 +2075,7 @@ tr.memberExact td{background:var(--acc-soft)}
         </div>
         <h3>データの選択削除</h3>
         <div class="card dangerbox">
-          <p class="mut">選んだ項目だけを削除します。送料・配送方法設定、店舗情報、Stripe設定、メール設定、ランク設定は消えません。会員や設定を残したまま、売り切れ商品や完了した注文、レシートなどだけ整理できます。元に戻せません。</p>
+          <p class="mut">選んだ項目だけを削除します。送料・配送方法設定、店舗情報、決済設定、メール設定、ランク設定は消えません。会員や設定を残したまま、売り切れ商品や完了した注文、レシートなどだけ整理できます。元に戻せません。</p>
           <div id="sdList"><p class="mut">読み込み中…</p></div>
           <div class="row"><button type="button" class="btn" id="sdReload">件数を更新</button></div>
           <label>現在の管理パスワード（確認のため再入力）</label><input id="sdPw" type="password">
@@ -2002,7 +2085,7 @@ tr.memberExact td{background:var(--acc-soft)}
         <h3>複製用リセット（設定を残して個人・店舗データを消去）</h3>
         <div class="card dangerbox">
           <p class="mut">このサイトを複製して別の店舗へ渡すときに使います。配送方法・送料表・サイズ別表・梱包料金・送料無料のしきい値・合算サイズアップ・発送元都道府県・配送希望時間帯、ランク設定（アイコン含む）、ポイント設定、税表示、ランキング表示、お礼・梱包メッセージ、メール通知のイベント別ON/OFFと会員登録メール認証のON/OFF、ラベル調整などの<b>設定は残ります</b>。</p>
-          <p class="mut">商品・注文・レシート保管・メッセージ／問い合わせ・抽選・オークション・お知らせ・追加請求・印刷ジョブ・各種履歴／ログ・仮登録は<b>すべて消えます</b>。店舗名・住所・特定商取引法表示・インボイス番号・店舗アイコン、StripeキーとTerminal登録、ResendのAPIキー・送信元・店舗宛て通知先・サイトURL、連携の相手URL・トークン・キュー（会員連携はOFFに戻ります）、CloudPRNT登録、管理パスワードも消え、次に開いた方が新しい管理パスワードを設定できます。商品カテゴリは設定として保存されていないため、商品と一緒に無くなります。元に戻せません。</p>
+          <p class="mut">商品・注文・レシート保管・メッセージ／問い合わせ・抽選・オークション・お知らせ・追加請求・印刷ジョブ・各種履歴／ログ・仮登録は<b>すべて消えます</b>。店舗名・住所・特定商取引法表示・インボイス番号・店舗アイコン、Stripe／SquareキーとTerminal登録、ResendのAPIキー・送信元・店舗宛て通知先・サイトURL、連携の相手URL・トークン・キュー（会員連携はOFFに戻ります）、CloudPRNT登録、管理パスワードも消え、次に開いた方が新しい管理パスワードを設定できます。商品カテゴリは設定として保存されていないため、商品と一緒に無くなります。元に戻せません。</p>
           <label><input type="checkbox" id="crInherit" style="width:auto"> 会員を引き継ぐ（初期値OFF）</label>
           <p class="mut">ONにすると会員アカウント（氏名・メールアドレス・電話番号・住所・ニックネーム・パスワード・会員番号）とポイント残高、ランク実績が残ります（注文・メッセージ・ポイント履歴は消え、残高は「繰越」として残ります。ランク実績＝購入回数・累計金額も繰り越されるため、現在のランクは維持されます。退会済み会員は退会済みのままです。全員のログイン状態は無効化されます）。<b>会員の個人情報が複製先の新しい運営者へ渡ることになります。</b>プライバシーポリシーへの記載や会員への事前通知など、個人情報の第三者提供に必要な手続きを事前に確認してください。OFFの場合は会員も全員削除されます。</p>
           <label>現在の管理パスワード（確認のため再入力）</label><input id="crPw" type="password">
@@ -2805,7 +2888,7 @@ async function loadPublic(){
   buildAreaMap();
   renderNoticeArea();
   $('#payNote').textContent=(pub.stripeEnabled
-    ? 'お支払いは、ご注文の確定後にそのままクレジットカード決済（Stripe）のページへ進みます。'
+    ? 'お支払いは、ご注文の確定後にそのままクレジットカード決済（'+(pub.paymentProvider==='square'?'Square':'Stripe')+'）のページへ進みます。'
     : 'この店舗ではオンライン決済を行っていません。ご注文後、お支払い方法は店舗からの案内をお待ちください。')
     +'お支払い完了までは在庫は確保されません。売り切れた場合は自動キャンセルとなります。未払いのまま'+Number(pub.unpaidOrderExpiryHours||48)+'時間を過ぎた注文も自動キャンセルとなります。';
   /* 梱包についてのお知らせを注文ボタン前（通常注文・落札分購入手続き）に表示する */
@@ -3635,7 +3718,7 @@ function openPrizeCheckout(entry){
     if(myMember.prefecture)$('#zPrefecture').value=myMember.prefecture;
   }
   $('#prizePayNote').textContent=(pub.stripeEnabled
-    ? 'お支払いは、ご注文の確定後にそのままクレジットカード決済（Stripe）のページへ進みます。'
+    ? 'お支払いは、ご注文の確定後にそのままクレジットカード決済（'+(pub.paymentProvider==='square'?'Square':'Stripe')+'）のページへ進みます。'
     : 'この店舗ではオンライン決済を行っていません。ご注文後、お支払い方法は店舗からの案内をお待ちください。')
     +'落札分は落札者専用の在庫です。購入期限（落札確定から7日間）までにお支払いください。';
   bindPointsArea('prizePointsArea','zPointsUsed',()=>prizeEntry?Math.max(0,Number(prizeEntry.prizePrice||0)-(appliedPrizeCoupon?Number(appliedPrizeCoupon.discount||0):0)):0,updatePrizeSummary);
@@ -4702,9 +4785,9 @@ function orderHtml(o,allowPay){
   const items=(o.items||[]).map(it=>it.pointsOnly
     ? `<tr><td>${it.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${it.image}" alt="">`:''} ${esc(it.name)} <span class="badge sale">${pointsText(it.requiredPoints)}限定</span></td><td>${pointsText(it.requiredPoints)}</td><td>${it.qty}</td><td>${pointsText(Number(it.requiredPoints||0)*Number(it.qty||0))}</td></tr>`
     : `<tr><td>${it.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${it.image}" alt="">`:''} ${esc(it.name)}${priceAdjustmentDetailHtml(it)}</td><td>${yen(it.unitPrice)}${orderItemTaxExcl(o,it)?'（税別）':''}</td><td>${it.qty}</td><td>${yen(it.unitPrice*it.qty)}${orderItemTaxExcl(o,it)?'（税別）':''}</td></tr>`).join('');
-  const payLine=o.status==='キャンセル'?'キャンセルされました'+(o.cancelReason?`（${esc(o.cancelReason)}）`:'')+(o.refundRequired?'／返金手続き中です':o.stripeRefundId||o.refundedAt?'／返金手続き済みです':'')
+  const payLine=o.status==='キャンセル'?'キャンセルされました'+(o.cancelReason?`（${esc(o.cancelReason)}）`:'')+(o.refundRequired?'／返金手続き中です':o.stripeRefundId||o.squareRefundId||o.refundedAt?'／返金手続き済みです':'')
     :o.paid?`お支払い済み${Number(o.additionalChargesUnpaidTotal||0)>0?'（追加請求のお支払いが残っています）':''}${o.paidAt?`（${fmtDate(o.paidAt)}）`:''}`
-    :(pub.stripeEnabled&&o.payMethod==='stripe')?'お支払いが完了していません'
+    :(pub.stripeEnabled&&['stripe','square'].includes(o.payMethod))?'お支払いが完了していません'
     :'お支払い方法は店舗からの案内をお待ちください';
   const unpaidNote=(!o.paid&&o.status!=='キャンセル'&&o.channel!=='store')
     ?`<br><span class="mut">お支払い完了までは在庫は確保されません。売り切れた場合は自動キャンセルとなります。${o.paymentDeadlineAt?`お支払い期限：${fmtDate(o.paymentDeadlineAt)}（期限を過ぎると自動キャンセルとなります）`:''}</span>` :'';
@@ -4717,7 +4800,7 @@ function orderHtml(o,allowPay){
     <table><tr><th>商品</th><th>価格</th><th>数量</th><th>小計</th></tr>${items}</table>
     ${packDetailSectionsHtml(o)}
     <p style="text-align:right">${orderPriceAdjustmentTotal(o)!==0?`変更前小計：${yen(o.originalSubtotal)}<br>${orderPriceAdjustmentTotal(o)>0?'レジ値引き':'レジ価格変更'}：${orderPriceAdjustmentTotal(o)>0?'−':'+'}${yen(Math.abs(orderPriceAdjustmentTotal(o)))}<br>`:''}商品小計：${yen(o.subtotal)}${orderSubtotalTaxSuffix(o)}<br>送料：${yen(o.shippingFee)}${orderShippingTaxSuffix(o)}<br>${orderPackingLine(o)}${orderPointsLines(o)}${orderTaxLine(o)}<b>総合計：${yen(o.total)}</b></p>
-    ${allowPay&&!o.paid&&pub.stripeEnabled&&o.payMethod==='stripe'&&o.status!=='キャンセル'?`<button class="btn primary" onclick="startCheckout('${o.number}','${esc(o.customer.phone)}')">カードで支払う（${yen(o.total)}）</button>`:''}
+    ${allowPay&&!o.paid&&pub.stripeEnabled&&['stripe','square'].includes(o.payMethod)&&o.status!=='キャンセル'?`<button class="btn primary" onclick="startCheckout('${o.number}','${esc(o.customer.phone)}')">カードで支払う（${yen(o.total)}）</button>`:''}
     ${additionalChargesHtml(o,allowPay)}
     ${o.channel==='store'?'':packingNoticeHtml()}
     ${thankYouHtml()}
@@ -5385,7 +5468,7 @@ function renderDeviceAlertBanner(alerts){
 }
 /* スタッフ管理ログイン（§140）：オーナーだけ追加・無効化・パスワード再設定・操作ログ */
 const STAFF_PERMISSION_DEFS=[['orders','注文対応・追加請求'],['products','商品登録・編集・在庫変更'],['price','価格変更・値下げ'],['register','店頭レジ・現金'],['messages','メッセージ・問い合わせ対応'],['auctions','オークション・抽選'],['receipts','仕入レシート保管'],['records','売上記録・履歴印刷'],['points','会員ポイント付与・調整'],['print','ラベル・プリンター印刷'],['notices','お知らせ編集'],['analytics','売上集計の閲覧'],['linkPublish','連携商品の公開・非公開'],['coupons','クーポン管理'],['storeLottery','店頭抽選管理']];
-const PERM_SECTIONS={aSecProducts:'products',aSecPackPromo:'products',aSecRegister:'register',aSecAuctions:'auctions',aSecLotteries:'auctions',aSecNotices:'notices',aSecInquiries:'messages',aSecOrders:'orders',aSecAddCharges:'orders',aSecReceipts:'receipts',aSecAnalytics:'analytics',aSecCoupons:'coupons',aSecStoreLottery:'storeLottery'};
+const PERM_SECTIONS={aSecProducts:'products',aSecBarcode:'products',aSecStock:'products',aSecPackPromo:'products',aSecRegister:'register',aSecAuctions:'auctions',aSecLotteries:'auctions',aSecNotices:'notices',aSecInquiries:'messages',aSecOrders:'orders',aSecAddCharges:'orders',aSecReceipts:'receipts',aSecAnalytics:'analytics',aSecCoupons:'coupons',aSecStoreLottery:'storeLottery'};
 
 /* スタッフごとの権限（§160）：オーナーは全可。権限がないセクションはメニューから隠し、
    サーバー側でも403で止める（画面だけの制限にしない） */
@@ -5486,7 +5569,7 @@ async function renderStaffAdmin(){
     const logShow=window._staffLogShow||30;
     const r=await api('/api/admin/staff?logLimit='+Math.max(100,logShow),{headers:aHead()});
     renderDeviceAlertBanner(r.deviceAlerts||[]);
-    box.innerHTML=`<p class="mut">スタッフは名前とパスワードで管理ログインできます。設定変更・キー（Stripe/Resend/連携/プリンター等）・データ削除はできません。スタッフごとに「権限を設定」から、できる操作を限定できます（既存スタッフは今までどおり日常業務ができます）。</p>
+    box.innerHTML=`<p class="mut">スタッフは名前とパスワードで管理ログインできます。設定変更・キー（Stripe/Square/Resend/連携/プリンター等）・データ削除はできません。スタッフごとに「権限を設定」から、できる操作を限定できます（既存スタッフは今までどおり日常業務ができます）。</p>
     ${(r.staff||[]).map(s=>`<div class="row" style="align-items:center;flex-wrap:wrap"><b>${esc(s.name)}</b><span class="badge">${s.enabled?'有効':'無効'}</span><span class="mut">${s.lastLoginAt?'最終ログイン '+fmtDate(s.lastLoginAt):'未ログイン'}</span>
       <button type="button" class="btn" onclick="toggleStaff('${s.id}',${s.enabled?'false':'true'})">${s.enabled?'無効にする':'有効にする'}</button>
       <button type="button" class="btn" onclick="resetStaffPw('${s.id}','${esc(s.name)}')">パスワード再設定</button>
@@ -5556,7 +5639,7 @@ async function loadAdmin(keepSec,focusScan){
   renderAdminSettings();
   renderRegister();
   loadStripeStatus(); loadEmailSettings();
-  loadTerminalStatus();
+  loadTerminalStatus(); loadPaymentStatus(); loadSquareStatus();
   loadCloudPrnt();
   loadCashRegister();
   loadLink();
@@ -5566,7 +5649,8 @@ async function loadAdmin(keepSec,focusScan){
   loadAdminNotices();
   setAdminUnreadBadge(adminData.inquiryUnreadCount);
   loadAdminInquiries();
-  showAdminSec(keepSec||'aSecProducts');
+  let returnSec=null; try{returnSec=sessionStorage.getItem('krxAdminReturnSec'); if(returnSec)sessionStorage.removeItem('krxAdminReturnSec');}catch(e){}
+  showAdminSec(keepSec||returnSec||'aSecProducts');
   if(focusScan)focusScanInput();
 }
 /* 保存後の再読み込み：同じセクション・同じスクロール位置（注文カード指定時はそのカードの
@@ -5601,6 +5685,8 @@ function showAdminSec(id){
   if(id==='aSecRegister')focusRegisterInput();
   if(id==='aSecSettings'&&adminToken){loadCloudPrnt();loadLink();loadCashRegister();}
   if(id==='aSecPackPromo')renderPackPromoPicker();
+  if(id==='aSecBarcode')renderBarcodeSection();
+  if(id==='aSecStock')renderStockSection();
   if(id==='aSecReceipts'&&adminToken)loadPurchaseReceipts();
   if(id==='aSecAnalytics'&&adminToken)loadSalesAnalytics();
   if(id==='aSecInquiries'&&adminToken)loadAdminInquiries();
@@ -6295,6 +6381,7 @@ function renderAdminProducts(){
     const pvs=variantsOfClient(p);
     const labelItems=labelItemsOf(p);
     const head=`${p.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${p.image}" alt=""> `:''}<span class="compactTitle">${esc(p.name)}</span>${p.storeOnly?'<span class="miniBadge">店頭専用</span>':(p.active?'':'<span class="miniBadge gray">停止</span>')}${Number(p.stock||0)<=0&&!p.prizeFor?'<span class="miniBadge danger">売り切れ</span>':''}<div class="compactSub">${isPointsOnly(p)?pointsText(requiredPointsOf(p))+'限定':yen(p.effectivePrice)+(pvs.length>1&&Number(p.maxPrice)>Number(p.minPrice)?'〜':'')}／在庫 ${p.stock}点${pvs.length>1?`（状態${pvs.length}種）`:''}${p.productType?'／'+packLabel(p)+' 残り'+p.packRemaining+'/'+p.packTotal+(p.productType==='fukubukuro'?'袋':'口')+(p.packReturnRate!=null?' 還元率'+p.packReturnRate+'%':''):''}${p.category?'／'+esc(p.category):''}／いいね ${Number(p.likeCount||0)}</div>
+      <div class="compactSub">バーコード：${pvs.map(v=>`${pvs.length>1?esc(v.name||'通常')+' ':''}<span class="productBarcode">${esc(v.barcode||p.barcode||'―')}</span>`).join('／')}</div>
       <div class="row" style="margin-top:4px">${p.prizeFor?'':`<label style="margin:0;font-weight:400"><input type="checkbox" class="mdSel" data-id="${p.id}" style="width:auto" ${markdownSelectedIds.has(p.id)?'checked':''}> 値下げ</label>
         <label style="margin:0;font-weight:400"><input type="checkbox" class="labelSel" data-id="${p.id}" style="width:auto" ${labelItems.length&&labelItems.every(it=>labelSelectedIds.has(it.key))?'checked':''}> ラベル${pvs.length>1?`（全${pvs.length}状態）`:''}</label>`}
         <label style="margin:0;font-weight:400"><input type="checkbox" class="bulkDelSel" data-id="${p.id}" style="width:auto" ${bulkDeleteSelectedIds.has(p.id)?'checked':''}> 削除</label></div>`;
@@ -6349,15 +6436,15 @@ function buildStandalonePrintDocument(o){
   const css=[...document.querySelectorAll('style')].map(s=>s.textContent).join('\n');
   const originJson=JSON.stringify(location.origin);
   const kindJson=JSON.stringify(o.kind||'');
+  const returnJson=JSON.stringify(o.returnUrl||(location.origin+'/#shop-admin'));
   const script='<script>\n'+
-  'var ORIGIN='+originJson+',KIND='+kindJson+';\n'+
+  'var ORIGIN='+originJson+',KIND='+kindJson+',RETURN_URL='+returnJson+';\n'+
   'function spMsg(t){document.getElementById("spMsg").textContent=t||"";}\n'+
   'function spPrint(){try{window.print();}catch(e){spMsg("印刷画面を開けませんでした。もう一度「印刷する」を押してください。");}}\n'+
   'document.getElementById("spPrint").onclick=spPrint;\n'+
   'document.getElementById("spClose").onclick=function(){\n'+
-  '  if(window.opener){window.close();setTimeout(function(){spMsg("閉じられない場合は、このタブを閉じて戻ってください。");},400);}\n'+
-  '  else if(history.length>1){history.back();}\n'+
-  '  else{location.href=ORIGIN+"/";}};\n'+
+  '  if(window.opener){window.close();setTimeout(function(){location.href=RETURN_URL;},400);}\n'+
+  '  else{location.href=RETURN_URL;}};\n'+
   'window.addEventListener("afterprint",function(){\n'+
   '  spMsg("印刷が終わったら「閉じる（戻る）」で戻ってください。キャンセルした場合も「印刷する」で出し直せます。");\n'+
   '  if(window.opener)window.opener.postMessage({type:"krx-standalone-print-afterprint",kind:KIND},ORIGIN);});\n'+
@@ -6445,7 +6532,7 @@ function buildImagePdfBlob(pages){
    （PDFそのものを印刷するので左下フッターなし・用紙いっぱい・全ページ）。
    それ以外（PC等）は開いたら自動でPDFの印刷画面を出す。
    キャンセルしてもこのページは消えず、何度でも出し直せる */
-function buildPdfPrintDocument(pdfUrl,title){
+function buildPdfPrintDocument(pdfUrl,title,returnUrl){
   const t=esc(title||'印刷');
   return `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -6466,7 +6553,7 @@ html,body{margin:0;padding:0;background:#e8e8e8;font-family:-apple-system,BlinkM
 <div id="pdfMsg"></div></div>
 <iframe id="pdfFrame" title="${t}" src="${escAttr(pdfUrl)}"></iframe>
 <script>
-var PDF_URL=${JSON.stringify(pdfUrl)},TITLE=${JSON.stringify(title||'印刷')};
+var PDF_URL=${JSON.stringify(pdfUrl)},TITLE=${JSON.stringify(title||'印刷')},RETURN_URL=${JSON.stringify(returnUrl||'/')};
 var isIOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
 var pdfFile=null;
 function setMsg(t){document.getElementById("pdfMsg").textContent=t||"";}
@@ -6495,8 +6582,8 @@ document.getElementById("pdfPrintBtn").onclick=function(){
 };
 document.getElementById("pdfOpenBtn").onclick=function(){location.href=PDF_URL;};
 document.getElementById("pdfCloseBtn").onclick=function(){
-  if(window.opener){window.close();setTimeout(function(){setMsg("閉じられない場合は、このタブを閉じて戻ってください。");},400);}
-  else if(history.length>1){history.back();}
+  if(window.opener){window.close();setTimeout(function(){location.href=RETURN_URL;},400);}
+  else{location.href=RETURN_URL;}
 };
 if(isIOS){
   setMsg("「印刷する」を押すと共有画面が出ます。「プリント」を選ぶと印刷画面になります。A4で印刷してください。");
@@ -6512,7 +6599,7 @@ function openPdfPrint(blob,win,title){
   pdfPrintBlobUrls.push(pdfUrl); /* 開いている間は消さない */
   let url=pdfUrl;
   try{
-    url=URL.createObjectURL(new Blob([buildPdfPrintDocument(pdfUrl,title)],{type:'text/html;charset=utf-8'}));
+    url=URL.createObjectURL(new Blob([buildPdfPrintDocument(pdfUrl,title,location.href)],{type:'text/html;charset=utf-8'}));
     pdfPrintBlobUrls.push(url);
   }catch(e){url=pdfUrl;}
   if(win&&!win.closed){try{win.location.href=url;return true;}catch(e){}}
@@ -6522,7 +6609,7 @@ function openPdfPrint(blob,win,title){
 function openStandalonePrint(o){
   const win=o.win!==undefined?o.win:openPrintWindow();
   try{
-    const url=URL.createObjectURL(new Blob([buildStandalonePrintDocument(o)],{type:'text/html;charset=utf-8'}));
+    const url=URL.createObjectURL(new Blob([buildStandalonePrintDocument({...o,returnUrl:o.returnUrl||location.href})],{type:'text/html;charset=utf-8'}));
     standalonePrintBlobUrls.push(url); /* 開いている間は消さない（再印刷で消えない） */
     if(win&&!win.closed){try{win.location.href=url;return true;}catch(e){}}
     location.href=url;
@@ -6635,6 +6722,7 @@ function printLabels(products){
     ? aone72295SheetHtml(list.map(p=>aoneLabelHtml(p,siteTax)),aone72295Adj())
     : `<div class="labelSheet${size==='a4'?'':' '+size}">${list.map(p=>labelHtml(p,siteTax)).join('')}</div>`;
   /* ここでは記録しない。印刷後に確認（askLabelPrinted）でOKのときだけ記録する */
+  try{sessionStorage.setItem('krxAdminReturnSec',currentAdminSec==='aSecBarcode'?'aSecBarcode':'aSecProducts');}catch(e){}
   pendingLabelPrint={items:list.filter(p=>p.id).map(p=>({id:p.id,variantId:p.variantId||'',price:labelPriceOf(p)})),startedAt:Date.now()};
   const labelPage=size==='ql29'?{page:'62mm 29mm',padding:'0',previewWidth:'62mm'}
     :size==='ql100'?{page:'62mm 100mm',padding:'0',previewWidth:'62mm'}
@@ -6651,6 +6739,114 @@ window.printProductLabel=(id,variantId)=>{
   const items=labelItemsOf(p).filter(it=>!variantId||it.variantId===variantId);
   printLabels(items);
 };
+
+/* §188 バーコード欄（三本線メニュー）：ラベル印刷を商品管理の奥から出して、
+   一覧・選択・印刷・発行への入口を1画面にまとめる。選択状態と印刷処理は
+   商品管理と共有する */
+let barcodeSearch='';
+function barcodeItemsShown(){
+  const q=barcodeSearch.trim().toLowerCase();
+  return allLabelItems(adminData?adminData.products:[]).filter(it=>!q||it.name.toLowerCase().includes(q)||String(it.barcode||'').toLowerCase().includes(q));
+}
+function renderBarcodeSection(){
+  const box=$('#bcList'); if(!box)return;
+  const sizeSel=$('#bcLabelSize'), mainSize=$('#aLabelSize');
+  if(sizeSel&&mainSize)sizeSel.value=mainSize.value;
+  const qBtn=$('#bcQueueSelected'); if(qBtn)qBtn.classList.toggle('hidden',!cloudPrntEnabled('label'));
+  const items=barcodeItemsShown();
+  const countable=allLabelItems(adminData?adminData.products:[]).filter(labelCountable);
+  const todo=countable.filter(it=>labelStatusOf(it)!=='printed').length;
+  const cnt=$('#bcCount');
+  if(cnt)cnt.textContent='表示中 '+items.length+'件／選択中 '+labelSelectedIds.size+'件／未印刷＋価格変更 '+todo+'件（売り切れは一括印刷の対象外）';
+  if(!items.length){box.innerHTML='<p class="mut">バーコードのある商品がありません。</p>';return;}
+  box.innerHTML=items.map(it=>`<div class="card" style="margin-bottom:8px"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap">
+    <div><label style="margin:0;font-weight:400"><input type="checkbox" class="bcSel" data-key="${escAttr(it.key)}" style="width:auto" ${labelSelectedIds.has(it.key)?'checked':''}> <b>${esc(it.name)}</b></label>
+    <div class="compactSub">${it.pointsOnly?pointsText(it.requiredPoints):yen(labelPriceOf(it))}／在庫 ${it.stock}点${labelBadgeHtml(it)}</div>
+    <div>バーコード：<span class="productBarcode" ${it.barcode?`data-barcode-zoom="${escAttr(it.barcode)}" data-barcode-label="${escAttr(it.name)}" role="button" tabindex="0" title="タップで大きく表示"`:''}>${esc(it.barcode||'―')}</span></div></div>
+    <div class="row"><button type="button" class="btn primary" onclick="printProductLabel('${it.id}','${escAttr(it.variantId)}')">ラベル印刷</button>${cloudPrntEnabled('label')?`<button type="button" class="btn" onclick="queueProductLabel('${it.id}','${escAttr(it.variantId)}')">プリンターへ送信</button>`:''}</div>
+  </div></div>`).join('');
+  box.querySelectorAll('.bcSel').forEach(cb=>cb.onchange=()=>{if(cb.checked)labelSelectedIds.add(cb.dataset.key);else labelSelectedIds.delete(cb.dataset.key);renderBarcodeSection();});
+}
+$('#bcLabelSize').onchange=()=>{const m=$('#aLabelSize');if(m){m.value=$('#bcLabelSize').value;m.dispatchEvent(new Event('change'));}};
+$('#bcSearch').oninput=()=>{barcodeSearch=$('#bcSearch').value;renderBarcodeSection();};
+$('#bcSelectShown').onclick=()=>{barcodeItemsShown().filter(labelCountable).forEach(it=>labelSelectedIds.add(it.key));renderBarcodeSection();};
+$('#bcClearSel').onclick=()=>{labelSelectedIds.clear();renderBarcodeSection();};
+$('#bcPrintSelected').onclick=()=>{
+  const list=adminData?allLabelItems(adminData.products).filter(it=>labelSelectedIds.has(it.key)):[];
+  if(!list.length){msg('ラベルを印刷する商品にチェックを付けてください');return;}
+  printLabels(list);
+};
+$('#bcPrintTodo').onclick=()=>{
+  const list=adminData?allLabelItems(adminData.products).filter(it=>labelCountable(it)&&labelStatusOf(it)!=='printed'):[];
+  if(!list.length){msg('未印刷・価格変更のラベルはありません');return;}
+  printLabels(list);
+};
+$('#bcPrintAll').onclick=()=>{
+  const list=adminData?allLabelItems(adminData.products).filter(labelCountable):[];
+  if(!list.length){msg('印刷対象の商品がありません（売り切れは対象外です）');return;}
+  printLabels(list);
+};
+$('#bcQueueSelected').onclick=()=>{
+  const list=adminData?allLabelItems(adminData.products).filter(it=>labelSelectedIds.has(it.key)):[];
+  if(!list.length){msg('プリンターへ送る商品にチェックを付けてください');return;}
+  queueLabels({items:list.map(it=>({id:it.id,variantId:it.variantId}))},'ラベル');
+};
+$('#bcGoStoreOnly').onclick=()=>{showAdminSec('aSecProducts');window.scrollTo(0,0);const el=$('#soName');if(el)el.focus();};
+
+/* §189 在庫欄（三本線メニュー）：在庫の確認・変更を1画面にまとめる */
+let stockSearch='', stockFilter='all';
+function stockItemsShown(){
+  const q=stockSearch.trim().toLowerCase();
+  return allLabelItems(adminData?adminData.products:[]).filter(it=>{
+    const prod=adminData.products.find(x=>x.id===it.id);
+    if(stockFilter==='in'&&Number(it.stock||0)<=0)return false;
+    if(stockFilter==='out'&&Number(it.stock||0)>0)return false;
+    if(stockFilter==='storeOnly'&&!(prod&&prod.storeOnly))return false;
+    return !q||it.name.toLowerCase().includes(q)||String(it.barcode||'').toLowerCase().includes(q);
+  });
+}
+function renderStockSection(){
+  const box=$('#stList'); if(!box)return;
+  document.querySelectorAll('[data-stock-filter]').forEach(b=>b.classList.toggle('primary',b.dataset.stockFilter===stockFilter));
+  const items=stockItemsShown();
+  const all=allLabelItems(adminData?adminData.products:[]);
+  const cnt=$('#stCount');
+  if(cnt)cnt.textContent='表示中 '+items.length+'件／全'+all.length+'件／在庫合計 '+all.reduce((a,it)=>a+Number(it.stock||0),0)+'点／売り切れ '+all.filter(it=>Number(it.stock||0)<=0).length+'件';
+  if(!items.length){box.innerHTML='<p class="mut">当てはまる商品がありません。</p>';return;}
+  box.innerHTML=items.map(it=>{
+    const prod=adminData.products.find(x=>x.id===it.id);
+    const locked=!!(prod&&prod.productType);
+    return `<div class="card" style="margin-bottom:8px"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap">
+    <div>${prod&&prod.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${prod.image}" alt=""> `:''}<b>${esc(it.name)}</b>${prod&&prod.storeOnly?'<span class="miniBadge">店頭専用</span>':''}${Number(it.stock||0)<=0?'<span class="miniBadge danger">売り切れ</span>':''}
+    <div class="compactSub">${it.pointsOnly?pointsText(it.requiredPoints):yen(labelPriceOf(it))}／バーコード <span class="productBarcode">${esc(it.barcode||'―')}</span></div></div>
+    ${locked?`<div><b>残り ${it.stock}点</b><div class="mut">オリパ・福袋は商品管理で変更</div></div>`
+    :`<div class="row" style="align-items:center;flex-wrap:nowrap">
+      <button type="button" class="btn" style="min-width:48px;min-height:48px;font-size:20px" onclick="changeStock('${it.id}','${escAttr(it.variantId)}',${Number(it.stock||0)-1})">−</button>
+      <input type="number" min="0" step="1" inputmode="numeric" value="${Number(it.stock||0)}" id="st-${escAttr(it.key)}" style="width:84px;margin:0;text-align:center;font-size:18px">
+      <span>点</span>
+      <button type="button" class="btn" style="min-width:48px;min-height:48px;font-size:20px" onclick="changeStock('${it.id}','${escAttr(it.variantId)}',${Number(it.stock||0)+1})">＋</button>
+      <button type="button" class="btn primary" onclick="saveStockInput('${it.id}','${escAttr(it.variantId)}','${escAttr(it.key)}')">保存</button>
+    </div>`}
+  </div></div>`;}).join('');
+}
+window.changeStock=async(id,variantId,stock)=>{
+  if(stock<0){msg('在庫は0未満にできません');return;}
+  try{
+    const r=await api('/api/admin/products/'+id+'/stock',{method:'POST',headers:aHead(),body:JSON.stringify({variantId,stock})});
+    const i=adminData.products.findIndex(x=>x.id===id);
+    if(i>=0&&r.product)adminData.products[i]=r.product;
+    renderStockSection(); renderAdminProducts(); loadPublic();
+    msg('在庫を'+stock+'点にしました',1);
+  }catch(e){msg(e.message);}
+};
+window.saveStockInput=(id,variantId,key)=>{
+  const el=document.getElementById('st-'+key);
+  const stock=el?Number(el.value):NaN;
+  if(!Number.isInteger(stock)||stock<0){msg('在庫は0以上の整数で入力してください');return;}
+  changeStock(id,variantId,stock);
+};
+$('#stSearch').oninput=()=>{stockSearch=$('#stSearch').value;renderStockSection();};
+document.querySelectorAll('[data-stock-filter]').forEach(b=>b.onclick=()=>{stockFilter=b.dataset.stockFilter;renderStockSection();});
 $('#aPrintSelectedLabels').onclick=()=>{
   const list=adminData?allLabelItems(adminData.products).filter(it=>labelSelectedIds.has(it.key)):[];
   if(!list.length){msg('ラベルを印刷する商品にチェックを付けてください');return;}
@@ -6980,19 +7176,19 @@ function renderSalesAnalytics(r){
   const body=$('#salesAnalyticsBody'); if(!body)return;
   const k=r.kpi;
   const net=k.net||{source:'estimate',fees:0,refunds:0,disputes:0,total:k.total,stripeGross:0,stripeNet:0,feeRatePercent:3.6,error:''};
-  const estimated=net.source!=='stripe';
+  const estimated=net.source==='estimate';
   $('#salesRangeLabel').textContent=`集計期間：${r.from} 〜 ${r.to}（${r.granularity==='month'?'月別':'日別'}）`;
   const empty=k.count===0;
   const series=salesChartMode==='net'
     ? r.series.map(s=>({key:s.key,label:s.label,total:(s.net!=null?s.net:s.total),count:s.count,a:(s.net!=null?s.net:s.total),b:0}))
     : r.series.map(s=>({key:s.key,label:s.label,total:s.total,count:s.count,a:s.online,b:s.store}));
-  const feeLabel=estimated?`Stripe手数料（概算・手数料率${net.feeRatePercent}%）`:'Stripe手数料（実額）';
+  const feeLabel=estimated?`決済手数料（概算・手数料率${net.feeRatePercent}%）`:net.source==='mixed'?`決済手数料（Stripe実額＋Square概算${net.feeRatePercent}%）`:'決済手数料（実額）';
   body.innerHTML=`
     ${empty?'<p class="mut">この期間の売上はまだありません。期間を変えると過去の売上も集計できます。</p>':''}
     ${net.error?'<p class="err">'+esc(net.error)+'</p>':''}
     <div class="kpiGrid">
       <div class="kpiCard"><div class="kpiLabel">総売上（税込）</div><div class="kpiValue">${yen(k.total)}</div><div class="kpiSub">注文 ${k.count}件</div></div>
-      <div class="kpiCard"><div class="kpiLabel">${feeLabel}</div><div class="kpiValue">−${yen(net.fees)}</div><div class="kpiSub">${estimated?'概算です':'Stripe実額'}</div></div>
+      <div class="kpiCard"><div class="kpiLabel">${feeLabel}</div><div class="kpiValue">−${yen(net.fees)}</div><div class="kpiSub">${estimated?'概算です':net.source==='mixed'?'Stripe実額＋Square概算':'Stripe実額'}</div></div>
       <div class="kpiCard"><div class="kpiLabel">返金${net.disputes?'・紛争':''}</div><div class="kpiValue">−${yen((net.refunds||0)+(net.disputes||0))}</div><div class="kpiSub">返金 ${yen(net.refunds||0)}${net.disputes?'／紛争 '+yen(net.disputes):''}</div></div>
       <div class="kpiCard"><div class="kpiLabel">純売上${estimated?'（概算）':''}</div><div class="kpiValue">${yen(net.total)}</div><div class="kpiSub">総売上−手数料−返金</div></div>
       <div class="kpiCard"><div class="kpiLabel">ポイント利用（売上から差引済み）</div><div class="kpiValue">−${yen(k.pointsDiscount||0)}</div><div class="kpiSub">${Number(k.pointsDiscountCount||0)}件の注文で利用</div></div>
@@ -7005,7 +7201,7 @@ function renderSalesAnalytics(r){
       <div class="kpiCard"><div class="kpiLabel">送料レシート合計</div><div class="kpiValue">${yen((k.receipts.shipping||{}).total||0)}</div><div class="kpiSub">${(k.receipts.shipping||{}).count||0}件</div></div>
       <div class="kpiCard"><div class="kpiLabel">差引（純売上−仕入−備品−送料）</div><div class="kpiValue">${yen(k.diff)}</div><div class="kpiSub">大まかな目安です</div></div>
     </div>
-    <p class="mut">Stripe決済分：総額 ${yen(net.stripeGross)} − 手数料 ${yen(net.fees)} − 返金 ${yen(net.refunds||0)}${net.disputes?' − 紛争 '+yen(net.disputes):''} ＝ 純額 ${yen(net.stripeNet)}${estimated?'（概算）':'（Stripe実額。サイト外のStripe決済がある場合はその分も含みます）'}。現金等の店頭売上・店舗案内分には手数料を引きません。</p>
+    <p class="mut">カード決済分：総額 ${yen(net.stripeGross)} − 手数料 ${yen(net.fees)} − 返金 ${yen(net.refunds||0)}${net.disputes?' − 紛争 '+yen(net.disputes):''} ＝ 純額 ${yen(net.stripeNet)}${estimated?'（概算）':net.source==='mixed'?'（Stripe分は実額・Square分は概算。サイト外のStripe決済がある場合はその分も含みます）':'（Stripe実額。サイト外のStripe決済がある場合はその分も含みます）'}。現金等の店頭売上・店舗案内分には手数料を引きません。</p>
     <div class="chartCard"><h4>売上推移（${r.granularity==='month'?'月別':'日別'}${salesChartMode==='net'?'・純売上':'・オンライン／店頭'}）</h4>
       <div class="chipRow" style="padding-top:0">
         <button type="button" class="chip${salesChartMode==='gross'?' on':''}" data-chart-mode="gross">総売上</button>
@@ -7354,9 +7550,8 @@ function buildReceiptRecordDocument(sheets,ids,label){
   'function rpPrint(){try{window.print();}catch(e){rpMsg("印刷画面を開けませんでした。もう一度「印刷する」を押してください。");}}\n'+
   'document.getElementById("rpPrint").onclick=rpPrint;\n'+
   'document.getElementById("rpClose").onclick=function(){\n'+
-  '  if(window.opener){window.close();setTimeout(function(){rpMsg("閉じられない場合は、このタブを閉じて管理画面へ戻ってください。");},400);}\n'+
-  '  else if(history.length>1){history.back();}\n'+
-  '  else{location.href=ORIGIN+"/";}};\n'+
+  '  if(window.opener){window.close();setTimeout(function(){location.href=ORIGIN+"/#shop-admin";},400);}\n'+
+  '  else{location.href=ORIGIN+"/#shop-admin";}};\n'+
   'window.addEventListener("afterprint",function(){document.getElementById("rpConfirm").style.display="block";});\n'+
   'document.getElementById("rpNoMark").onclick=function(){document.getElementById("rpConfirm").style.display="none";rpMsg("印刷済みには記録しませんでした。「印刷する」でもう一度印刷できます。");};\n'+
   'document.getElementById("rpMark").onclick=function(){\n'+
@@ -9030,12 +9225,12 @@ $('#regCheckout').onclick=async()=>{
 /* 店頭販売の取消（履歴から）：在庫とポイントを戻す */
 window.voidRegisterSale=async id=>{
   const o=adminData?adminData.orders.find(x=>x.id===id):null;
-  const isTerminal=!!(o&&o.stripePaymentIntentId);
-  if(!confirm('店頭販売「'+(o?o.number:'')+'」を取り消しますか？\n在庫が戻り、付与したポイントも取り消されます。'+(isTerminal?'\nStripe Terminalの支払いは自動で返金されます。':'')))return;
+  const isTerminal=!!(o&&(o.stripePaymentIntentId||o.squarePaymentId));
+  if(!confirm('店頭販売「'+(o?o.number:'')+'」を取り消しますか？\n在庫が戻り、付与したポイントも取り消されます。'+(isTerminal?'\nカード端末の支払いは自動で返金されます。':'')))return;
   try{
     const r=await api('/api/admin/register/sale/'+id+'/void',{method:'POST',headers:aHead(),body:JSON.stringify({})});
     if(lastRegisterSale&&lastRegisterSale.order.id===id)lastRegisterSale=null;
-    msg('店頭販売を取り消しました（在庫を戻しました'+(r.pointsReversed>0?'・ポイント'+Number(r.pointsReversed).toLocaleString('ja-JP')+'を取り消しました':'')+(r.refunded?'・Stripeへ返金しました':'')+'）',1);
+    msg('店頭販売を取り消しました（在庫を戻しました'+(r.pointsReversed>0?'・ポイント'+Number(r.pointsReversed).toLocaleString('ja-JP')+'を取り消しました':'')+(r.refunded?'・返金しました':'')+'）',1);
     await reloadAdminKeepingPlace('ahistory-'+id);
     loadPublic();
   }catch(e){msg(e.message);}
@@ -9050,13 +9245,13 @@ function adminOrderCardHtml(o,interactive){
   const addUnpaid=Number(o.additionalChargesUnpaidTotal||0);
   const addUnpaidBadge=(!isStore&&addUnpaid>0&&o.status!=='キャンセル')
     ?` <span class="badge" style="background:#c8102e;color:#fff;margin:0">追加請求未払い ${yen(addUnpaid)}</span>`:'';
-  const payLine=o.paid?`お支払い済み${addUnpaid>0?'（追加請求未払いあり）':''}${o.paidAt?`（${fmtDate(o.paidAt)}）`:''}`:(o.payMethod==='stripe'?'未払い（オンライン決済）':'未払い（注文のみ・店舗案内）');
+  const payLine=o.paid?`お支払い済み${addUnpaid>0?'（追加請求未払いあり）':''}${o.paidAt?`（${fmtDate(o.paidAt)}）`:''}`:(['stripe','square'].includes(o.payMethod)?'未払い（オンライン決済）':'未払い（注文のみ・店舗案内）');
   const unpaidAdminNote=(!o.paid&&o.status!=='キャンセル'&&!isStore)
     ?`<br><span class="mut">未払いの間は在庫を確保していません${o.paymentDeadlineAt?`／お支払い期限：${fmtDate(o.paymentDeadlineAt)}（過ぎると自動キャンセル）`:''}</span>`:'';
   const cancelAdminNote=(o.status==='キャンセル'&&o.cancelReason)
     ?`<br><span class="mut">キャンセル理由：${esc(o.cancelReason)}${o.cancelledAt?`（${fmtDate(o.cancelledAt)}）`:''}</span>`:'';
   const refundAdminNote=o.refundRequired
-    ?`<br><b style="color:#c8102e">要返金：売り切れで自動キャンセルしましたが、自動返金に失敗しています。Stripeダッシュボード等で返金対応をお願いします${o.refundError?`（${esc(o.refundError)}）`:''}</b>`:'';
+    ?`<br><b style="color:#c8102e">要返金：売り切れで自動キャンセルしましたが、自動返金に失敗しています。決済サービスのダッシュボード等で返金対応をお願いします${o.refundError?`（${esc(o.refundError)}）`:''}</b>`:'';
   /* 梱包済み（管理画面だけの作業メモ。お客様画面には出ない）。
      支払い済みで未発送の注文だけ付け外しでき、発送済み・完了では履歴として表示する */
   const packable=!isStore&&o.paid&&o.status==='支払い済み';
@@ -9067,7 +9262,7 @@ function adminOrderCardHtml(o,interactive){
     <b>${esc(o.number)}</b> <span class="mut">${fmtDate(o.createdAt)}</span> ／ <b>${esc(o.status)}</b> ／ ${payLine}${addUnpaidBadge}${isStore?' ／ <b>店頭販売</b>':''}${unpaidAdminNote}${cancelAdminNote}${refundAdminNote}<br>
     ${packedLine}
     お客様：${esc(o.customer.name)}${o.customer.phone?`（${esc(o.customer.phone)}${o.customer.email?`／${esc(o.customer.email)}`:''}）`:''}<br>
-    ${isStore?`支払い方法：${esc(o.paymentMethod||'現金')}${o.memberNumber?`／会員番号：${esc(o.memberNumber)}`:''}${Number(o.pointsGranted)>0?`／付与ポイント：${Number(o.pointsGranted).toLocaleString('ja-JP')}`:''}${o.status==='キャンセル'&&o.voidedAt?`／取消：${fmtDate(o.voidedAt)}`:''}${o.stripePaymentIntentId?`<br>Stripe決済ID：${esc(o.stripePaymentIntentId)}${o.stripeRefundId?'／返金済み（'+esc(o.stripeRefundId)+'）':''}`:''}`:`配送先：〒${esc(o.customer.postal||'')} ${esc(o.customer.prefecture||'')} ${esc(o.customer.address||'')}<br>
+    ${isStore?`支払い方法：${esc(o.paymentMethod||'現金')}${o.memberNumber?`／会員番号：${esc(o.memberNumber)}`:''}${Number(o.pointsGranted)>0?`／付与ポイント：${Number(o.pointsGranted).toLocaleString('ja-JP')}`:''}${o.status==='キャンセル'&&o.voidedAt?`／取消：${fmtDate(o.voidedAt)}`:''}${o.stripePaymentIntentId?`<br>Stripe決済ID：${esc(o.stripePaymentIntentId)}${o.stripeRefundId?'／返金済み（'+esc(o.stripeRefundId)+'）':''}`:''}${o.squarePaymentId?`<br>Square決済ID：${esc(o.squarePaymentId)}${o.squareRefundId?'／返金済み（'+esc(o.squareRefundId)+'）':''}`:''}`:`配送先：〒${esc(o.customer.postal||'')} ${esc(o.customer.prefecture||'')} ${esc(o.customer.address||'')}<br>
     配送方法：${esc(o.deliveryMethodName||'―')}${o.parcelSize?`／荷物サイズ：${o.parcelSize==='small'?'小型':esc(o.parcelSize)+'サイズ'}`:''}${Number(o.parcelSizeUnits||0)>0&&o.effectiveParcelSize&&o.parcelSize&&o.effectiveParcelSize!==o.parcelSize?`／実効サイズ：${esc(o.effectiveParcelSize)}サイズ（合算 ${Number(o.parcelSizeUnits)} 単位のためサイズアップ）`:''}${o.deliveryTimeSlot?`<br><b>配送希望時間帯：${esc(o.deliveryTimeSlot)}</b><span class="mut">（ご希望に添えない場合があります）</span>`:''}`}
     ${!isStore&&o.customer.note?`<br>備考：${esc(o.customer.note)}`:''}
     <table><tr><th>商品</th><th>価格</th><th>数量</th><th>小計</th></tr>${items}</table>
@@ -9143,12 +9338,12 @@ function adminAdditionalChargesHtml(o){
   const unpaidTotal=Number(o.additionalChargesUnpaidTotal||0);
   const rows=charges.map(c=>`<div style="border-top:1px solid #eee;padding:6px 0">
     <b>追加請求 ${yen(c.amount)}</b>／${esc(c.reason||'追加分')}／${additionalChargeStatusLabel(c)}${c.number?`／${esc(c.number)}`:''}
-    ${c.status==='paid'?`（${fmtDate(c.paidAt)}・${c.payMethod==='stripe'?'Stripe決済':'入金確認（手動）'}${c.stripePaymentIntentId?`／決済ID：${esc(c.stripePaymentIntentId)}`:''}）`:''}
+    ${c.status==='paid'?`（${fmtDate(c.paidAt)}・${c.payMethod==='stripe'?'Stripe決済':c.payMethod==='square'?'Square決済':'入金確認（手動）'}${c.stripePaymentIntentId?`／決済ID：${esc(c.stripePaymentIntentId)}`:c.squarePaymentId?`／決済ID：${esc(c.squarePaymentId)}`:''}）`:''}
     ${c.status==='unpaid'?`<div class="row" style="margin-top:6px">
       <button type="button" class="btn" onclick="markAdditionalChargePaid('${escAttr(c.id)}')">入金確認（支払い済みにする）</button>
       <button type="button" class="btn danger" onclick="cancelAdditionalCharge('${escAttr(c.id)}')">追加請求を取り消す</button>
     </div>`:''}
-    ${c.status==='paid'?'<p class="mut" style="margin:4px 0 0">支払い済みの追加請求は取り消せません。返金が必要な場合はStripeダッシュボード等で対応してください。</p>':''}
+    ${c.status==='paid'?'<p class="mut" style="margin:4px 0 0">支払い済みの追加請求は取り消せません。返金が必要な場合は決済サービスのダッシュボード等で対応してください。</p>':''}
   </div>`).join('');
   const canCreate=o.status!=='キャンセル'&&!o.memberWithdrawn&&(o.memberId||(o.customer&&o.customer.phone));
   return `<div style="margin-top:8px">
@@ -9240,7 +9435,7 @@ window.printReceipt=id=>{
   const grandTotal=Number(o.total||0)+paidChargeTotal;
   const tax=taxExclOrder?Number(o.taxAmount||0)+Math.floor(paidChargeTotal*10/110):Math.floor(grandTotal*10/110);
   const taxBase=(o.taxableBase!==undefined&&o.taxableBase!==null)?Number(o.taxableBase):Number(o.subtotal||0)+Number(o.shippingFee||0)+Number(o.packingFee||0);
-  const payLabel=o.channel==='store'?(o.paymentMethod||'現金'):(o.payMethod==='points'?'ポイント払い':(o.payMethod==='stripe'?'クレジットカード払い':'銀行振込等'));
+  const payLabel=o.channel==='store'?(o.paymentMethod||'現金'):(o.payMethod==='points'?'ポイント払い':(['stripe','square'].includes(o.payMethod)?'クレジットカード払い':'銀行振込等'));
   const itemRows=(o.items||[]).map(it=>it.pointsOnly
     ? `<tr><td>${esc(it.name)}（ポイント限定）</td><td class="r-num">${it.qty}</td><td class="r-num">${pointsText(it.requiredPoints)}</td><td class="r-num">${pointsText(Number(it.requiredPoints||0)*Number(it.qty||0))}</td></tr>`
     : `<tr><td>${esc(it.name)}${orderItemTaxExcl(o,it)?'（税別）':''}${priceAdjustmentDetailHtml(it)}</td><td class="r-num">${it.qty}</td><td class="r-num">${yen(it.unitPrice)}</td><td class="r-num">${yen(it.unitPrice*it.qty)}</td></tr>`).join('');
@@ -9403,7 +9598,7 @@ function renderAdminAdditionalCharges(){
     const head=`<span class="compactTitle">${esc(o.number)} ${esc((o.customer&&o.customer.name)||'')}様 ${yen(c.amount)}</span>${isUnpaid?'<span class="miniBadge danger">未払い</span>':c.status==='paid'?'<span class="miniBadge ok">支払い済み</span>':'<span class="miniBadge gray">取消</span>'}<div class="compactSub">${esc(c.reason||'追加分')}${c.number?'／'+esc(c.number):''}／作成 ${esc(fmtDate(c.createdAt))}</div>`;
     const detail=`注文：<button type="button" class="btn" style="padding:2px 8px" onclick="jumpToAdminOrder('${o.id}')">${esc(o.number)}</button>
       お客様：${esc((o.customer&&o.customer.name)||'')}／注文ステータス：${esc(o.status)}／作成：${fmtDate(c.createdAt)}
-      ${c.status==='paid'&&c.paidAt?`<br>支払い：${fmtDate(c.paidAt)}・${c.payMethod==='stripe'?'Stripe決済':'入金確認（手動）'}`:''}
+      ${c.status==='paid'&&c.paidAt?`<br>支払い：${fmtDate(c.paidAt)}・${c.payMethod==='stripe'?'Stripe決済':c.payMethod==='square'?'Square決済':'入金確認（手動）'}`:''}
       ${c.status==='cancelled'&&c.cancelledAt?`<br>取り消し：${fmtDate(c.cancelledAt)}`:''}
       <div class="row" style="margin-top:6px">
         ${isUnpaid?`<button type="button" class="btn primary" onclick="markAdditionalChargePaid('${escAttr(c.id)}')">入金確認（支払い済みにする）</button>
@@ -9534,7 +9729,7 @@ function salesRecordSheetHtml(o,opts){
   const isStore=o.channel==='store';
   const kv=(label,value)=>`<tr><th>${esc(label)}</th><td>${value==null||value===''?'―':esc(value)}</td></tr>`;
   const kv2=(l1,v1,l2,v2)=>`<tr><th>${esc(l1)}</th><td>${v1==null||v1===''?'―':esc(v1)}</td><th>${esc(l2)}</th><td>${v2==null||v2===''?'―':esc(v2)}</td></tr>`;
-  const payLabel=isStore?(o.paymentMethod||'現金'):(o.payMethod==='points'?'ポイント払い':(o.payMethod==='stripe'?'クレジットカード払い':'銀行振込等'));
+  const payLabel=isStore?(o.paymentMethod||'現金'):(o.payMethod==='points'?'ポイント払い':(['stripe','square'].includes(o.payMethod)?'クレジットカード払い':'銀行振込等'));
   /* §178 古物の特徴：カテゴリ・レアリティ・シリーズ・型番/商品コード・状態・バーコード・仕入元。
      商品が削除済みの場合は注文明細に残っている状態名だけ出す（無いものは作らない） */
   const itemFeature=it=>{
@@ -9669,9 +9864,8 @@ function buildSalesRecordDocument(orders,label){
   'function rpPrint(){try{window.print();}catch(e){rpMsg("印刷画面を開けませんでした。もう一度「印刷する」を押してください。");}}\n'+
   'document.getElementById("rpPrint").onclick=rpPrint;\n'+
   'document.getElementById("rpClose").onclick=function(){\n'+
-  '  if(window.opener){window.close();setTimeout(function(){rpMsg("閉じられない場合は、このタブを閉じて管理画面へ戻ってください。");},400);}\n'+
-  '  else if(history.length>1){history.back();}\n'+
-  '  else{location.href=ORIGIN+"/";}};\n'+
+  '  if(window.opener){window.close();setTimeout(function(){location.href=ORIGIN+"/#shop-admin";},400);}\n'+
+  '  else{location.href=ORIGIN+"/#shop-admin";}};\n'+
   'window.addEventListener("afterprint",function(){document.getElementById("rpConfirm").style.display="block";});\n'+
   'document.getElementById("rpNoMark").onclick=function(){document.getElementById("rpConfirm").style.display="none";rpMsg("印刷済みには記録しませんでした。「印刷する」でもう一度印刷できます。");};\n'+
   'document.getElementById("rpMark").onclick=function(){\n'+
@@ -10428,7 +10622,7 @@ async function loadStripeStatus(){
     const r=await api('/api/admin/stripe',{headers:aHead()});
     const st=r.stripe;
     $('#stripeStatus').innerHTML=
-      `現在の状態：${st.active?'<b>オンライン決済が使えます</b>':'<b>注文のみモード</b>（決済は使えません）'}<br>`+
+      `現在の状態：${st.active?'<b>Stripe決済が使えます</b>':'<b>Stripe決済は使えません</b>（キー未設定または無効）'}<br>`+
       (st.configured?`キー：設定済み（${st.source==='admin'?'管理画面で保存':'環境変数'}／末尾4文字：${esc(st.last4||'')}）`:'キー：未設定')+
       `<br>Stripe決済：${st.enabled?'有効':'無効'}`;
     $('#stripeEnabledFlag').checked=st.enabled;
@@ -10441,7 +10635,7 @@ $('#stripeSave').onclick=async()=>{
     if(key)body.secretKey=key;
     await api('/api/admin/stripe',{method:'PUT',headers:aHead(),body:JSON.stringify(body)});
     $('#stripeKey').value='';
-    msg('Stripe設定を保存しました',1); loadStripeStatus(); loadTerminalStatus(); loadPublic();
+    msg('Stripe設定を保存しました',1); loadStripeStatus(); loadTerminalStatus(); loadPaymentStatus(); loadPublic();
   }catch(e){msg(e.message);}
 };
 $('#stripeTest').onclick=async()=>{
@@ -10458,24 +10652,121 @@ $('#stripeClear').onclick=async()=>{
   if(!confirm('保存されているStripeキーを削除しますか？\n環境変数のキーが無い場合、オンライン決済は使えなくなります（注文のみモードになります）。'))return;
   try{
     await api('/api/admin/stripe',{method:'PUT',headers:aHead(),body:JSON.stringify({clearKey:true})});
-    msg('Stripeキーを削除しました',1); loadStripeStatus(); loadTerminalStatus(); loadPublic();
+    msg('Stripeキーを削除しました',1); loadStripeStatus(); loadTerminalStatus(); loadPaymentStatus(); loadPublic();
   }catch(e){msg(e.message);}
 };
 /* Stripe Terminal設定：有効／無効・リーダー／所在地。店頭レジの支払い方法にも反映する */
 let terminalConfigured=false;
+let terminalLabel='Stripe Terminal（カード）';
 function updateRegisterPayMethods(){
   const opt=$('#regPayTerminal');
-  if(opt)opt.hidden=!terminalConfigured;
+  if(opt){opt.hidden=!terminalConfigured;opt.textContent=terminalLabel;}
   const note=$('#regTerminalNote');
-  if(note)note.hidden=!terminalConfigured;
+  if(note){note.hidden=!terminalConfigured;note.textContent=terminalLabel.replace('（カード）','')+'を選ぶと、合計金額がカード端末に送られます。お客様にカードをかざす／挿してもらってください。支払いが完了したときだけ会計が確定します。';}
   const sel=$('#regPayMethod');
   if(sel&&!terminalConfigured&&sel.value==='__terminal')sel.value='現金';
 }
+/* §186 決済方法（Stripe／Square）の選択状態。店頭レジのカード端末表示にも反映する */
+async function loadPaymentStatus(){
+  try{
+    const r=await api('/api/admin/payment',{headers:aHead()});
+    const pay=r.payment;
+    document.querySelectorAll('input[name="paymentProvider"]').forEach(el=>{el.checked=el.value===pay.provider;});
+    $('#paymentStatus').innerHTML='現在の決済方法：<b>'+(pay.provider==='square'?'Square':'Stripe')+'</b>／オンライン決済：'+(pay.onlineEnabled?'<b>使えます</b>':'<b>使えません</b>（注文のみモード。下の設定を確認してください）')+'／店頭レジのカード端末：'+(pay.terminalConfigured?'<b>使えます</b>':'<b>未設定</b>');
+    terminalConfigured=!!pay.terminalConfigured;
+    terminalLabel=pay.terminalLabel||terminalLabel;
+  }catch(e){ const el=$('#paymentStatus'); if(el)el.textContent='決済設定の読み込みに失敗しました'; }
+  updateRegisterPayMethods();
+}
+$('#paymentProviderSave').onclick=async()=>{
+  const sel=document.querySelector('input[name="paymentProvider"]:checked');
+  if(!sel){msg('決済方法を選んでください');return;}
+  try{
+    await api('/api/admin/payment',{method:'PUT',headers:aHead(),body:JSON.stringify({provider:sel.value})});
+    msg('決済方法を'+(sel.value==='square'?'Square':'Stripe')+'にしました',1);
+    loadPaymentStatus(); loadPublic();
+  }catch(e){msg(e.message);}
+};
+/* §186 Square設定：トークンは再表示しない。状態だけを表示する */
+async function loadSquareStatus(){
+  try{
+    const r=await api('/api/admin/square',{headers:aHead()});
+    const st=r.square;
+    $('#squareStatus').innerHTML=
+      `現在の状態：${st.active?'<b>Square決済が使えます</b>':'<b>Square決済は使えません</b>（トークン・店舗ID未設定または無効）'}<br>`+
+      (st.configured?`トークン：設定済み（${st.source==='admin'?'管理画面で保存':'環境変数'}／末尾4文字：${esc(st.last4||'')}）`:'トークン：未設定')+
+      `<br>店舗（ロケーション）ID：${st.locationId?esc(st.locationId):'未設定'}／環境：${st.environment==='sandbox'?'テスト（サンドボックス）':'本番'}／Square決済：${st.enabled?'有効':'無効'}`;
+    $('#squareEnabledFlag').checked=st.enabled;
+    $('#squareLocationId').value=st.locationId||'';
+    $('#squareEnvironment').value=st.environment||'production';
+    const t=st.terminal||{};
+    $('#squareTerminalStatus').innerHTML='現在の状態：'+(t.configured?'<b>店頭レジでカード決済が使えます</b>':t.enabled?'<b>有効ですが未設定です</b>（ペアリングとトークンが必要です）':'<b>無効</b>')+'<br>デバイスID：'+(t.deviceId?esc(t.deviceId):'未ペアリング');
+    $('#squareTerminalEnabledFlag').checked=!!t.enabled;
+    $('#squareTerminalDeviceId').value=t.deviceId||'';
+  }catch(e){ const el=$('#squareStatus'); if(el)el.textContent='Square設定の読み込みに失敗しました'; }
+}
+$('#squareSave').onclick=async()=>{
+  try{
+    const body={enabled:$('#squareEnabledFlag').checked,locationId:$('#squareLocationId').value.trim(),environment:$('#squareEnvironment').value};
+    const token=$('#squareToken').value.trim();
+    if(token)body.accessToken=token;
+    await api('/api/admin/square',{method:'PUT',headers:aHead(),body:JSON.stringify(body)});
+    $('#squareToken').value='';
+    msg('Square設定を保存しました',1); loadSquareStatus(); loadPaymentStatus(); loadPublic();
+  }catch(e){msg(e.message);}
+};
+$('#squareTest').onclick=async()=>{
+  const box=$('#squareTestResult'); box.innerHTML='<p class="mut">接続を確認しています…</p>';
+  try{
+    const body={environment:$('#squareEnvironment').value};
+    const token=$('#squareToken').value.trim();
+    if(token)body.accessToken=token;
+    const r=await api('/api/admin/square/test',{method:'POST',headers:aHead(),body:JSON.stringify(body)});
+    const locHtml=(r.locations||[]).length
+      ? '<p><b>接続できました。</b>店舗を選んでください（選ぶと店舗IDが入ります。「Square設定を保存」を押してください）。</p>'+r.locations.map(l=>'<p>'+esc(l.name||'(名称なし)')+'<br><span class="mut">'+esc(l.id)+(l.address?'／'+esc(l.address):'')+'</span> <button type="button" class="btn" data-square-loc="'+esc(l.id)+'">この店舗を使う</button></p>').join('')
+      : '<div class="ok">接続できました。ただし店舗（ロケーション）が見つかりません。Squareダッシュボードで店舗を作成してください。</div>';
+    box.innerHTML=locHtml;
+    box.querySelectorAll('[data-square-loc]').forEach(btn=>{btn.onclick=()=>{$('#squareLocationId').value=btn.dataset.squareLoc;msg('店舗IDを入力しました。「Square設定を保存」を押してください',1);};});
+  }catch(e){ box.innerHTML='<div class="err">'+esc(e.message)+'</div>'; }
+};
+$('#squareClear').onclick=async()=>{
+  if(!confirm('保存されているSquareアクセストークンを削除しますか？\nSquareを選んでいる場合、オンライン決済は使えなくなります（注文のみモードになります）。'))return;
+  try{
+    await api('/api/admin/square',{method:'PUT',headers:aHead(),body:JSON.stringify({clearToken:true})});
+    msg('Squareトークンを削除しました',1); loadSquareStatus(); loadPaymentStatus(); loadPublic();
+  }catch(e){msg(e.message);}
+};
+$('#squareTerminalSave').onclick=async()=>{
+  try{
+    await api('/api/admin/square',{method:'PUT',headers:aHead(),body:JSON.stringify({
+      terminalEnabled:$('#squareTerminalEnabledFlag').checked,
+      terminalDeviceId:$('#squareTerminalDeviceId').value.trim(),
+    })});
+    msg('Square Terminal設定を保存しました',1); loadSquareStatus(); loadPaymentStatus();
+  }catch(e){msg(e.message);}
+};
+$('#squareDeviceCode').onclick=async()=>{
+  const box=$('#squareTerminalResult');
+  try{
+    const r=await api('/api/admin/square/terminal/device-code',{method:'POST',headers:aHead(),body:JSON.stringify({})});
+    box.innerHTML='<div class="ok">ペアリング用コード：<b style="font-size:28px;letter-spacing:2px">'+esc(r.code)+'</b><br>Squareターミナルのサインイン画面で「デバイスコード」を選び、このコードを入力してください（数分だけ有効です）。入力したら「ペアリング状態を確認」を押してください。</div>';
+  }catch(e){box.innerHTML='<div class="err">'+esc(e.message)+'</div>';}
+};
+$('#squareDeviceCheck').onclick=async()=>{
+  const box=$('#squareTerminalResult');
+  try{
+    const r=await api('/api/admin/square/terminal/device-codes',{headers:aHead()});
+    const paired=(r.codes||[]).filter(c=>c.status==='PAIRED'&&c.deviceId);
+    box.innerHTML=paired.length
+      ? '<div class="ok">ペアリング済みです（デバイスID：'+esc(paired[paired.length-1].deviceId)+'）。「Square Terminalを有効にする」にチェックして保存すると、店頭レジで使えます。</div>'
+      : '<div class="err">まだペアリングされていません。端末でコードを入力してから、もう一度確認してください。</div>';
+    loadSquareStatus(); loadPaymentStatus();
+  }catch(e){box.innerHTML='<div class="err">'+esc(e.message)+'</div>';}
+};
 async function loadTerminalStatus(){
   try{
     const r=await api('/api/admin/stripe/terminal',{headers:aHead()});
     const t=r.terminal;
-    terminalConfigured=!!t.configured;
     $('#terminalStatus').innerHTML=
       '現在の状態：'+(t.configured?'<b>店頭レジでカード決済が使えます</b>':t.enabled?'<b>有効ですが未設定です</b>（リーダー登録とStripeキーが必要です）':'<b>無効</b>')+
       '<br>リーダーID：'+(t.readerId?esc(t.readerId):'未登録')+'／所在地ID：'+(t.locationId?esc(t.locationId):'未登録')+
@@ -10484,10 +10775,8 @@ async function loadTerminalStatus(){
     $('#terminalReaderId').value=t.readerId||'';
     $('#terminalLocationId').value=t.locationId||'';
   }catch(e){
-    terminalConfigured=false;
     const el=$('#terminalStatus'); if(el)el.textContent='Terminal設定の読み込みに失敗しました';
   }
-  updateRegisterPayMethods();
 }
 $('#terminalSave').onclick=async()=>{
   try{
@@ -10496,7 +10785,7 @@ $('#terminalSave').onclick=async()=>{
       readerId:$('#terminalReaderId').value.trim(),
       locationId:$('#terminalLocationId').value.trim(),
     })});
-    msg('Terminal設定を保存しました',1); loadTerminalStatus();
+    msg('Terminal設定を保存しました',1); loadTerminalStatus(); loadPaymentStatus();
   }catch(e){msg(e.message);}
 };
 $('#terminalRefresh').onclick=async()=>{
@@ -10879,8 +11168,8 @@ $('#pwChange').onclick=async()=>{
 $('#trBtn').onclick=async()=>{
   const wipe=$('#trWipe').checked;
   if(!confirm(wipe
-    ? '譲渡用リセットを実行します。\n管理パスワード・店舗情報・Stripeキーを初期化し、商品・注文・会員・画像のデータをすべて消去します。元に戻せません。実行しますか？'
-    : '譲渡用リセットを実行します。\n管理パスワード・店舗情報・Stripeキーを初期化します（データは保持されます）。実行しますか？'))return;
+    ? '譲渡用リセットを実行します。\n管理パスワード・店舗情報・決済キーを初期化し、商品・注文・会員・画像のデータをすべて消去します。元に戻せません。実行しますか？'
+    : '譲渡用リセットを実行します。\n管理パスワード・店舗情報・決済キーを初期化します（データは保持されます）。実行しますか？'))return;
   try{
     await api('/api/admin/transfer-reset',{method:'POST',headers:aHead(),body:JSON.stringify({currentPassword:$('#trPw').value,wipeData:wipe})});
     alert('リセットが完了しました。次に開いた方が新しい管理パスワードを設定できます。');
@@ -10894,7 +11183,7 @@ $('#crBtn').onclick=async()=>{
   const inherit=$('#crInherit').checked;
   if(!confirm('複製用リセットを実行します。元に戻せません。\n\n'
     +'【残るもの】配送方法・送料表・サイズ別表・梱包料金・送料無料のしきい値・発送元都道府県・配送希望時間帯、ランク設定（アイコン含む）、ポイント設定、税表示、ランキング表示、お礼・梱包メッセージ、メール通知のイベント別ON/OFFと会員登録メール認証のON/OFF、ラベル調整\n'
-    +'【消えるもの】商品・注文・レシート保管・メッセージ／問い合わせ・抽選・オークション・お知らせ・追加請求・印刷ジョブ・各種履歴／ログ・仮登録、店舗名・住所・特定商取引法表示・インボイス番号・店舗アイコン、Stripeキー／Terminal登録、ResendのAPIキー・送信元・店舗宛て通知先・サイトURL、連携の相手URL・トークン・キュー（会員連携はOFF）、CloudPRNT登録、管理パスワード\n'
+    +'【消えるもの】商品・注文・レシート保管・メッセージ／問い合わせ・抽選・オークション・お知らせ・追加請求・印刷ジョブ・各種履歴／ログ・仮登録、店舗名・住所・特定商取引法表示・インボイス番号・店舗アイコン、Stripe／Squareキー／Terminal登録、ResendのAPIキー・送信元・店舗宛て通知先・サイトURL、連携の相手URL・トークン・キュー（会員連携はOFF）、CloudPRNT登録、管理パスワード\n'
     +(inherit
       ? '【会員を引き継ぐ：ON】会員アカウントとポイント残高・ランク実績が残ります（注文・メッセージ・ポイント履歴は消えますが、購入回数・累計金額が繰り越され現在のランクは維持されます）。会員の個人情報が複製先の新しい運営者へ渡ります。プライバシーポリシーや会員への事前通知など、必要な手続きを確認しましたか？\n'
       : '【会員を引き継ぐ：OFF】会員も全員削除されます。\n')
@@ -10923,7 +11212,7 @@ $('#sdReload').onclick=loadSelectiveDeleteCounts;
 $('#sdBtn').onclick=async()=>{
   const chosen=sdCategories.filter(c=>{const el=document.querySelector('.sdCheck[value="'+c.key+'"]');return el&&el.checked;});
   if(!chosen.length){msg('削除する項目を選んでください');return;}
-  if(!confirm('次の項目を削除します。元に戻せません。\n\n'+chosen.map(c=>'・'+c.label+'：'+c.count+c.unit).join('\n')+'\n\n送料・配送方法設定、店舗情報、Stripe設定、メール設定、ランク設定は消えません。実行しますか？'))return;
+  if(!confirm('次の項目を削除します。元に戻せません。\n\n'+chosen.map(c=>'・'+c.label+'：'+c.count+c.unit).join('\n')+'\n\n送料・配送方法設定、店舗情報、決済設定、メール設定、ランク設定は消えません。実行しますか？'))return;
   try{
     const r=await api('/api/admin/selective-delete',{method:'POST',headers:aHead(),body:JSON.stringify({currentPassword:$('#sdPw').value,categories:chosen.map(c=>c.key)})});
     $('#sdPw').value='';
@@ -11393,7 +11682,7 @@ $('#cropOk').onclick=()=>{
 };
 
 /* ---- 起動 ---- */
-async function handleStripeReturn(){
+async function handleStripeReturn(){ /* §186 Squareの戻りもここで検証する */
   const qs=new URLSearchParams(location.search);
   if(!qs.has('paid'))return;
   const number=qs.get('number')||'';
@@ -11401,9 +11690,11 @@ async function handleStripeReturn(){
   if(qs.get('paid')==='1'&&number){
     const sid=qs.get('session_id')||'';
     const chargeId=qs.get('charge_id')||'';
+    const provider=qs.get('provider')||'';
+    const squareOrderId=qs.get('order_id')||'';
     try{
       if(chargeId){
-        const r=await api('/api/orders/additional-charges/verify',{method:'POST',body:JSON.stringify({number,chargeId,sessionId:sid})});
+        const r=await api('/api/orders/additional-charges/verify',{method:'POST',body:JSON.stringify({number,chargeId,sessionId:sid,provider,squareOrderId})});
         if(r.paid){
           show('lookup');
           $('#lkNumber').value=number;
@@ -11412,7 +11703,7 @@ async function handleStripeReturn(){
           return;
         }
       }else{
-      const r=await api('/api/orders/verify-payment',{method:'POST',body:JSON.stringify({number,sessionId:sid})});
+      const r=await api('/api/orders/verify-payment',{method:'POST',body:JSON.stringify({number,sessionId:sid,provider,squareOrderId})});
       if(r.paid){
         show('lookup');
         $('#lkNumber').value=number;
