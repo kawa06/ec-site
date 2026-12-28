@@ -1540,26 +1540,46 @@ tr.memberExact td{background:var(--acc-soft)}
       <div id="aSecTradeSales" class="hidden">
         <h3>取引先販売（横流し記録）</h3>
         <div class="card" style="margin-bottom:8px">
-          <p class="mut" style="margin-top:0">買取した物を別店舗へ売ったときの記録です。相手の店名・許可番号・品目・数量・金額を残します。在庫数は変わりません（記録のみ）。棚卸しの仕入合計には入りません。</p>
+          <style>
+            #aSecTradeSales .tsQtyWrap{display:none}
+            #aSecTradeSales.tsDetailOpen .tsQtyWrap{display:block}
+            #aSecTradeSales .tsLicenseWrap{display:none}
+            #aSecTradeSales.tsDetailOpen .tsLicenseWrap,#aSecTradeSales.tsNewShopOpen .tsLicenseWrap{display:block}
+            #aSecTradeSales .tsSuggest{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+            #aSecTradeSales .tsSuggest button{padding:6px 10px}
+          </style>
+          <p class="mut" style="margin-top:0">買取した物を別店舗へ売ったときの記録です。在庫数は変わりません（記録のみ）。</p>
           <div class="row" style="flex-wrap:wrap;gap:8px;align-items:end">
             <label style="margin:0">日付<input id="tsDate" type="date" style="margin:0"></label>
-            <label style="margin:0">相手の店名<input id="tsShop" maxlength="100" placeholder="例：○○カード" style="margin:0"></label>
-            <label style="margin:0">相手の許可番号<input id="tsLicense" maxlength="50" placeholder="例：第○○号" style="margin:0"></label>
-          </div>
-          <p class="mut" style="margin:8px 0 4px">品目（商品を選ぶ・自由に書くの両方できます。複数商品は「品目を追加」で増やせます）</p>
-          <div id="tsItems"></div>
-          <div class="row" style="flex-wrap:wrap;gap:8px;align-items:end;margin-top:8px">
-            <button type="button" class="btn" id="tsAddItemBtn">＋ 品目を追加</button>
+            <label style="margin:0">相手の店<select id="tsShopSel" style="margin:0"></select></label>
             <label style="margin:0">金額（円）<input id="tsAmount" type="number" min="0" step="1" style="width:130px;margin:0"></label>
           </div>
-          <label>備考（任意）<input id="tsMemo" maxlength="500" placeholder="例：現金払い・振込"></label>
-          <label>領収書・買取書などの写真（任意・複数枚OK、最大10枚。写真を撮ってそのまま選べます）</label>
-          <input id="tsPhotos" type="file" accept="image/*" multiple>
-          <div id="tsPhotoPreview"></div>
+          <div id="tsNewShop" class="hidden" style="margin-top:8px">
+            <div class="row" style="flex-wrap:wrap;gap:8px;align-items:end">
+              <label style="margin:0">新しい店名<input id="tsShop" maxlength="100" placeholder="例：○○カード" style="margin:0"></label>
+              <button type="button" class="btn" id="tsRegisterShopBtn">この店を登録する</button>
+            </div>
+            <p class="mut" style="margin:4px 0 0">登録しておくと、次から選ぶだけで店名と許可番号が入ります。許可番号は下の欄に入れてください。</p>
+          </div>
+          <label class="tsLicenseWrap" style="margin-top:8px">相手の許可番号<input id="tsLicense" maxlength="50" placeholder="例：第○○号"></label>
+          <p class="mut" style="margin:8px 0 4px">品目（1文字打つと候補が出ます。タップで選べます）</p>
+          <div id="tsItems"></div>
+          <details id="tsDetail" style="margin-top:8px">
+            <summary style="cursor:pointer;font-weight:700">詳しく（数量・備考・写真）</summary>
+            <div style="margin-top:8px">
+              <button type="button" class="btn" id="tsAddItemBtn">＋ 品目を追加</button>
+              <label style="margin-top:8px">備考（任意）<input id="tsMemo" maxlength="500" placeholder="例：現金払い・振込"></label>
+              <label>領収書・買取書などの写真（任意・複数枚OK、最大10枚）</label>
+              <input id="tsPhotos" type="file" accept="image/*" multiple>
+              <div id="tsPhotoPreview"></div>
+            </div>
+          </details>
           <div class="row" style="flex-wrap:wrap;gap:8px;margin-top:8px">
             <button type="button" class="btn primary" id="tsSaveBtn">記録する</button>
             <button type="button" class="btn hidden" id="tsCancelBtn">編集をやめる</button>
           </div>
+          <details style="margin-top:10px">
+            <summary style="cursor:pointer;font-weight:700">コピー・印刷</summary>
           <div class="row" style="flex-wrap:wrap;gap:8px;align-items:end;margin-top:10px">
             <button type="button" class="btn" id="tsCopyBtn">コピー（全部・早い順）</button>
             <label style="margin:0">月を選んでコピー<input id="tsCopyMonth" type="month" style="margin:0"></label>
@@ -1578,6 +1598,20 @@ tr.memberExact td{background:var(--acc-soft)}
             <button type="button" class="btn" id="salesPrintMonthBtn">この月を全部入り印刷（早い順）</button>
           </div>
           <p class="mut" style="margin:4px 0 0">お客様に購入された履歴と取引先販売を、月ごとに早い順で1つにまとめてコピーします（申告用）。お客様の氏名・住所・電話・メールは入りません。キャンセル・未払いは合計に入れず、末尾に分けて出ます。</p>
+          </details>
+          <details style="margin-top:10px">
+            <summary style="cursor:pointer;font-weight:700">登録済みの店（編集・削除）</summary>
+            <div id="tsShopList" style="margin-top:8px"></div>
+            <div id="tsShopEdit" class="hidden" style="margin-top:8px">
+              <div class="row" style="flex-wrap:wrap;gap:8px;align-items:end">
+                <label style="margin:0">店名<input id="tsShopEditName" maxlength="100" style="margin:0"></label>
+                <label style="margin:0">許可番号<input id="tsShopEditLicense" maxlength="50" style="margin:0"></label>
+                <label style="margin:0;flex:1;min-width:160px">備考<input id="tsShopEditMemo" maxlength="500" style="margin:0;width:100%"></label>
+                <button type="button" class="btn primary" id="tsShopEditSaveBtn">店を保存</button>
+                <button type="button" class="btn" id="tsShopEditCancelBtn">やめる</button>
+              </div>
+            </div>
+          </details>
           <p id="tsTotals" style="font-weight:700;margin-bottom:0"></p>
         </div>
         <div id="tsList"></div>
@@ -6069,17 +6103,15 @@ window.saveStockLocation=async(id)=>{
    コピーは全部／月ごと／売った店ごとのいずれも早い順（日付昇順）。
    一覧表示は新しい順のまま */
 let tsData=null,tsEditId=null,tsPendingFiles=[],tsEditImageCount=0,tsEditRemoveIdx=new Set();
-function tsProductOptions(sel){
-  return '<option value="">選ばない（品目を書く）</option>'
-    +((tsData&&tsData.products)||[]).map(p=>'<option value="'+esc(p.id)+'"'+(p.id===sel?' selected':'')+'>'+esc(p.name)+'（在庫'+p.stock+'点）</option>').join('');
-}
 function tsItemRowHtml(it){
   it=it||{};
-  return '<div class="row tsItemRow" style="flex-wrap:wrap;gap:8px;align-items:end;margin-bottom:6px">'
-    +'<label style="margin:0">商品から選ぶ<select class="tsItemProduct" style="margin:0">'+tsProductOptions(it.productId||'')+'</select></label>'
-    +'<label style="margin:0;flex:1;min-width:180px">品目<input class="tsItemName" maxlength="200" placeholder="例：ピカチュウSAR" value="'+esc(it.name||'')+'" style="margin:0;width:100%"></label>'
-    +'<label style="margin:0">数量<input class="tsItemQty" type="number" min="1" step="1" value="'+(it.quantity||1)+'" style="width:80px;margin:0"></label>'
-    +'<button type="button" class="btn tsItemRemove">この品目を消す</button></div>';
+  return '<div class="tsItemRow" style="margin-bottom:6px">'
+    +'<div class="row" style="flex-wrap:wrap;gap:8px;align-items:end">'
+    +'<label style="margin:0;flex:1;min-width:180px">品目<input class="tsItemName" maxlength="200" placeholder="例：ピカチュウSAR" value="'+esc(it.name||'')+'" style="margin:0;width:100%" autocomplete="off"></label>'
+    +'<input type="hidden" class="tsItemProductId" value="'+esc(it.productId||'')+'">'
+    +'<label class="tsQtyWrap" style="margin:0">数量<input class="tsItemQty" type="number" min="1" step="1" value="'+(it.quantity||1)+'" style="width:80px;margin:0"></label>'
+    +'<button type="button" class="btn tsItemRemove">消す</button></div>'
+    +'<div class="tsSuggest"></div></div>';
 }
 function renderTsItems(items){
   const box=$('#tsItems'); if(!box)return;
@@ -6087,7 +6119,7 @@ function renderTsItems(items){
 }
 function collectTsItems(){
   return [...document.querySelectorAll('#tsItems .tsItemRow')].map(row=>({
-    productId:row.querySelector('.tsItemProduct').value,
+    productId:row.querySelector('.tsItemProductId').value,
     name:row.querySelector('.tsItemName').value.trim(),
     quantity:Number(row.querySelector('.tsItemQty').value)
   })).filter(x=>x.productId||x.name);
@@ -6144,15 +6176,78 @@ window.removeTsPendingFile=i=>{
   tsPendingFiles.splice(i,1);
   renderTsPhotoPreview();
 };
+/* §196改良 店舗登録：選ぶと店名と許可番号が自動で入る */
+let tsShopEditId=null;
+function tsShops(){return (tsData&&tsData.shops)||[];}
+function renderTsShops(keepValue){
+  const sel=$('#tsShopSel'); if(!sel)return;
+  const cur=keepValue!=null?keepValue:sel.value;
+  sel.innerHTML='<option value="">店を選ぶ</option>'
+    +tsShops().map(sh=>'<option value="'+esc(sh.id)+'">'+esc(sh.name)+'</option>').join('')
+    +'<option value="__new__">＋ 新しい店を入力</option>';
+  sel.value=[...sel.options].some(o=>o.value===cur)?cur:'';
+  applyTsShopSel(false);
+  const list=$('#tsShopList');
+  if(list)list.innerHTML=tsShops().length?tsShops().map(sh=>
+    '<div class="row" style="flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:6px">'
+    +'<b style="flex:1;min-width:160px">'+esc(sh.name)
+    +(sh.licenseNumber?'（許可番号：'+esc(sh.licenseNumber)+'）':'')
+    +(sh.memo?'　<span class="mut">'+esc(sh.memo)+'</span>':'')+'</b>'
+    +'<button type="button" class="btn" onclick="editTsShop(\''+sh.id+'\')">編集</button>'
+    +'<button type="button" class="btn" onclick="deleteTsShop(\''+sh.id+'\')">削除</button></div>').join('')
+    :'<p class="mut" style="margin:0">まだ登録した店はありません。上の「新しい店を入力」から登録できます。</p>';
+}
+function applyTsShopSel(clearNew){
+  const sel=$('#tsShopSel'); if(!sel)return;
+  const sec=$('#aSecTradeSales'),newBox=$('#tsNewShop');
+  const shop=tsShops().find(sh=>sh.id===sel.value);
+  if(shop){
+    $('#tsShop').value=shop.name; $('#tsLicense').value=shop.licenseNumber||'';
+    if(newBox)newBox.classList.add('hidden');
+    if(sec)sec.classList.remove('tsNewShopOpen');
+  }else if(sel.value==='__new__'){
+    if(clearNew){$('#tsShop').value='';$('#tsLicense').value='';}
+    if(newBox)newBox.classList.remove('hidden');
+    if(sec)sec.classList.add('tsNewShopOpen');
+  }else{
+    if(newBox)newBox.classList.add('hidden');
+    if(sec)sec.classList.remove('tsNewShopOpen');
+  }
+}
+window.editTsShop=id=>{
+  const sh=tsShops().find(x=>x.id===id); if(!sh)return;
+  tsShopEditId=id;
+  $('#tsShopEditName').value=sh.name;$('#tsShopEditLicense').value=sh.licenseNumber||'';
+  $('#tsShopEditMemo').value=sh.memo||'';
+  $('#tsShopEdit').classList.remove('hidden');
+};
+window.deleteTsShop=async id=>{
+  const sh=tsShops().find(x=>x.id===id);
+  if(!confirm('登録した店「'+(sh?sh.name:'')+'」を削除しますか？過去の記録は残ります。'))return;
+  try{await api('/api/admin/trade-sales/shops/delete',{method:'POST',headers:aHead(),body:JSON.stringify({id})});
+    msg('店の登録を削除しました（過去の記録は残っています）',1);loadTradeSales();
+  }catch(e){msg(e.message);}
+};
+/* §196改良 品目候補：1文字でも出る。ひらがなで打ってもカタカナの候補が出る（サーバー側で吸収） */
+let tsSuggestTimer=null;
+async function showTsSuggestions(input){
+  const row=input.closest('.tsItemRow'); if(!row)return;
+  const box=row.querySelector('.tsSuggest'); if(!box)return;
+  const q=input.value.trim();
+  if(!q){box.innerHTML='';return;}
+  try{
+    const r=await api('/api/admin/trade-sales/item-suggestions?q='+encodeURIComponent(q),{headers:aHead()});
+    if(input.value.trim()!==q)return; /* 打ち直していたら古い候補を出さない */
+    box.innerHTML=(r.suggestions||[]).map(sg=>
+      '<button type="button" class="btn tsSuggestBtn" data-name="'+esc(sg.name)+'" data-product-id="'+esc(sg.productId||'')+'">'+esc(sg.name)+'</button>').join('');
+  }catch(e){box.innerHTML='';}
+}
 async function loadTradeSales(){
   try{
     tsData=await api('/api/admin/trade-sales',{headers:aHead()});
     const d=$('#tsDate'); if(d&&!d.value)d.value=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Tokyo'});
     if(!document.querySelector('#tsItems .tsItemRow'))renderTsItems();
-    else{ /* 商品一覧が更新されたら選択肢だけ差し替える（入力中の品目は消さない） */
-      document.querySelectorAll('#tsItems .tsItemProduct').forEach(sel=>{
-        const cur=sel.value; sel.innerHTML=tsProductOptions(cur); sel.value=cur; });
-    }
+    renderTsShops();
     const shops=Object.keys((tsData.totals&&tsData.totals.byShop)||{}).sort((a,b)=>a.localeCompare(b,'ja'));
     const shopSel=$('#tsCopyShop');
     if(shopSel){const cur=shopSel.value;
@@ -6190,7 +6285,13 @@ window.editTradeSale=id=>{
   const r=(tsData&&tsData.records||[]).find(x=>x.id===id); if(!r)return;
   tsEditId=id; tsPendingFiles=[]; tsEditRemoveIdx=new Set(); tsEditImageCount=r.imageCount||0;
   const inp=$('#tsPhotos'); if(inp)inp.value='';
-  $('#tsDate').value=r.date;$('#tsShop').value=r.shopName;$('#tsLicense').value=r.licenseNumber;
+  $('#tsDate').value=r.date;
+  const regShop=tsShops().find(sh=>sh.id===r.shopId)||tsShops().find(sh=>sh.name===r.shopName);
+  const sel=$('#tsShopSel'); if(sel)sel.value=regShop?regShop.id:'__new__';
+  applyTsShopSel(false);
+  $('#tsShop').value=r.shopName;$('#tsLicense').value=r.licenseNumber;
+  const det=$('#tsDetail');
+  if(det)det.open=!!(r.memo||r.imageCount||(r.items&&r.items.length>1)||(r.items||[]).some(x=>x.quantity>1));
   renderTsItems(r.items&&r.items.length?r.items:[{productId:r.productId,name:r.item,quantity:r.quantity}]);
   $('#tsAmount').value=r.amount;$('#tsMemo').value=r.memo;
   renderTsPhotoPreview();
@@ -6200,6 +6301,8 @@ window.editTradeSale=id=>{
 function clearTradeSaleForm(){
   tsEditId=null; tsPendingFiles=[]; tsEditRemoveIdx=new Set(); tsEditImageCount=0;
   ['#tsShop','#tsLicense','#tsAmount','#tsMemo'].forEach(q=>{const el=$(q);if(el)el.value='';});
+  const sel=$('#tsShopSel'); if(sel)sel.value=''; applyTsShopSel(false);
+  const det=$('#tsDetail'); if(det)det.open=false;
   const inp=$('#tsPhotos'); if(inp)inp.value='';
   renderTsItems(); renderTsPhotoPreview();
   $('#tsSaveBtn').textContent='記録する';$('#tsCancelBtn').classList.add('hidden');
@@ -6255,6 +6358,38 @@ async function copySalesAllText(query){
 }
 document.addEventListener('click',async e=>{
   if(!e.target)return;
+  if(e.target.id==='tsRegisterShopBtn'){
+    try{
+      const r=await api('/api/admin/trade-sales/shops',{method:'POST',headers:aHead(),
+        body:JSON.stringify({name:$('#tsShop').value,licenseNumber:$('#tsLicense').value})});
+      msg('店を登録しました。次から選ぶだけで入ります',1);
+      await loadTradeSales();
+      const sel=$('#tsShopSel'); if(sel&&r.shop){sel.value=r.shop.id;applyTsShopSel(false);}
+    }catch(err){msg(err.message);}
+    return;
+  }
+  if(e.target.id==='tsShopEditSaveBtn'){
+    try{
+      await api('/api/admin/trade-sales/shops',{method:'POST',headers:aHead(),
+        body:JSON.stringify({id:tsShopEditId||undefined,name:$('#tsShopEditName').value,
+          licenseNumber:$('#tsShopEditLicense').value,memo:$('#tsShopEditMemo').value})});
+      tsShopEditId=null;$('#tsShopEdit').classList.add('hidden');
+      msg('店を保存しました',1);loadTradeSales();
+    }catch(err){msg(err.message);}
+    return;
+  }
+  if(e.target.id==='tsShopEditCancelBtn'){
+    tsShopEditId=null;$('#tsShopEdit').classList.add('hidden');return;
+  }
+  if(e.target.classList&&e.target.classList.contains('tsSuggestBtn')){
+    const row=e.target.closest('.tsItemRow');
+    if(row){
+      row.querySelector('.tsItemName').value=e.target.dataset.name||'';
+      row.querySelector('.tsItemProductId').value=e.target.dataset.productId||'';
+      row.querySelector('.tsSuggest').innerHTML='';
+    }
+    return;
+  }
   if(e.target.id==='tsCancelBtn'){clearTradeSaleForm();return;}
   if(e.target.id==='tsAddItemBtn'){
     const box=$('#tsItems');
@@ -6268,7 +6403,10 @@ document.addEventListener('click',async e=>{
     return;
   }
   if(e.target.id==='tsSaveBtn'){
-    const body={id:tsEditId||undefined,date:$('#tsDate').value,shopName:$('#tsShop').value,
+    const shopSelVal=($('#tsShopSel')||{}).value||'';
+    const body={id:tsEditId||undefined,date:$('#tsDate').value,
+      shopId:(shopSelVal&&shopSelVal!=='__new__')?shopSelVal:undefined,
+      shopName:$('#tsShop').value,
       licenseNumber:$('#tsLicense').value,items:collectTsItems(),
       amount:$('#tsAmount').value===''?NaN:Number($('#tsAmount').value),
       memo:$('#tsMemo').value,
@@ -6350,11 +6488,7 @@ document.addEventListener('click',async e=>{
 });
 document.addEventListener('change',e=>{
   if(!e.target)return;
-  if(e.target.classList&&e.target.classList.contains('tsItemProduct')&&e.target.value){
-    const p=(tsData&&tsData.products||[]).find(x=>x.id===e.target.value);
-    const nameInput=e.target.closest('.tsItemRow').querySelector('.tsItemName');
-    if(p&&nameInput&&!nameInput.value)nameInput.value=p.name;
-  }
+  if(e.target.id==='tsShopSel'){applyTsShopSel(true);}
   if(e.target.id==='tsPhotos'){
     const files=[...(e.target.files||[])];
     const total=tsEditImageCount-tsEditRemoveIdx.size+tsPendingFiles.length+files.length;
@@ -6364,6 +6498,20 @@ document.addEventListener('change',e=>{
     renderTsPhotoPreview();
   }
 });
+document.addEventListener('input',e=>{
+  if(!e.target||!e.target.classList||!e.target.classList.contains('tsItemName'))return;
+  const row=e.target.closest('.tsItemRow');
+  if(row)row.querySelector('.tsItemProductId').value=''; /* 打ち直したら商品紐付けは候補を選び直すまで外す */
+  clearTimeout(tsSuggestTimer);
+  const input=e.target;
+  tsSuggestTimer=setTimeout(()=>showTsSuggestions(input),150);
+});
+document.addEventListener('toggle',e=>{
+  if(e.target&&e.target.id==='tsDetail'){
+    const sec=$('#aSecTradeSales');
+    if(sec)sec.classList.toggle('tsDetailOpen',!!e.target.open);
+  }
+},true);
 
 /* 商品管理 */
 /* バーコードラベル印刷の選択状態（再描画しても保持する） */
