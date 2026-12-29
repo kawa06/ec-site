@@ -6332,7 +6332,9 @@ function renderInventory(){
     +'<button type="button" class="btn" id="invSaveRecord">この年の記録を保存</button></div>'
     +(receiptPurchase!=null?'<p class="mut">仕入レシート保管の'+year+'年分合計は '+yen(receiptPurchase)+' です（買取分は含まれません。仕入合計には買取分も足して入れてください）。</p>':'')
     +(cos!=null?'<p style="font-weight:700">売上原価の目安（期首＋仕入−期末）：'+yen(cos)+'</p>':'<p class="mut">期首・仕入合計・期末がそろうと、売上原価の目安（期首＋仕入−期末）が出ます。</p>')
-    +((invData.records||[]).length?'<p class="mut">記録済み：'+invData.records.map(r=>r.year+'年（期首 '+(r.opening!=null?yen(r.opening):'未記録')+'／期末 '+(r.closing!=null?yen(r.closing):(r.autoPending?'自動記録（未確認）'+yen(r.autoClosing):'未記録'))+'）').join('、')+'</p>':'');
+    +((invData.records||[]).length?'<p class="mut">記録済み：'+invData.records.map(r=>r.year+'年（期首 '+(r.opening!=null?yen(r.opening):'未記録')+'／期末 '+(r.closing!=null?yen(r.closing):(r.autoPending?'自動記録（未確認）'+yen(r.autoClosing):'未記録'))
+      +(r.checkBreakdown?'／棚卸し内訳 ある'+r.checkBreakdown.presentCount+'・無い'+r.checkBreakdown.missingCount+'（記録のみ'+r.checkBreakdown.missingKeepCount+'・在庫0'+r.checkBreakdown.missingZeroCount+'）・別の場所'+r.checkBreakdown.elsewhereCount:'')
+      +'）').join('、')+'</p>':'');
   $('#invSaveRecord').onclick=saveInventoryRecord;
   const shelfEl=$('#invShelfTotals');
   if(shelfEl)shelfEl.textContent=(invData.shelves&&invData.shelves.length)?'棚ごと：'+invData.shelves.map(sh=>sh.location+' '+sh.stock+'点・'+yen(sh.amount)).join('／'):'';
@@ -6443,10 +6445,64 @@ window.saveInventoryLocation=async(id)=>{
     msg('保管場所を保存しました',1);loadInventory();
   }catch(e){msg(e.message);}
 };
-function invCheckedSet(){
+function invCheckResults(){
   const year=parseInt(($('#invYear')||{}).value,10)||new Date().getFullYear();
   const rec=invRecordOf(year);
-  return new Set(rec&&rec.checkState?rec.checkState.checkedIds||[]:[]);
+  const cs=rec&&rec.checkState;
+  const results={};
+  if(cs&&cs.results&&typeof cs.results==='object'){
+    for(const id of Object.keys(cs.results)){
+      const v=cs.results[id];
+      if(v&&(v.status==='present'||v.status==='missing'||v.status==='elsewhere'))
+        results[id]={status:v.status,missingAction:v.missingAction==='zero'?'zero':'keep'};
+    }
+  }
+  /* 旧形式（チェックだけ）は「ある」として引き継ぐ */
+  if(cs&&Array.isArray(cs.checkedIds))
+    for(const id of cs.checkedIds) if(!results[id]) results[id]={status:'present',missingAction:'keep'};
+  return results;
+}
+function invCheckedSet(){
+  const results=invCheckResults();
+  return new Set(Object.keys(results).filter(id=>results[id].status!=='missing'));
+}
+function invDecidedSet(){return new Set(Object.keys(invCheckResults()));}
+function invCheckLocLabel(i){
+  const shelf=(i.storageLocation||'').trim(), cs=(i.storageCase||'').trim();
+  return shelf&&cs?shelf+'／'+cs:(shelf||cs||'保管場所なし');
+}
+/* 別の場所にある：棚・ケースをその場で選んで直せる（登録済み＋自由入力分） */
+function invCheckShelfOptions(i){
+  const entries=shelfEntries().filter(e=>e.kind==='shelf');
+  const cur=(i.storageLocation||'').trim();
+  let html='<option value="">棚なし</option>';
+  let matched=false;
+  for(const e of entries){
+    const sel=(i.storageShelfId&&e.id===i.storageShelfId)||(!i.storageShelfId&&cur&&e.name===cur);
+    if(sel)matched=true;
+    html+='<option value="'+escAttr(e.id||('name:'+e.name))+'" data-name="'+escAttr(e.name)+'"'
+      +(sel?' selected':'')+'>'+esc(e.name)+'</option>';
+  }
+  if(cur&&!matched)
+    html+='<option value="'+escAttr('name:'+cur)+'" data-name="'+escAttr(cur)+'" selected>'+esc(cur)+'</option>';
+  return html;
+}
+function invCheckCaseOptions(i){
+  const entries=shelfEntries().filter(e=>e.kind==='case');
+  const cur=(i.storageCase||'').trim(), curShelf=(i.storageLocation||'').trim();
+  let html='<option value="">ケースなし</option>';
+  let matched=false;
+  for(const e of entries){
+    const sel=(i.storageCaseId&&e.id===i.storageCaseId)
+      ||(!i.storageCaseId&&cur&&e.name===cur&&(!e.parentName||e.parentName===curShelf));
+    if(sel)matched=true;
+    html+='<option value="'+escAttr(e.id||('name:'+e.name))+'" data-name="'+escAttr(e.name)
+      +'" data-parent-name="'+escAttr(e.parentName||'')+'" data-parent-id="'+escAttr(e.parentShelfId||'')+'"'
+      +(sel?' selected':'')+'>'+esc(e.name)+(e.parentName?'（'+esc(e.parentName)+'）':'')+'</option>';
+  }
+  if(cur&&!matched)
+    html+='<option value="'+escAttr('name:'+cur)+'" data-name="'+escAttr(cur)+'" data-parent-name="" data-parent-id="" selected>'+esc(cur)+'</option>';
+  return html;
 }
 function renderInventoryCheck(){
   const box=$('#invCheckBox'); if(!box||!invData)return;
@@ -6456,10 +6512,19 @@ function renderInventoryCheck(){
   const startBtn=$('#invCheckStart');
   if(startBtn)startBtn.textContent=started&&!invCheckOpen?'棚卸しチェックの続きを開く':'棚卸しチェックを開始';
   if(!invCheckOpen){box.innerHTML=started?'<p class="mut">棚卸しチェックは保存されています。「続きを開く」で再開できます。</p>':'';return;}
-  const checked=invCheckedSet();
+  const results=invCheckResults();
   const items=invData.items||[];
-  const checkedItems=items.filter(i=>checked.has(i.id));
-  const allDone=items.length>0&&checkedItems.length===items.length;
+  const by={present:[],missing:[],elsewhere:[],undecided:[]};
+  for(const i of items){
+    const r=results[i.id];
+    if(r&&by[r.status])by[r.status].push(i);else by.undecided.push(i);
+  }
+  const sum=a=>a.reduce((x,i)=>x+i.amount,0);
+  const missingKeep=by.missing.filter(i=>results[i.id].missingAction!=='zero');
+  const missingZero=by.missing.filter(i=>results[i.id].missingAction==='zero');
+  const decided=by.present.length+by.missing.length+by.elsewhere.length;
+  const closingAmount=sum(by.present)+sum(by.elsewhere)+sum(missingKeep);
+  const allDone=items.length>0&&by.undecided.length===0;
   const shelfNames=[...new Set(items.map(i=>(i.storageLocation||'').trim()).filter(Boolean))]
     .sort((a,b)=>a.localeCompare(b,'ja'));
   const caseKeys=[...new Map(items.filter(i=>(i.storageCase||'').trim())
@@ -6467,10 +6532,31 @@ function renderInventoryCheck(){
       {parent:(i.storageLocation||'').trim(),name:(i.storageCase||'').trim()}])).values()]
     .sort((a,b)=>(a.parent+'|'+a.name).localeCompare(b.parent+'|'+b.name,'ja'));
   const shown=invCheckShelf?items.filter(i=>invItemInShelfFilter(i,invCheckShelf)):items;
+  const statusBtn=(i,status,label,color)=>{
+    const on=results[i.id]&&results[i.id].status===status;
+    return '<button type="button" class="btn" data-inv-status="'+status+'" data-inv-item="'+i.id+'"'
+      +' aria-pressed="'+(on?'true':'false')+'" style="font-size:16px;padding:10px 14px;'
+      +(on?'background:'+color+';color:#fff;border-color:'+color+';font-weight:800':'')+'">'+label+'</button>';
+  };
   box.innerHTML='<div style="border:2px solid #2e7d32;border-radius:8px;padding:12px;margin:10px 0">'
-    +'<p style="font-size:26px;font-weight:800;margin:4px 0">棚卸しチェック '+checkedItems.length+'／'+items.length+'件</p>'
-    +'<p style="font-size:20px;margin:4px 0">チェック済み金額 <b>'+yen(checkedItems.reduce((a,i)=>a+i.amount,0))+'</b>／全体 '+yen(invData.total)+'</p>'
-    +'<p class="mut" style="margin:4px 0">実物を見ながら1つずつチェックしてください。途中で閉じてもチェックは保存されます（'+year+'年分）。</p>'
+    +'<p style="font-size:26px;font-weight:800;margin:4px 0">棚卸しチェック '+decided+'／'+items.length+'件</p>'
+    +'<p style="font-size:18px;margin:4px 0;line-height:1.7">'
+    +'✓ ある <b>'+by.present.length+'件・'+yen(sum(by.present))+'</b>'
+    +'　✕ 無い <b>'+by.missing.length+'件・'+yen(sum(by.missing))+'</b>'
+    +(by.missing.length?'（記録のみ '+missingKeep.length+'件／在庫を0に直す '+missingZero.length+'件）':'')
+    +'<br>↔ 別の場所にある <b>'+by.elsewhere.length+'件・'+yen(sum(by.elsewhere))+'</b>'
+    +'　未確認 <b>'+by.undecided.length+'件・'+yen(sum(by.undecided))+'</b></p>'
+    +'<p style="font-size:20px;margin:4px 0">確定予定の期末在庫額 <b>'+yen(closingAmount)+'</b>'
+    +'<span class="mut" style="font-size:14px">（全体 '+yen(invData.total)
+    +(missingZero.length?'。「無い・在庫を0に直す」'+missingZero.length+'件・'+yen(sum(missingZero))+'は除く':'')+'）</span></p>'
+    +'<p class="mut" style="margin:4px 0">実物を見ながら1つずつ「ある・無い・別の場所にある」を選んでください。全部にどれか選べば確定できます。途中で閉じても保存されます（'+year+'年分）。選んだボタンをもう一度押すと未確認に戻ります。</p>'
+    +(by.missing.length?'<div style="border:2px solid #e8a100;background:#fff8e1;border-radius:8px;padding:10px;margin:8px 0">'
+      +'<b>「無い」'+by.missing.length+'件の確定時の扱い</b>'
+      +by.missing.map(i=>'<div style="margin-top:4px">・'+esc(i.name)+'（在庫 '+i.stock+'点・'+yen(i.amount)+'）→ '
+        +(results[i.id].missingAction==='zero'
+          ?'<b style="color:#c8102e">在庫を0に直す</b>（期末金額から除く）'
+          :'記録だけ残す（在庫はそのまま・期末金額に入る）')+'</div>').join('')
+      +'</div>':'')
     +'<div class="row" style="flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0">'
     +'<label style="margin:0">棚・ケースで絞り込み <select id="invCheckShelfSel" style="margin:0"><option value="">すべての棚・ケース</option>'
     +shelfNames.map(sh=>'<option value="shelf:'+escAttr(sh)+'"'+(('shelf:'+sh)===invCheckShelf?' selected':'')+'>棚：'+esc(sh)+'</option>').join('')
@@ -6479,37 +6565,114 @@ function renderInventoryCheck(){
     +'</select></label>'
     +'<button type="button" class="btn" id="invCheckClose">閉じる（チェックは保存）</button>'
     +'<button type="button" class="btn primary" id="invCheckConfirm" style="font-size:18px;padding:12px 20px"'+(allDone?'':' disabled')+'>確認して確定</button>'
-    +(allDone?'':'<span class="mut">全部チェックできたら確定できます</span>')
+    +(allDone?'':'<span class="mut">全部に「ある・無い・別の場所にある」のどれか選べたら確定できます（残り'+by.undecided.length+'件）</span>')
     +'</div>'
-    +(shown.length?shown.map(i=>'<div class="card" style="margin-bottom:6px"><label style="display:flex;align-items:center;gap:10px;margin:0;font-weight:400">'
-      +'<input type="checkbox" style="width:28px;height:28px;margin:0" data-inv-check="'+i.id+'"'+(checked.has(i.id)?' checked':'')+'>'
-      +'<b style="flex:1;min-width:160px">'+esc(i.name)+'</b>'
-      +'<span>'+esc(((i.storageLocation||'').trim()&&(i.storageCase||'').trim())
-        ?(i.storageLocation||'').trim()+'／'+(i.storageCase||'').trim()
-        :((i.storageLocation||'').trim()||(i.storageCase||'').trim()||'保管場所なし'))+'</span>'
-      +'<span>在庫 '+i.stock+'点</span><span>単価 '+yen(i.costPrice)+'</span><b>'+yen(i.amount)+'</b>'
-      +'</label></div>').join(''):'<p class="mut">この棚・ケースに在庫のある商品はありません。</p>')
+    +(shown.length?shown.map(i=>{
+      const r=results[i.id];
+      let sub='';
+      if(r&&r.status==='missing'){
+        sub='<div class="row" style="flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px">'
+          +'<span>確定時の扱い：</span>'
+          +'<select data-inv-missing-action="'+i.id+'" style="margin:0">'
+          +'<option value="keep"'+(r.missingAction!=='zero'?' selected':'')+'>記録だけ残す（在庫はそのまま）</option>'
+          +'<option value="zero"'+(r.missingAction==='zero'?' selected':'')+'>在庫を0に直す</option>'
+          +'</select>'
+          +'<span class="mut">'+(r.missingAction==='zero'
+            ?'確定すると在庫が0になり、期末金額から除かれます'
+            :'確定しても在庫はそのままで、期末金額に入ります')+'</span></div>';
+      }else if(r&&r.status==='elsewhere'){
+        sub='<div class="row" style="flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px">'
+          +'<span>保管場所を直す：</span>'
+          +'<label style="margin:0">棚 <select data-inv-else-shelf="'+i.id+'" style="margin:0">'+invCheckShelfOptions(i)+'</select></label>'
+          +'<label style="margin:0">ケース <select data-inv-else-case="'+i.id+'" style="margin:0">'+invCheckCaseOptions(i)+'</select></label>'
+          +'</div>';
+      }
+      return '<div class="card" style="margin-bottom:6px;padding:10px">'
+        +'<div class="row" style="align-items:center;flex-wrap:wrap;gap:8px">'
+        +'<b style="flex:1;min-width:160px">'+esc(i.name)+'</b>'
+        +'<span>'+esc(invCheckLocLabel(i))+'</span>'
+        +'<span>在庫 '+i.stock+'点</span><span>単価 '+yen(i.costPrice)+'</span><b>'+yen(i.amount)+'</b>'
+        +'</div>'
+        +'<div class="row" style="flex-wrap:wrap;gap:8px;margin-top:8px">'
+        +statusBtn(i,'present','✓ ある','#2e7d32')
+        +statusBtn(i,'missing','✕ 無い','#c8102e')
+        +statusBtn(i,'elsewhere','↔ 別の場所にある','#1565c0')
+        +'</div>'+sub+'</div>';
+    }).join(''):'<p class="mut">この棚・ケースに在庫のある商品はありません。</p>')
     +'</div>';
   const sel=$('#invCheckShelfSel');
   if(sel)sel.onchange=()=>{invCheckShelf=sel.value;renderInventoryCheck();};
   const close=$('#invCheckClose');
   if(close)close.onclick=()=>{invCheckOpen=false;renderInventoryCheck();};
+  const saveCheck=async payload=>{
+    const r=await api('/api/admin/inventory/check',{method:'POST',headers:aHead(),
+      body:JSON.stringify({year,...payload})});
+    const rec2=invRecordOf(year);
+    const cs={checkedIds:r.check.checkedIds,results:r.check.results};
+    if(rec2)rec2.checkState=cs;
+    else if(invData)invData.records.push({year,checkState:cs});
+    if(r.product&&invData){
+      const it=(invData.items||[]).find(x=>x.id===r.product.id);
+      if(it){it.storageLocation=r.product.storageLocation;it.storageCase=r.product.storageCase;
+        it.storageShelfId=r.product.storageShelfId;it.storageCaseId=r.product.storageCaseId;}
+      const p=adminData&&adminData.products.find(x=>x.id===r.product.id);
+      if(p){p.storageLocation=r.product.storageLocation;p.storageCase=r.product.storageCase;
+        p.storageShelfId=r.product.storageShelfId;p.storageCaseId=r.product.storageCaseId;}
+    }
+    renderInventoryCheck();
+    return r;
+  };
+  box.querySelectorAll('[data-inv-status]').forEach(btn=>btn.onclick=async()=>{
+    const id=btn.dataset.invItem, status=btn.dataset.invStatus;
+    const cur=invCheckResults()[id];
+    try{await saveCheck({productId:id,status:cur&&cur.status===status?'none':status});}
+    catch(e){msg(e.message);renderInventoryCheck();}
+  });
+  box.querySelectorAll('[data-inv-missing-action]').forEach(el=>el.onchange=async()=>{
+    try{await saveCheck({productId:el.dataset.invMissingAction,status:'missing',missingAction:el.value});
+      msg(el.value==='zero'?'確定時に在庫を0に直します':'記録だけ残します（在庫はそのまま）',1);}
+    catch(e){msg(e.message);renderInventoryCheck();}
+  });
+  const saveElsewhere=async id=>{
+    const shelfEl=box.querySelector('[data-inv-else-shelf="'+id+'"]');
+    const caseEl=box.querySelector('[data-inv-else-case="'+id+'"]');
+    const shelfOpt=shelfEl&&shelfEl.selectedOptions[0];
+    const caseOpt=caseEl&&caseEl.selectedOptions[0];
+    let storageLocation=shelfOpt?(shelfOpt.dataset.name||''):'';
+    let storageShelfId=shelfEl&&shelfEl.value&&!shelfEl.value.startsWith('name:')?shelfEl.value:'';
+    const storageCase=caseOpt?(caseOpt.dataset.name||''):'';
+    const storageCaseId=caseEl&&caseEl.value&&!caseEl.value.startsWith('name:')?caseEl.value:'';
+    /* ケースを選んだら親の棚に合わせる */
+    if(caseOpt&&caseOpt.dataset.parentName){
+      storageLocation=caseOpt.dataset.parentName;
+      storageShelfId=caseOpt.dataset.parentId||'';
+    }
+    await saveCheck({productId:id,status:'elsewhere',
+      storageLocation,storageCase,storageShelfId,storageCaseId});
+    msg('保管場所を直しました',1);
+  };
+  box.querySelectorAll('[data-inv-else-shelf],[data-inv-else-case]').forEach(el=>el.onchange=async()=>{
+    const id=el.dataset.invElseShelf||el.dataset.invElseCase;
+    try{await saveElsewhere(id);}
+    catch(e){msg(e.message);renderInventoryCheck();}
+  });
   const conf=$('#invCheckConfirm');
   if(conf)conf.onclick=async()=>{
-    if(!confirm(year+'年の期末在庫 '+yen(invData.total)+' を確定しますか？翌年の期首にも同じ金額が入ります。'))return;
+    const lines=[year+'年の期末在庫 '+yen(closingAmount)+' を確定しますか？翌年の期首にも同じ金額が入ります。','',
+      'ある '+by.present.length+'件（'+yen(sum(by.present))+'）',
+      '無い '+by.missing.length+'件（'+yen(sum(by.missing))+'）',
+      '別の場所にある '+by.elsewhere.length+'件（'+yen(sum(by.elsewhere))+'）'];
+    for(const i of by.missing)
+      lines.push('・無い：'+i.name+' → '+(results[i.id].missingAction==='zero'
+        ?'在庫を0に直す（期末金額から除く）':'記録だけ残す（在庫はそのまま）'));
+    if(!confirm(lines.join('\n')))return;
     try{const r=await api('/api/admin/inventory/check-confirm',{method:'POST',headers:aHead(),body:JSON.stringify({year})});
-      msg(year+'年の期末在庫 '+yen(r.total)+' を確定しました',1);invCheckOpen=false;loadInventory();loadInventoryBanner();
+      const bd=r.breakdown||{};
+      msg(year+'年の期末在庫 '+yen(r.total)+' を確定しました（ある '+(bd.presentCount||0)
+        +'件・無い '+(bd.missingCount||0)+'件・別の場所 '+(bd.elsewhereCount||0)+'件）',1);
+      invCheckOpen=false;loadInventory();loadInventoryBanner();
     }catch(e){msg(e.message);}
   };
-  box.querySelectorAll('[data-inv-check]').forEach(cb=>cb.onchange=async()=>{
-    try{const r=await api('/api/admin/inventory/check',{method:'POST',headers:aHead(),
-      body:JSON.stringify({year,productId:cb.dataset.invCheck,checked:cb.checked})});
-      const rec2=invRecordOf(year);
-      if(rec2)rec2.checkState={checkedIds:r.check.checkedIds};
-      else if(invData)invData.records.push({year,checkState:{checkedIds:r.check.checkedIds}});
-      renderInventoryCheck();
-    }catch(e){msg(e.message);cb.checked=!cb.checked;}
-  });
 }
 document.addEventListener('click',async e=>{
   if(e.target&&e.target.id==='invCheckStart'){
@@ -8370,15 +8533,15 @@ async function openShelfScan(r){
     showAdminSec('aSecInventory');
     await loadInventory();
     const items=(invData&&invData.items)||[];
-    const checked=invCheckedSet();
+    const decided=invDecidedSet();
     const mine=items.filter(i=>invItemInShelfFilter(i,invCheckShelf));
-    const unchecked=mine.filter(i=>!checked.has(i.id));
-    scanNote(label+'の棚卸しチェック：'+mine.length+'件中、未チェック'+unchecked.length+'件');
-    msg(label+'：未チェック'+unchecked.length+'／'+mine.length+'件',1);
-    showScanGuide('棚卸しチェックの手順',['棚・ケース読み取り','実物と見比べる','チェックを付ける','全部終わったら確定'],
+    const unchecked=mine.filter(i=>!decided.has(i.id));
+    scanNote(label+'の棚卸しチェック：'+mine.length+'件中、未確認'+unchecked.length+'件');
+    msg(label+'：未確認'+unchecked.length+'／'+mine.length+'件',1);
+    showScanGuide('棚卸しチェックの手順',['棚・ケース読み取り','実物と見比べる','ある・無い・別の場所を選ぶ','全部決まったら確定'],
       unchecked.length?2:4,
-      unchecked.length?'この'+(isCase?'ケース':'棚')+'の未チェック'+unchecked.length+'件を、実物と見比べてチェックしてください'
-        :'この'+(isCase?'ケース':'棚')+'は全部チェック済みです。次の棚・ケースを読み取ってください');
+      unchecked.length?'この'+(isCase?'ケース':'棚')+'の未確認'+unchecked.length+'件を、実物と見比べて「ある・無い・別の場所にある」を選んでください'
+        :'この'+(isCase?'ケース':'棚')+'は全部決まりました。次の棚・ケースを読み取ってください');
     return true;
   }
   stockShelfFilter=isCase?('case:'+(e.parentName||'')+'|'+e.name):('shelf:'+e.name);
