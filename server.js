@@ -13585,7 +13585,8 @@ function inventoryRecordView(r){
     autoClosing,autoClosingAt:r.autoClosingAt||null,
     autoPending:closing==null&&autoClosing!=null,
     autoSnapshot:Array.isArray(r.autoSnapshot)?r.autoSnapshot:[],
-    checkState:(r.checkState&&Array.isArray(r.checkState.checkedIds))?{checkedIds:r.checkState.checkedIds.slice(),startedAt:r.checkState.startedAt||null,updatedAt:r.checkState.updatedAt||null}:null, /* §197 棚卸しチェック */
+    checkState:inventoryCheckStateView(r), /* §197 棚卸しチェック（ある／無い／別の場所にある） */
+    checkBreakdown:r.checkBreakdown||null, /* §197改良 確定時の内訳 */
     snapshot:Array.isArray(r.snapshot)?r.snapshot:[]};
 }
 /* §195改良：棚卸し時期（12/1〜翌1/15）と年末の自動記録。
@@ -13660,10 +13661,25 @@ function inventoryCopyText(year){
     lines.push('売上原価（期首＋仕入−期末）：'+(yen(rec.opening)+yen(rec.purchaseTotal)-yen(rec.closing)).toLocaleString('ja-JP')+'円');
   lines.push('現在在庫額：'+total.toLocaleString('ja-JP')+'円（在庫'+items.reduce((a,i)=>a+i.stock,0)+'点）');
   if(unset.length) lines.push('※仕入単価未設定 '+unset.length+'商品（0円で計算）：'+unset.map(i=>i.name).join('、'));
+  if(rec&&rec.checkBreakdown){ /* §197改良 確定時の内訳（ある／無い／別の場所にある） */
+    const bd=rec.checkBreakdown;
+    lines.push('棚卸しチェック内訳：ある '+bd.presentCount+'件（'+yen(bd.presentAmount).toLocaleString('ja-JP')+'円）'
+      +'／無い '+bd.missingCount+'件（'+yen(bd.missingAmount).toLocaleString('ja-JP')+'円。記録のみ '
+      +bd.missingKeepCount+'件・在庫を0に直した '+bd.missingZeroCount+'件）'
+      +'／別の場所にある '+bd.elsewhereCount+'件（'+yen(bd.elsewhereAmount).toLocaleString('ja-JP')+'円）');
+  }
   lines.push('内訳（商品名／在庫数／仕入単価／金額）');
   const snap=(rec&&Array.isArray(rec.snapshot)&&rec.snapshot.length)?rec.snapshot
     :(rec&&rec.closing==null&&Array.isArray(rec.autoSnapshot)&&rec.autoSnapshot.length)?rec.autoSnapshot:items;
-  for(const i of snap) lines.push(i.name+'／'+i.stock+'点／'+yen(i.costPrice).toLocaleString('ja-JP')+'円／'+yen(i.amount).toLocaleString('ja-JP')+'円');
+  for(const i of snap){
+    let note='';
+    if(i.checkStatus==='present') note='／ある';
+    else if(i.checkStatus==='missing') note='／無い（'+(i.missingAction==='zero'
+      ?'在庫を0に直した。直す前 '+(i.stockBefore!=null?i.stockBefore:i.stock)+'点・'+yen(i.amountBefore!=null?i.amountBefore:i.amount).toLocaleString('ja-JP')+'円'
+      :'記録のみ・在庫はそのまま')+'）';
+    else if(i.checkStatus==='elsewhere') note='／別の場所にある（'+storageLabelOf(i)+'）';
+    lines.push(i.name+'／'+i.stock+'点／'+yen(i.costPrice).toLocaleString('ja-JP')+'円／'+yen(i.amount).toLocaleString('ja-JP')+'円'+note);
+  }
   lines.push('内訳合計：'+snap.reduce((a,i)=>a+yen(i.amount),0).toLocaleString('ja-JP')+'円');
   return lines.join('\n');
 }
@@ -13978,16 +13994,79 @@ function inventoryShelves(items){
     (a.location==='保管場所なし')-(b.location==='保管場所なし')
     ||a.location.localeCompare(b.location,'ja'));
 }
+/* §197改良（2026-12-30 海斗「無い・別の場所にある、を選べるようにして」）：
+   棚卸しチェックは各商品で「ある（present）／無い（missing）／別の場所にある
+   （elsewhere）」を選ぶ。全部にどれか選べば確定できる。旧形式の checkedIds は
+   「ある」として引き継ぐ（checkedIds は ある＋別の場所 の一覧として維持する）。
+   「無い」は確定時の扱いを選べる：keep＝記録だけ残して在庫はそのまま（初期値。
+   期末金額にも入る）／zero＝在庫を0に直す（期末金額から除く）。
+   「別の場所にある」はその場で棚・ケースを直せる。確定時の内訳は
+   checkBreakdown と snapshot の checkStatus に残る */
+function invCheckResultView(v){
+  if(!v||typeof v!=='object') return null;
+  if(v.status!=='present'&&v.status!=='missing'&&v.status!=='elsewhere') return null;
+  const out={status:v.status,updatedAt:v.updatedAt||null};
+  if(v.status==='missing') out.missingAction=v.missingAction==='zero'?'zero':'keep';
+  return out;
+}
+function inventoryCheckResults(rec){
+  const results={};
+  const cs=rec&&rec.checkState;
+  if(cs&&cs.results&&typeof cs.results==='object'&&!Array.isArray(cs.results)){
+    for(const [id,v] of Object.entries(cs.results)){
+      const r=invCheckResultView(v); if(r) results[id]=r;
+    }
+  }
+  if(cs&&Array.isArray(cs.checkedIds)){
+    for(const id of cs.checkedIds) if(!results[id]) results[id]={status:'present',updatedAt:null};
+  }
+  return results;
+}
+function inventoryCheckStateView(rec){
+  const cs=rec&&rec.checkState;
+  if(!cs||(!Array.isArray(cs.checkedIds)&&!(cs.results&&typeof cs.results==='object'))) return null;
+  const results=inventoryCheckResults(rec);
+  return {checkedIds:Object.keys(results).filter(id=>results[id].status!=='missing'),
+    results,startedAt:cs.startedAt||null,updatedAt:cs.updatedAt||null};
+}
+function ensureInventoryCheckState(rec){
+  if(!rec.checkState||typeof rec.checkState!=='object')
+    rec.checkState={checkedIds:[],results:{},startedAt:new Date().toISOString(),updatedAt:null};
+  rec.checkState.results=inventoryCheckResults(rec);
+  rec.checkState.checkedIds=Object.keys(rec.checkState.results)
+    .filter(id=>rec.checkState.results[id].status!=='missing');
+  if(!rec.checkState.startedAt) rec.checkState.startedAt=new Date().toISOString();
+  return rec.checkState;
+}
 function inventoryCheckSummary(year){
   const items=inventoryItems();
   const rec=ensureInventoryRecords().find(r=>r.year===year);
-  const checked=new Set(rec&&rec.checkState&&Array.isArray(rec.checkState.checkedIds)?rec.checkState.checkedIds:[]);
-  const checkedItems=items.filter(i=>checked.has(i.id));
-  return {year,totalCount:items.length,checkedCount:checkedItems.length,
-    totalAmount:items.reduce((a,i)=>a+i.amount,0),
-    checkedAmount:checkedItems.reduce((a,i)=>a+i.amount,0),
-    allChecked:items.length>0&&checkedItems.length===items.length,
-    checkedIds:checkedItems.map(i=>i.id)};
+  const results=inventoryCheckResults(rec);
+  const by={present:[],missing:[],elsewhere:[],undecided:[]};
+  for(const i of items){
+    const r=results[i.id];
+    if(r&&by[r.status]) by[r.status].push(i); else by.undecided.push(i);
+  }
+  const sum=a=>a.reduce((x,i)=>x+i.amount,0);
+  const missingKeep=by.missing.filter(i=>results[i.id].missingAction!=='zero');
+  const missingZero=by.missing.filter(i=>results[i.id].missingAction==='zero');
+  const decidedCount=by.present.length+by.missing.length+by.elsewhere.length;
+  const closingAmount=sum(by.present)+sum(by.elsewhere)+sum(missingKeep);
+  return {year,totalCount:items.length,
+    decidedCount,undecidedCount:by.undecided.length,
+    presentCount:by.present.length,missingCount:by.missing.length,elsewhereCount:by.elsewhere.length,
+    presentAmount:sum(by.present),missingAmount:sum(by.missing),elsewhereAmount:sum(by.elsewhere),
+    missingKeepCount:missingKeep.length,missingKeepAmount:sum(missingKeep),
+    missingZeroCount:missingZero.length,missingZeroAmount:sum(missingZero),
+    undecidedAmount:sum(by.undecided),
+    totalAmount:sum(items),closingAmount,
+    /* 旧画面・旧テスト向けの互換項目（checked＝ある＋別の場所） */
+    checkedCount:by.present.length+by.elsewhere.length,
+    checkedAmount:sum(by.present)+sum(by.elsewhere),
+    allDecided:items.length>0&&by.undecided.length===0,
+    allChecked:items.length>0&&by.undecided.length===0,
+    checkedIds:[...by.present,...by.elsewhere].map(i=>i.id),
+    results};
 }
 route('POST', '/api/admin/inventory/location', async (req, res) => {
   if (!needOwner(req, res)) return;
@@ -14007,47 +14086,126 @@ route('POST', '/api/admin/inventory/check', async (req, res) => {
   const recs=ensureInventoryRecords();
   let rec=recs.find(r=>r.year===year);
   if(!rec){ rec={year,opening:null,closing:null,purchaseTotal:null,snapshot:[]}; recs.push(rec); }
-  if(!rec.checkState||!Array.isArray(rec.checkState.checkedIds))
-    rec.checkState={checkedIds:[],startedAt:new Date().toISOString(),updatedAt:null};
-  const set=new Set(rec.checkState.checkedIds);
-  if(Array.isArray(b.checkedIds)){
+  const cs=ensureInventoryCheckState(rec);
+  const now=new Date().toISOString();
+  let productView=null;
+  if(b.results&&typeof b.results==='object'&&!Array.isArray(b.results)){
     const valid=new Set(inventoryItems().map(i=>i.id));
-    set.clear();
-    for(const id of b.checkedIds) if(valid.has(id)) set.add(id);
+    const next={};
+    for(const [id,v] of Object.entries(b.results)){
+      if(!valid.has(id)) continue;
+      const r=invCheckResultView(v);
+      if(!r) return send(res,400,{ok:false,error:'棚卸しの結果は「ある・無い・別の場所にある」のどれかで指定してください'});
+      next[id]={...r,updatedAt:now};
+    }
+    cs.results=next;
+  }else if(Array.isArray(b.checkedIds)){
+    const valid=new Set(inventoryItems().map(i=>i.id));
+    cs.results={};
+    for(const id of b.checkedIds) if(valid.has(id)) cs.results[id]={status:'present',updatedAt:now};
   }else if(b.productId){
-    if(!(db.products||[]).some(x=>x.id===b.productId))
-      return send(res,404,{ok:false,error:'商品が見つかりません'});
-    if(b.checked) set.add(b.productId); else set.delete(b.productId);
+    const p=(db.products||[]).find(x=>x.id===b.productId);
+    if(!p) return send(res,404,{ok:false,error:'商品が見つかりません'});
+    let status=b.status;
+    if(status===undefined&&b.checked!==undefined) status=b.checked?'present':'none';
+    if(status===undefined&&b.missingAction!==undefined){
+      const cur=cs.results[b.productId];
+      if(!cur||cur.status!=='missing')
+        return send(res,400,{ok:false,error:'先に「無い」を選んでください'});
+      status='missing';
+    }
+    if(status!=='present'&&status!=='missing'&&status!=='elsewhere'&&status!=='none'&&status!=='')
+      return send(res,400,{ok:false,error:'棚卸しの結果は「ある・無い・別の場所にある」のどれかで指定してください'});
+    if(b.missingAction!==undefined&&b.missingAction!=='keep'&&b.missingAction!=='zero')
+      return send(res,400,{ok:false,error:'「無い」の扱いは「記録だけ残す」か「在庫を0に直す」で指定してください'});
+    if(status==='none'||status===''){
+      delete cs.results[b.productId];
+    }else{
+      const prev=cs.results[b.productId];
+      const entry={status,updatedAt:now};
+      if(status==='missing')
+        entry.missingAction=b.missingAction||(prev&&prev.status==='missing'?prev.missingAction:'keep');
+      cs.results[b.productId]=entry;
+      if(status==='elsewhere'
+        &&(b.storageLocation!==undefined||b.storageCase!==undefined
+          ||b.storageShelfId!==undefined||b.storageCaseId!==undefined)){
+        applyStorageSelection(p,b);
+        productView={id:p.id,storageLocation:p.storageLocation,storageCase:p.storageCase,
+          storageShelfId:p.storageShelfId,storageCaseId:p.storageCaseId};
+      }
+    }
   }else if(b.start!==true){
     return send(res,400,{ok:false,error:'チェックする商品を指定してください'});
   }
-  rec.checkState.checkedIds=[...set];
-  rec.checkState.updatedAt=new Date().toISOString();
-  rec.updatedAt=rec.checkState.updatedAt; saveDB();
-  send(res,200,{ok:true,check:inventoryCheckSummary(year)});
+  cs.checkedIds=Object.keys(cs.results).filter(id=>cs.results[id].status!=='missing');
+  cs.updatedAt=now; rec.updatedAt=now; saveDB();
+  send(res,200,{ok:true,check:inventoryCheckSummary(year),product:productView});
 });
 route('POST', '/api/admin/inventory/check-confirm', async (req, res) => {
   if (!needOwner(req, res)) return;
   const b=await readBody(req);
   const year=parseInt(b.year,10);
   if(!(year>=2000&&year<=2100)) return send(res,400,{ok:false,error:'年を指定してください'});
-  const sum=inventoryCheckSummary(year);
-  if(!sum.allChecked)
-    return send(res,400,{ok:false,error:'まだチェックが終わっていません（'+sum.checkedCount+'／'+sum.totalCount+'件）',check:sum});
-  const items=inventoryItems();
-  const total=items.reduce((a,i)=>a+i.amount,0);
+  if(b.missingAction!==undefined&&b.missingAction!=='keep'&&b.missingAction!=='zero')
+    return send(res,400,{ok:false,error:'「無い」の扱いは「記録だけ残す」か「在庫を0に直す」で指定してください'});
   const recs=ensureInventoryRecords();
   let rec=recs.find(r=>r.year===year);
   if(!rec){ rec={year,opening:null,closing:null,purchaseTotal:null,snapshot:[]}; recs.push(rec); }
-  rec.closing=total; rec.snapshot=items; rec.closingAt=new Date().toISOString();
-  rec.closingConfirmedAt=rec.closingAt; rec.updatedAt=rec.closingAt;
+  const cs=ensureInventoryCheckState(rec);
+  /* 確定画面でまとめて扱いを指定した場合は「無い」全部に適用する */
+  if(b.missingAction){
+    for(const r of Object.values(cs.results))
+      if(r.status==='missing') r.missingAction=b.missingAction;
+  }
+  const sum=inventoryCheckSummary(year);
+  if(!sum.allDecided)
+    return send(res,400,{ok:false,
+      error:'まだ決まっていない商品があります（決まった分 '+sum.decidedCount+'／'+sum.totalCount
+        +'件。全部に「ある・無い・別の場所にある」のどれか選んでください）',check:sum});
+  const now=new Date().toISOString();
+  const items=inventoryItems();
+  const snapshot=[];
+  const zeroedIds=[];
+  for(const i of items){
+    const r=sum.results[i.id];
+    const entry={...i,checkStatus:r.status,stockBefore:i.stock,amountBefore:i.amount};
+    if(r.status==='missing'){
+      entry.missingAction=r.missingAction==='zero'?'zero':'keep';
+      if(entry.missingAction==='zero'){
+        const p=(db.products||[]).find(x=>x.id===i.id);
+        if(p){
+          if(Array.isArray(p.variants)) for(const v of p.variants) v.stock=0;
+          p.stock=0; syncProductAggregates(p); zeroedIds.push(p.id);
+        }
+        entry.stock=0; entry.amount=0;
+      }
+    }
+    snapshot.push(entry);
+  }
+  const total=sum.closingAmount;
+  rec.closing=total; rec.snapshot=snapshot; rec.closingAt=now;
+  rec.closingConfirmedAt=now; rec.updatedAt=now;
+  rec.checkBreakdown={
+    presentCount:sum.presentCount,presentAmount:sum.presentAmount,
+    missingCount:sum.missingCount,missingAmount:sum.missingAmount,
+    missingKeepCount:sum.missingKeepCount,missingKeepAmount:sum.missingKeepAmount,
+    missingZeroCount:sum.missingZeroCount,missingZeroAmount:sum.missingZeroAmount,
+    elsewhereCount:sum.elsewhereCount,elsewhereAmount:sum.elsewhereAmount,
+    totalCount:sum.totalCount,closingAmount:total,confirmedAt:now,
+    missingItems:snapshot.filter(i=>i.checkStatus==='missing').map(i=>({
+      id:i.id,name:i.name,stock:i.stockBefore,amount:i.amountBefore,missingAction:i.missingAction})),
+    elsewhereItems:snapshot.filter(i=>i.checkStatus==='elsewhere').map(i=>({
+      id:i.id,name:i.name,storageLocation:i.storageLocation,storageCase:i.storageCase})),
+  };
+  cs.checkedIds=Object.keys(cs.results).filter(id=>cs.results[id].status!=='missing');
+  cs.updatedAt=now;
   let next=recs.find(r=>r.year===year+1);
   if(!next){ next={year:year+1,opening:null,closing:null,purchaseTotal:null,snapshot:[]}; recs.push(next); }
-  next.opening=total; next.updatedAt=rec.closingAt;
+  next.opening=total; next.updatedAt=now;
   saveDB();
-  send(res,200,{ok:true,record:inventoryRecordView(rec),next:inventoryRecordView(next),total,check:sum});
+  send(res,200,{ok:true,record:inventoryRecordView(rec),next:inventoryRecordView(next),total,
+    check:inventoryCheckSummary(year),breakdown:rec.checkBreakdown,zeroedIds});
 });
-
 
 /* ---- §198 棚・ケースのバーコード ----
    保管場所は2階層：棚（SHELF-000001…）＞ケース（CASE-000001…。親の棚は任意）。
