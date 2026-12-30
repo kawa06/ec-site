@@ -796,6 +796,61 @@ function registerReceiptDisplay() {
   const v = db && db.settings && db.settings.registerReceiptDisplay;
   return ['logo', 'logoName', 'none'].includes(v) ? v : 'logo';
 }
+/* §218 店頭レジの担当は店員バーコード必須（初期値）。設定で切れる。
+   必須の間は、店員バーコード（オーナー含む）を読み取って担当が決まっていないと
+   現金・カード端末とも会計できない（サーバーでも拒否）。切った場合は§217どおり
+   未読取ならログイン中の人が担当として記録される */
+function registerHandlerBarcodeRequired() {
+  return !(db && db.settings) || db.settings.registerHandlerBarcodeRequired !== false;
+}
+/* §218 担当表示は苗字だけ（役職ではない）。名前は苗字・名前を分けて持ち、
+   記録にはフルネームを残す。オーナーは苗字・名前を設定でき、未設定なら「オーナー」 */
+function splitPersonName(raw) {
+  const parts = String(raw || '').trim().split(/[\s　]+/).filter(Boolean);
+  if (!parts.length) return { surname: '', givenName: '' };
+  return { surname: parts[0], givenName: parts.slice(1).join('') };
+}
+function personFullName(surname, givenName, fallback) {
+  const full = String(surname || '').trim() + String(givenName || '').trim();
+  return full || fallback || '';
+}
+function ownerSurname() {
+  const s = db && db.settings ? db.settings : {};
+  if (typeof s.ownerSurname === 'string' && s.ownerSurname.trim()) return s.ownerSurname.trim();
+  return splitPersonName(s.ownerDisplayName).surname;
+}
+function ownerGivenName() {
+  const s = db && db.settings ? db.settings : {};
+  if (typeof s.ownerGivenName === 'string' && s.ownerGivenName.trim()) return s.ownerGivenName.trim();
+  if (typeof s.ownerSurname === 'string' && s.ownerSurname.trim()) return '';
+  return splitPersonName(s.ownerDisplayName).givenName;
+}
+function ownerDisplayName() { return personFullName(ownerSurname(), ownerGivenName(), 'オーナー'); }
+function ownerActor() {
+  return { role: 'owner', id: 'owner', name: ownerDisplayName(),
+    surname: ownerSurname() || 'オーナー', givenName: ownerGivenName() };
+}
+function staffSurnameOf(st) {
+  if (!st) return '';
+  if (typeof st.surname === 'string' && st.surname.trim()) return st.surname.trim();
+  return splitPersonName(st.name).surname;
+}
+function staffGivenNameOf(st) {
+  if (!st) return '';
+  if (typeof st.givenName === 'string' && st.givenName.trim()) return st.givenName.trim();
+  if (typeof st.surname === 'string' && st.surname.trim()) return '';
+  return splitPersonName(st.name).givenName;
+}
+function staffActorOf(st) {
+  return { role: 'staff', id: st.id, name: st.name,
+    surname: staffSurnameOf(st) || st.name, givenName: staffGivenNameOf(st),
+    permissions: staffPermissionsOf(st) };
+}
+function handlerSurname(handler) {
+  if (!handler) return '';
+  if (handler.surname) return handler.surname;
+  return splitPersonName(handler.name).surname || handler.name || '';
+}
 function defaultDB() {
   return {
     settings: {
@@ -826,6 +881,9 @@ function defaultDB() {
       receiptStoreCopyEnabled: true, // 領収書は店用控えも印刷する（A4／CloudPRNTで1回に2枚。初期値は有効）
       registerReceiptStoreCopyEnabled: false, // 店頭レジレシートも店用控えを印刷する（初期値は無効＝1枚）
       registerReceiptDisplay: 'logo', // §211 店頭レシート上部の表示 logo=ロゴだけ（初期値）/logoName=ロゴ＋店名/none=何も出さない
+      registerHandlerBarcodeRequired: true, // §218 店頭レジ会計は店員バーコードで担当を決めないと会計できない（初期値は必須。設定で切れる）
+      ownerDisplayName: '', // §218 旧・オーナーの表示名（苗字・名前が無い旧データ用）
+      ownerSurname: '', ownerGivenName: '', // §218 オーナーの苗字・名前（上部・レシートは苗字だけ、記録はフルネーム。空なら「オーナー」）
       stripeSecretKey: '',  // 管理画面で保存した Stripe シークレットキー（サーバー側のみ保持）
       stripePaymentsEnabled: true, // 管理画面で切り替える Stripe決済の有効／無効
       stripeTerminalEnabled: false, // Stripe Terminal（店頭カード決済・S700等）の有効／無効
@@ -1064,6 +1122,13 @@ function loadDB() {
     if (typeof db.settings.receiptStoreCopyEnabled !== 'boolean') db.settings.receiptStoreCopyEnabled = true;
     if (typeof db.settings.registerReceiptStoreCopyEnabled !== 'boolean') db.settings.registerReceiptStoreCopyEnabled = false;
     if (!['logo', 'logoName', 'none'].includes(db.settings.registerReceiptDisplay)) db.settings.registerReceiptDisplay = 'logo'; // §211 旧データ・不正値は初期値（ロゴだけ）。旧§211の店名有無設定は使わない
+    if (typeof db.settings.registerHandlerBarcodeRequired !== 'boolean') db.settings.registerHandlerBarcodeRequired = true; // §218 旧データ・不正値は初期値（店員バーコード必須）
+    if (typeof db.settings.ownerDisplayName !== 'string') db.settings.ownerDisplayName = '';
+    else db.settings.ownerDisplayName = db.settings.ownerDisplayName.trim().slice(0, 30);
+    for (const k of ['ownerSurname', 'ownerGivenName']) {
+      if (typeof db.settings[k] !== 'string') db.settings[k] = '';
+      else db.settings[k] = db.settings[k].trim().slice(0, 15);
+    }
     // 会員登録時のメール認証は後から追加した項目。旧データ・不正値は初期値（有効）にする。
     // Resend未設定・無効の間は自動バイパスされるため、既存サイトの登録は止まらない
     if (typeof db.settings.emailVerifyOnRegister !== 'boolean') db.settings.emailVerifyOnRegister = true;
@@ -1664,13 +1729,13 @@ function permissionForAdminApi(method,path){
   if(/^\/api\/admin\/labels\/(mark-printed|undo)$/.test(path)) return 'print';
   return null;
 }
-function staffView(s){return {id:s.id,name:s.name,enabled:s.enabled!==false,createdAt:s.createdAt||'',lastLoginAt:s.lastLoginAt||null,permissions:staffPermissionsOf(s),barcodeIssued:!!s.barcodeCode,barcodeCode:s.barcodeCode||null,barcodeIssuedAt:s.barcodeIssuedAt||null};}
+function staffView(s){return {id:s.id,name:s.name,surname:staffSurnameOf(s),givenName:staffGivenNameOf(s),enabled:s.enabled!==false,createdAt:s.createdAt||'',lastLoginAt:s.lastLoginAt||null,permissions:staffPermissionsOf(s),barcodeIssued:!!s.barcodeCode,barcodeCode:s.barcodeCode||null,barcodeIssuedAt:s.barcodeIssuedAt||null};}
 function adminActorOf(req){
   const s=getSession(req,'admin'); if(!s) return null;
-  if(!s.ownerId||s.ownerId==='admin'||s.ownerId==='owner') return {role:'owner',id:'owner',name:'オーナー'};
+  if(!s.ownerId||s.ownerId==='admin'||s.ownerId==='owner') return ownerActor(); /* §218 役職ではなく名前 */
   const st=ensureStaffAccounts().find(x=>x.id===s.ownerId);
   if(!st||st.enabled===false) return null;
-  return {role:'staff',id:st.id,name:st.name,permissions:staffPermissionsOf(st)};
+  return staffActorOf(st);
 }
 /* ---- 店員バーコード（§204） ----
    スタッフ・オーナーごとに推測困難なバーコード（STF-XXXX-XXXX-XXXX-XXXX）を発行し、
@@ -1704,27 +1769,32 @@ function staffBarcodeStateView() {
     ownerBarcodeCode: (db.settings && db.settings.ownerBarcodeCode) || null,
     ownerBarcodeIssuedAt: (db.settings && db.settings.ownerBarcodeIssuedAt) || null,
     staffBarcodePasswordRequired: staffBarcodePasswordRequired(),
+    ownerDisplayName: (db.settings && db.settings.ownerDisplayName) || '',
+    ownerSurname: ownerSurname(), ownerGivenName: ownerGivenName(),
+    ownerName: ownerDisplayName(),
+    registerHandlerBarcodeRequired: registerHandlerBarcodeRequired(),
   };
 }
 function findStaffBarcodeTarget(code) {
   if (db.settings && db.settings.ownerBarcodeCode && normalizeStaffBarcode(db.settings.ownerBarcodeCode) === code) {
-    return { role: 'owner', id: 'owner', name: 'オーナー', passHash: db.settings.adminPassHash || null, staff: null };
+    return { role: 'owner', id: 'owner', name: ownerDisplayName(), surname: ownerSurname() || 'オーナー', givenName: ownerGivenName(), passHash: db.settings.adminPassHash || null, staff: null };
   }
   const st = ensureStaffAccounts().find((x) => x.barcodeCode && normalizeStaffBarcode(x.barcodeCode) === code);
   if (!st) return null;
-  return { role: 'staff', id: st.id, name: st.name, passHash: st.passHash || null, staff: st };
+  return { role: 'staff', id: st.id, name: st.name, surname: staffSurnameOf(st) || st.name, givenName: staffGivenNameOf(st), passHash: st.passHash || null, staff: st };
 }
 /* レジ担当の確認トークン：店員バーコードを読み取った端末・その人だけが、
    その後の会計1回分を「担当」として記録できる。名前はクライアントから受け取らず、
-   サーバーが認証済みの担当者から決める。読み取り忘れ（トークンなし）は
-   会計を止めず「担当者未記録」になる。メモリ上のみ・60分で失効 */
+   サーバーが認証済みの担当者から決める。§218 必須設定（初期値）の間は
+   トークンなしの会計をサーバーでも拒否する。担当確認は会計1回分で使い切り、
+   次の会計は改めて読み取る。メモリ上のみ・60分で失効 */
 const staffBarcodeHandlerTokens = new Map();
 function issueStaffBarcodeHandlerToken(actor, sessionTokenHash) {
   const now = Date.now();
   for (const [k, v] of staffBarcodeHandlerTokens) if (v.expiresAt <= now) staffBarcodeHandlerTokens.delete(k);
   const token = newToken();
   staffBarcodeHandlerTokens.set(sha256('staff-handler:' + token), {
-    role: actor.role, id: actor.id, name: actor.name,
+    role: actor.role, id: actor.id, name: actor.name, surname: handlerSurname(actor), givenName: actor.givenName || '',
     sessionTokenHash: sessionTokenHash || '', issuedAt: new Date(now).toISOString(),
     expiresAt: now + 60 * 60 * 1000,
   });
@@ -1739,7 +1809,7 @@ function staffBarcodeHandlerFromToken(raw, actor, req) {
   const session = getSession(req, 'admin');
   if (!session || session.tokenHash !== rec.sessionTokenHash) return null;
   if (rec.role !== actor.role || rec.id !== actor.id) return null;
-  return { role: rec.role, id: rec.id, name: rec.name, confirmedAt: rec.issuedAt, _tokenKey: key };
+  return { role: rec.role, id: rec.id, name: rec.name, surname: rec.surname || handlerSurname(rec), givenName: rec.givenName || '', confirmedAt: rec.issuedAt, _tokenKey: key };
 }
 function consumeStaffBarcodeHandler(handler) {
   if (handler && handler._tokenKey) staffBarcodeHandlerTokens.delete(handler._tokenKey);
@@ -4679,7 +4749,7 @@ function buildOrderReceipt(order, opts) {
   }
   b.amount('合計', starYen(yen(o.total) + additionalChargePaidTotal(o.id)), { bold: true });
   b.line('支払い方法：' + orderPaymentLabel(o));
-  if (o.channel === 'store') b.line('担当：' + (o.registerHandler && o.registerHandler.name ? o.registerHandler.name : '担当者未記録')); /* §204 */
+  if (o.channel === 'store') b.line('担当：' + (o.registerHandler && o.registerHandler.name ? handlerSurname(o.registerHandler) : '担当者未記録')); /* §218 レシートは苗字だけ（記録はフルネーム） */
   const granted = opts && opts.pointsGranted != null ? yen(opts.pointsGranted) : yen(o.pointsGranted);
   const balance = opts && opts.pointBalance != null ? opts.pointBalance
     : (o.memberId ? pointBalanceOf(o.memberId) : null);
@@ -4875,10 +4945,29 @@ function couponTargetLabel(c) {
   }
   return '全商品';
 }
+/* §219 会員別の使用回数（紙クーポンでも会員コードで数える）。
+   使用中（取消で戻っていない）分だけを会員ごとに集計する */
+function couponMemberUsageSummary(couponId) {
+  ensureCoupons();
+  const byMember = new Map();
+  for (const u of db.couponUsages) {
+    if (u.couponId !== couponId || u.status !== 'used' || !u.memberId) continue;
+    const cur = byMember.get(u.memberId) || { memberId: u.memberId, memberNumber: u.memberNumber || '',
+      customerName: u.customerName || '', count: 0, lastUsedAt: '' };
+    cur.count += 1;
+    if (!cur.customerName && u.customerName) cur.customerName = u.customerName;
+    if (!cur.memberNumber && u.memberNumber) cur.memberNumber = u.memberNumber;
+    if (String(u.usedAt || '') > cur.lastUsedAt) cur.lastUsedAt = u.usedAt || '';
+    byMember.set(u.memberId, cur);
+  }
+  return [...byMember.values()].sort((a, b) => b.count - a.count
+    || String(b.lastUsedAt).localeCompare(String(a.lastUsedAt)));
+}
 function couponAdminView(c) {
   const usages = ensureCoupons() && db.couponUsages.filter((u) => u.couponId === c.id);
   return { ...c, usedCount: couponUsageCount(c.id),
     discountLabel: couponDiscountLabel(c), audienceLabel: couponAudienceLabel(c), targetLabel: couponTargetLabel(c),
+    memberUsageSummary: couponMemberUsageSummary(c.id),
     usages: usages.slice().sort((a, b) => String(b.usedAt).localeCompare(String(a.usedAt))).slice(0, 200) };
 }
 /* クーポン入力の検証・正規化。base があれば部分更新（未指定は既存値） */
@@ -5032,7 +5121,8 @@ function recordCouponUsage(c, order, member, discount, channel) {
   const u = { id: uid(), couponId: c.id, barcode: c.barcode, couponName: c.name,
     orderId: order.id, orderNumber: order.number,
     memberId: member ? member.id : null, memberNumber: member ? (member.memberNumber || '') : '',
-    customerName: (order.customer && order.customer.name) || '',
+    memberName: member ? (member.name || '') : '', distribution: c.distribution || 'paper',
+    customerName: (order.customer && order.customer.name) || (member ? (member.name || '') : ''),
     discount: yen(discount), channel, status: 'used', usedAt: new Date().toISOString(), cancelledAt: null };
   db.couponUsages.push(u);
   return u;
@@ -9139,7 +9229,7 @@ route('POST', '/api/admin/setup', async (req, res) => {
   const b = await readBody(req);
   if (!b.password || String(b.password).length < 8) return send(res, 400, { ok: false, error: '8文字以上のパスワードを設定してください' });
   db.settings.adminPassHash = hashPassword(b.password); saveDB();
-  checkAdminDeviceLogin(req, { role: 'owner', id: 'owner', name: 'オーナー' }, b.deviceId);
+  checkAdminDeviceLogin(req, ownerActor(), b.deviceId);
   send(res, 200, { ok: true, token: createSession('admin', 'owner') });
 });
 route('POST', '/api/admin/login', async (req, res) => {
@@ -9159,18 +9249,18 @@ route('POST', '/api/admin/login', async (req, res) => {
     }
     authFailClear(req, 'admin-login', loginId);
     st.lastLoginAt = new Date().toISOString(); saveDB();
-    const actor = { role: 'staff', id: st.id, name: st.name, permissions: staffPermissionsOf(st) };
+    const actor = staffActorOf(st);
     const dev = checkAdminDeviceLogin(req, actor, b.deviceId);
     logAdminOperation(actor, 'POST', '/api/admin/login', 200, dev.note);
     return send(res, 200, { ok: true, token: createSession('admin', st.id), actor });
   }
   if (!verifyPassword(b.password || '', db.settings.adminPassHash || DUMMY_PASS_HASH) || !db.settings.adminPassHash) {
     authFailRecord(req, 'admin-login', loginId);
-    logAdminOperation({ role: 'owner', id: 'owner', name: 'オーナー' }, 'POST', '/api/admin/login', 401, 'ログイン失敗');
+    logAdminOperation(ownerActor(), 'POST', '/api/admin/login', 401, 'ログイン失敗');
     return send(res, 401, { ok: false, error: 'パスワードが違います' });
   }
   authFailClear(req, 'admin-login', loginId);
-  const actor = { role: 'owner', id: 'owner', name: 'オーナー' };
+  const actor = ownerActor();
   const dev = checkAdminDeviceLogin(req, actor, b.deviceId);
   logAdminOperation(actor, 'POST', '/api/admin/login', 200, dev.note);
   send(res, 200, { ok: true, token: createSession('admin', 'owner'), actor });
@@ -9207,11 +9297,15 @@ route('DELETE', '/api/admin/known-devices', async (req, res) => {
 route('POST', '/api/admin/staff', async (req, res) => {
   if (!needOwner(req, res)) return;
   const b = await readBody(req);
-  const name = String(b.name || '').trim().slice(0, 30);
-  if (!name) return send(res, 400, { ok: false, error: 'スタッフ名を入力してください' });
+  /* §218 苗字・名前を分けて入力（旧nameだけでも可）。記録はフルネーム、上部・レシートは苗字だけ */
+  let surname = String(b.surname || '').trim().slice(0, 15);
+  let givenName = String(b.givenName || '').trim().slice(0, 15);
+  if (!surname && b.name) { const sp = splitPersonName(b.name); surname = sp.surname; givenName = givenName || sp.givenName; }
+  const name = personFullName(surname, givenName, '');
+  if (!surname) return send(res, 400, { ok: false, error: 'スタッフの苗字を入力してください' });
   if (!b.password || String(b.password).length < 8) return send(res, 400, { ok: false, error: 'パスワードは8文字以上で設定してください' });
   if (ensureStaffAccounts().some((x) => x.name === name)) return send(res, 400, { ok: false, error: '同じ名前のスタッフがいます' });
-  const st = { id: uid(), name, passHash: hashPassword(b.password), enabled: true, createdAt: new Date().toISOString(), lastLoginAt: null,
+  const st = { id: uid(), name, surname, givenName, passHash: hashPassword(b.password), enabled: true, createdAt: new Date().toISOString(), lastLoginAt: null,
     permissions: Array.isArray(b.permissions) ? staffPermissionsOf({ permissions: b.permissions }) : STAFF_DEFAULT_PERMISSIONS.slice() };
   db.staffAccounts.push(st); saveDB();
   send(res, 200, { ok: true, staff: staffView(st) });
@@ -9230,11 +9324,16 @@ route('POST', '/api/admin/staff/:id', async (req, res, p) => {
     st.passHash = hashPassword(b.password);
     db.sessions = db.sessions.filter((x) => !(x.kind === 'admin' && x.ownerId === st.id));
   }
-  if (b.name !== undefined) {
-    const name = String(b.name || '').trim().slice(0, 30);
-    if (!name) return send(res, 400, { ok: false, error: 'スタッフ名を入力してください' });
+  if (b.name !== undefined || b.surname !== undefined || b.givenName !== undefined) {
+    let surname = b.surname !== undefined ? String(b.surname || '').trim().slice(0, 15) : staffSurnameOf(st);
+    let givenName = b.givenName !== undefined ? String(b.givenName || '').trim().slice(0, 15) : staffGivenNameOf(st);
+    if (b.surname === undefined && b.givenName === undefined && b.name !== undefined) {
+      const sp = splitPersonName(b.name); surname = sp.surname; givenName = sp.givenName;
+    }
+    const name = personFullName(surname, givenName, '');
+    if (!surname) return send(res, 400, { ok: false, error: 'スタッフの苗字を入力してください' });
     if (ensureStaffAccounts().some((x) => x.id !== st.id && x.name === name)) return send(res, 400, { ok: false, error: '同じ名前のスタッフがいます' });
-    st.name = name;
+    st.surname = surname; st.givenName = givenName; st.name = name;
   }
   if (b.permissions !== undefined) {
     if (!Array.isArray(b.permissions)) return send(res, 400, { ok: false, error: '権限の指定が不正です' });
@@ -9289,10 +9388,32 @@ route('POST', '/api/admin/owner-barcode', async (req, res) => {
 route('POST', '/api/admin/staff-barcode/settings', async (req, res) => {
   if (!needOwner(req, res)) return;
   const b = await readBody(req);
-  if (typeof b.passwordRequired !== 'boolean') return send(res, 400, { ok: false, error: '設定を指定してください' });
-  db.settings.staffBarcodePasswordRequired = b.passwordRequired;
+  const notes = [];
+  if (b.passwordRequired !== undefined) {
+    if (typeof b.passwordRequired !== 'boolean') return send(res, 400, { ok: false, error: '設定を指定してください' });
+    db.settings.staffBarcodePasswordRequired = b.passwordRequired;
+    notes.push('店員バーコード切り替えのパスワード入力を' + (b.passwordRequired ? '必須に変更' : '不要に変更'));
+  }
+  /* §218 会計時の店員バーコード必須（初期値は必須）とオーナーの表示名 */
+  if (b.registerHandlerBarcodeRequired !== undefined) {
+    if (typeof b.registerHandlerBarcodeRequired !== 'boolean') return send(res, 400, { ok: false, error: '会計時の店員バーコード必須の設定が不正です' });
+    db.settings.registerHandlerBarcodeRequired = b.registerHandlerBarcodeRequired;
+    notes.push('店頭レジ会計の店員バーコードを' + (b.registerHandlerBarcodeRequired ? '必須に変更' : '必須でなく変更'));
+  }
+  if (b.ownerSurname !== undefined || b.ownerGivenName !== undefined || b.ownerDisplayName !== undefined) {
+    let surname = b.ownerSurname !== undefined ? String(b.ownerSurname || '').trim() : ownerSurname();
+    let givenName = b.ownerGivenName !== undefined ? String(b.ownerGivenName || '').trim() : ownerGivenName();
+    if (b.ownerSurname === undefined && b.ownerGivenName === undefined && b.ownerDisplayName !== undefined) {
+      const sp = splitPersonName(b.ownerDisplayName); surname = sp.surname; givenName = sp.givenName;
+    }
+    if (surname.length > 15 || givenName.length > 15) return send(res, 400, { ok: false, error: '苗字・名前はそれぞれ15文字以内で入力してください' });
+    db.settings.ownerSurname = surname; db.settings.ownerGivenName = givenName;
+    db.settings.ownerDisplayName = personFullName(surname, givenName, '');
+    notes.push('オーナーの名前を変更');
+  }
+  if (!notes.length) return send(res, 400, { ok: false, error: '設定を指定してください' });
   saveDB();
-  req.adminLogNote = '店員バーコード切り替えのパスワード入力を' + (b.passwordRequired ? '必須に変更' : '不要に変更');
+  req.adminLogNote = notes.join('／');
   send(res, 200, { ok: true, ...staffBarcodeStateView() });
 });
 /* 店員バーコードで担当を切り替える（§204）。管理ログイン済みの端末でのみ使える。
@@ -9332,8 +9453,8 @@ route('POST', '/api/admin/staff-barcode/switch', async (req, res) => {
   }
   authFailClear(req, 'staff-barcode-switch', identifier);
   const actor = target.role === 'owner'
-    ? { role: 'owner', id: 'owner', name: 'オーナー' }
-    : { role: 'staff', id: target.id, name: target.name, permissions: staffPermissionsOf(target.staff) };
+    ? ownerActor()
+    : staffActorOf(target.staff);
   const same = current.role === actor.role && current.id === actor.id;
   let token = null;
   let sessionTokenHash = '';
@@ -9452,6 +9573,8 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.settings.receiptStoreCopyEnabled = true; // 領収書の店用控えも初期値（有効＝2枚）に戻す
   db.settings.registerReceiptStoreCopyEnabled = false; // 店頭レシートの店用控えも初期値（無効＝1枚）に戻す
   db.settings.registerReceiptDisplay = 'logo'; // §211 店頭レシート上部の表示も初期値（ロゴだけ）に戻す
+  db.settings.registerHandlerBarcodeRequired = true; // §218 会計時の店員バーコードも初期値（必須）に戻す
+  db.settings.ownerDisplayName = ''; db.settings.ownerSurname = ''; db.settings.ownerGivenName = ''; // §218 オーナーの名前も消す（次の所有者の名前が残らない）
   // 配送方法ごとの梱包料金も初期値（小型50円・大型160円・無料0円）に戻す
   // （商品ごとの梱包料金は、商品が残るデータ保持モードではそのまま。全消去では商品ごと消える）
   if (Array.isArray(db.settings.deliveryMethods)) {
@@ -9566,7 +9689,7 @@ route('POST', '/api/admin/clone-reset', async (req, res) => {
     members: inheritMembers ? 0 : db.members.length,
   };
   /* --- 店舗・秘密情報の消去（設定は触らない） --- */
-  s.adminPassHash = null; s.ownerBarcodeCode = null; s.ownerBarcodeIssuedAt = null; s.staffBarcodePasswordRequired = false; db.staffAccounts = []; if (db.settings) db.settings.maintenance = { enabled: false, message: '', since: null }; db.adminOperationLog = []; db.adminKnownDevices = []; db.adminDeviceAlerts = []; // 次に開いた方が新しい管理パスワードを設定する（譲渡用リセットと同じ）
+  s.adminPassHash = null; s.ownerBarcodeCode = null; s.ownerBarcodeIssuedAt = null; s.staffBarcodePasswordRequired = false; s.ownerDisplayName = ''; s.ownerSurname = ''; s.ownerGivenName = ''; /* §218 オーナーの名前は消す（会計時の店員バーコード必須の設定は店舗設定として残す） */ db.staffAccounts = []; if (db.settings) db.settings.maintenance = { enabled: false, message: '', since: null }; db.adminOperationLog = []; db.adminKnownDevices = []; db.adminDeviceAlerts = []; // 次に開いた方が新しい管理パスワードを設定する（譲渡用リセットと同じ）
   s.stripeSecretKey = '';
   s.stripeTerminalEnabled = false; s.stripeTerminalReaderId = ''; s.stripeTerminalLocationId = '';
   s.paymentProvider = 'stripe'; s.squareAccessToken = ''; s.squareLocationId = '';
@@ -10071,6 +10194,8 @@ route('GET', '/api/admin/overview', async (req, res) => {
       receiptStoreCopyEnabled: receiptStoreCopyEnabled(),
       registerReceiptStoreCopyEnabled: registerReceiptStoreCopyEnabled(),
       registerReceiptDisplay: registerReceiptDisplay(),
+      registerHandlerBarcodeRequired: registerHandlerBarcodeRequired(), /* §218 会計時の店員バーコード必須（初期値は必須） */
+      ownerDisplayName: s.ownerDisplayName || '', ownerSurname: ownerSurname(), ownerGivenName: ownerGivenName(), ownerName: ownerDisplayName(), /* §218 オーナーの苗字・名前 */
       rankingEnabled: rankingEnabled(),
       deliveryTimeSlotEnabled: deliveryTimeSlotEnabled(),
       pointsEnabled: pointSettingsView().enabled,
@@ -10241,7 +10366,14 @@ route('GET', '/api/admin/scan', async (req, res) => {
     if (!canScan('register')) return scanForbidden('店頭レジ・現金');
     const cpn = findCouponByBarcode(code);
     if (!cpn) return send(res, 404, { ok: false, type: 'coupon', code, error: `クーポンバーコード「${code}」のクーポンは見つかりませんでした` });
-    return send(res, 200, { ok: true, type: 'coupon', code, coupon: couponAdminView(cpn) });
+    /* §219 会員証を先に読み取っている場合は、その会員の使用回数を返す
+       （紙クーポンでも「この人はもう1回使った」を会計前に出すため） */
+    const memberNumber = normalizeScanCode(new URL(req.url, 'http://localhost').searchParams.get('memberNumber') || '');
+    const scanMember = memberNumber ? db.members.find((x) => x.memberNumber === memberNumber) : null;
+    const memberCouponUsage = scanMember ? { memberNumber: scanMember.memberNumber,
+      usedCount: couponUsageCount(cpn.id, scanMember.id),
+      limitPerMember: cpn.usageLimitPerMember || 0 } : null;
+    return send(res, 200, { ok: true, type: 'coupon', code, coupon: couponAdminView(cpn), memberCouponUsage });
   }
   return send(res, 404, { ok: false, type: 'unknown', code, error: `バーコード「${code}」は商品（P…）でも会員（M…）でもクーポン（K…）でも当選バーコード（W…）でもレシート番号（POS…）でも抽選番号（LT-…）でも応募受付番号（EN-…）でも棚（SHELF-…）・ケース（CASE-…）でもありません` });
 });
@@ -10299,6 +10431,15 @@ function prepareRegisterSale(b, actor, req) {
     if (prod.linkDraft || (prod.linkKey && !prod.priceSet)) return { errorStatus: 400, error: `「${prod.name}」は販売価格未設定の下書きのため店頭レジで販売できません。連携商品一覧で価格を設定して公開してください` };
     const qty = Number(it.qty);
     if (!Number.isInteger(qty) || qty < 1 || qty > 999) return { errorStatus: 400, error: `「${orderItemName(prod, variant)}」の数量が不正です` };
+    /* §216 金額バーコードはレジでその場で品名を入力・変更できる（任意・会計は止めない）。
+       通常商品の品名は画面から変えられない */
+    let customName = '';
+    if (it && it.customName !== undefined && it.customName !== null && String(it.customName).trim() !== '') {
+      if (!prod.amountOnly) return { errorStatus: 400, error: '品名をその場で変えられるのは金額バーコードだけです' };
+      if (String(it.customName).trim().length > 60) return { errorStatus: 400, error: '品名は60文字以内で入れてください' };
+      customName = String(it.customName).trim();
+      if (customName === prod.name) customName = '';
+    }
     /* §180 価格変更は「価格変更・値下げ」権限が要る（店頭レジ権限だけでは不可） */
     let priceAdjustment = null;
     if (it && it.priceAdjustment !== undefined && it.priceAdjustment !== null) {
@@ -10311,9 +10452,9 @@ function prepareRegisterSale(b, actor, req) {
     }
     /* 同じ商品でも価格変更が違えば別明細にする（在庫判定は下で合算する） */
     const adjKey = priceAdjustment ? priceAdjustment.type + ':' + priceAdjustment.value : '';
-    const key = prod.id + '\u0000' + variant.id + '\u0000' + adjKey;
+    const key = prod.id + '\u0000' + variant.id + '\u0000' + adjKey + '\u0000' + customName;
     const prev = merged.get(key);
-    merged.set(key, { prod, variant, priceAdjustment, qty: (prev ? prev.qty : 0) + qty });
+    merged.set(key, { prod, variant, priceAdjustment, customName, qty: (prev ? prev.qty : 0) + qty });
   }
   const stockQtyByVariant = new Map();
   for (const { prod, variant, qty } of merged.values()) {
@@ -10342,9 +10483,11 @@ function prepareRegisterSale(b, actor, req) {
     if (pointsOnlyPoints > bal) return { errorStatus: 400, error: `ポイントが不足しています（必要 ${pointsOnlyPoints.toLocaleString('ja-JP')} ポイント・残高 ${bal.toLocaleString('ja-JP')} ポイント）` };
   }
   const siteTaxMode = taxModeOf(db.settings.taxMode);
-  const items = [...merged.values()].map(({ prod, variant, qty, priceAdjustment }) => ({
+  const items = [...merged.values()].map(({ prod, variant, qty, priceAdjustment, customName }) => ({
     productId: prod.id, variantId: variant.id, variantName: variant.name || '',
-    name: orderItemName(prod, variant), qty,
+    name: customName || orderItemName(prod, variant), qty,
+    /* §216 レジで品名を変えた分は元の品名も記録に残す */
+    ...(customName ? { originalName: orderItemName(prod, variant) } : {}),
     originalUnitPrice: prod.pointsOnly ? 0 : variantEffectivePrice(variant),
     unitPrice: prod.pointsOnly ? 0 : (priceAdjustment ? priceAdjustment.unitPrice : variantEffectivePrice(variant)),
     priceAdjustment: priceAdjustment || null, image: imageUrlOrEmpty(prod.image),
@@ -10376,15 +10519,29 @@ function prepareRegisterSale(b, actor, req) {
   const hasExcl = items.some((it) => it.taxMode === 'excl');
   const hasIncl = items.some((it) => it.taxMode !== 'excl');
   const taxMode = !hasExcl ? 'incl' : (!hasIncl ? 'excl' : 'mixed');
-  /* §204 レジ担当：店員バーコード読み取りで確認された人だけを担当として記録する。
-     読み取り忘れ（確認トークンなし）は会計を止めず、担当者未記録として残す */
-  const registerHandler = req ? staffBarcodeHandlerFromToken(b.handlerToken, actor, req) : null;
+  /* §218 レジ担当：会計ごとに店員バーコード（オーナー含む）を読み取って担当を決める。
+     必須設定（初期値）の間は、担当が決まっていない会計を現金・カード端末とも拒否する
+     （海斗「会計する時に絶対店員バーコードを読まないと会計出来ないように」
+     「でもそれだと店長以外の人がしてもそうなる」＝§217のログイン担当は取りやめ）。
+     必須を切った店だけ§217どおり未読取ならログイン中の人が担当になる。
+     担当名は役職ではなくその人の名前（オーナーは表示名、未設定なら「オーナー」） */
+  const barcodeHandler = req ? staffBarcodeHandlerFromToken(b.handlerToken, actor, req) : null;
+  if (registerHandlerBarcodeRequired() && !barcodeHandler) {
+    return { errorStatus: 400, errorCode: 'register-handler-required',
+      error: '店員バーコードを読み取ってください。担当が決まっていないと会計できません（名札のバーコードを読み取ると、その人の名前が担当に表示されます）' };
+  }
+  const registerHandler = barcodeHandler
+    ? { ...barcodeHandler, via: 'barcode' }
+    : (actor ? { role: actor.role, id: actor.id, name: actor.name, surname: handlerSurname(actor), givenName: actor.givenName || '', confirmedAt: null, via: 'login' } : null);
   return { member, items, subtotal, originalSubtotal, registerPriceAdjustmentTotal,
     registerHandler, checkoutActor: actor ? { role: actor.role, id: actor.id, name: actor.name } : null,
     priceAdjustedBy: adjustedItems.length && actor ? { role: actor.role, id: actor.id, name: actor.name } : null,
-    priceAdjustmentLogNote: adjustedItems.length
+    priceAdjustmentLogNote: [adjustedItems.length
       ? 'レジ価格変更 ' + adjustedItems.length + '明細 ' + (registerPriceAdjustmentTotal >= 0 ? '-' : '+')
         + Math.abs(registerPriceAdjustmentTotal).toLocaleString('ja-JP') + '円' : '',
+      /* §216 品名変更も操作ログに残す */
+      ...items.filter((it) => it.originalName).map((it) => '品名変更 ' + it.originalName + '→' + it.name),
+    ].filter(Boolean).join('／'),
     taxMode, taxableBase, taxAmount,
     total: Math.max(0, subtotal - couponDiscount + taxAmount), pointsOnlyPoints,
     coupon: couponEval ? couponEval.coupon : null, couponDiscount };
@@ -10429,7 +10586,7 @@ function finalizeRegisterSale(prep, paymentMethod, paymentIds) {
     subtotal: prep.subtotal, originalSubtotal: prep.originalSubtotal,
     registerPriceAdjustmentTotal: prep.registerPriceAdjustmentTotal,
     priceAdjustedBy: prep.priceAdjustedBy || null,
-    registerHandler: prep.registerHandler ? { role: prep.registerHandler.role, id: prep.registerHandler.id, name: prep.registerHandler.name, confirmedAt: prep.registerHandler.confirmedAt } : null, /* §204 担当者（読み取り忘れは null＝担当者未記録） */
+    registerHandler: prep.registerHandler ? { role: prep.registerHandler.role, id: prep.registerHandler.id, name: prep.registerHandler.name, surname: handlerSurname(prep.registerHandler), givenName: prep.registerHandler.givenName || '', confirmedAt: prep.registerHandler.confirmedAt || null, via: prep.registerHandler.via || 'barcode' } : null, /* §218 記録はフルネーム＋苗字（上部・レシートは苗字だけ） */
     shippingFee: 0, packingFee: 0, packingBreakdown: null,
     taxMode: prep.taxMode, taxableBase: prep.taxableBase,
     taxAmount: prep.taxAmount, total: prep.total,
@@ -10498,7 +10655,7 @@ route('POST', '/api/admin/register/sale', async (req, res) => {
   const paymentMethod = b.paymentMethod === undefined ? '現金' : String(b.paymentMethod);
   if (!STORE_PAYMENT_METHODS.includes(paymentMethod)) return send(res, 400, { ok: false, error: '支払い方法が不正です' });
   const prep = prepareRegisterSale(b, req.adminActor, req);
-  if (prep.error) return send(res, prep.errorStatus || 400, { ok: false, error: prep.error });
+  if (prep.error) return send(res, prep.errorStatus || 400, { ok: false, error: prep.error, code: prep.errorCode || undefined });
   const done = finalizeRegisterSale(prep, paymentMethod, null);
   if (done.error) return send(res, 400, { ok: false, error: done.error });
   req.adminLogNote = '店頭レジ会計 ' + done.order.number + ' ' + yen(done.order.total).toLocaleString('ja-JP') + '円（' + paymentMethod + '）担当：'
@@ -10655,13 +10812,15 @@ route('POST', '/api/admin/register/terminal/checkout', async (req, res) => {
     }
   }
   const provider = paymentProvider();
+  /* §218 担当（店員バーコード）の確認を端末設定の確認より先に行い、
+     担当なしのカード会計は理由が分かる形で拒否する */
+  const prep = prepareRegisterSale(b, req.adminActor, req);
+  if (prep.error) return send(res, prep.errorStatus || 400, { ok: false, error: prep.error, code: prep.errorCode || undefined });
   if (!terminalConfigured()) {
     return send(res, 400, { ok: false, error: provider === 'square'
       ? 'Square Terminalが設定されていません。店舗情報のSquare設定で、Terminalを有効にして端末をペアリングしてください'
       : 'Stripe Terminalが設定されていません。店舗情報のStripe設定で、Terminalを有効にしてリーダーを登録してください' });
   }
-  const prep = prepareRegisterSale(b, req.adminActor, req);
-  if (prep.error) return send(res, prep.errorStatus || 400, { ok: false, error: prep.error });
   req.adminLogNote = '店頭レジ カード会計開始 ' + yen(prep.total).toLocaleString('ja-JP') + '円 担当：'
     + (prep.registerHandler ? prep.registerHandler.name : '担当者未記録')
     + (prep.priceAdjustmentLogNote ? '／' + prep.priceAdjustmentLogNote : '');
@@ -11002,16 +11161,18 @@ route('POST', '/api/admin/products/amount-barcodes', async (req, res) => {
   const b = await readBody(req);
   const raw = Array.isArray(b.amounts) ? b.amounts : (b.amount !== undefined ? [b.amount] : []);
   const amounts = [...new Set(raw.map((v) => Number(v)))];
+  /* §216改 発行は従来どおり金額だけ（品名は会計時にレジ明細で記入する） */
   if (!amounts.length || amounts.length > 50
     || amounts.some((v) => !Number.isInteger(v) || v < 1 || v > 99999999)) {
     return send(res, 400, { ok: false, error: '金額は1〜99,999,999円の整数で入れてください（まとめて50件まで）' });
   }
   const products = [], created = [], existing = [];
   for (const amount of amounts) {
+    const wantName = amount.toLocaleString('ja-JP') + '円';
     const found = (db.products || []).find((x) => x.amountOnly && effectivePrice(x) === amount);
     if (found) { products.push(adminProduct(found, null, req.adminActor)); existing.push(amount); continue; }
     const p = productFromBody({
-      name: amount.toLocaleString('ja-JP') + '円', category: '金額バーコード',
+      name: wantName, category: '金額バーコード',
       variants: [{ name: '', price: amount, salePrice: null, stock: 0 }],
       amountOnly: true, storeOnly: true, active: false,
     }, {
@@ -11030,6 +11191,7 @@ route('POST', '/api/admin/products/amount-barcodes', async (req, res) => {
     products.push(adminProduct(p, null, req.adminActor)); created.push(amount);
   }
   saveDB();
+  req.adminLogNote = '金額バーコード発行 ' + products.map((x) => x.name + '（' + effectivePrice(x).toLocaleString('ja-JP') + '円）').join('・');
   send(res, 200, { ok: true, products, created, existing });
 });
 route('PUT', '/api/admin/products/:id', async (req, res, p) => {
@@ -11925,6 +12087,20 @@ route('PUT', '/api/admin/settings', async (req, res) => {
   if (b.registerReceiptDisplay !== undefined) {
     if (!['logo', 'logoName', 'none'].includes(b.registerReceiptDisplay)) return send(res, 400, { ok: false, error: '店頭レシートの表示の設定が不正です' });
     db.settings.registerReceiptDisplay = b.registerReceiptDisplay;
+  }
+  if (b.registerHandlerBarcodeRequired !== undefined) {
+    if (typeof b.registerHandlerBarcodeRequired !== 'boolean') return send(res, 400, { ok: false, error: '会計時の店員バーコード必須の設定が不正です' });
+    db.settings.registerHandlerBarcodeRequired = b.registerHandlerBarcodeRequired;
+  }
+  if (b.ownerSurname !== undefined || b.ownerGivenName !== undefined || b.ownerDisplayName !== undefined) {
+    let surname = b.ownerSurname !== undefined ? String(b.ownerSurname || '').trim() : ownerSurname();
+    let givenName = b.ownerGivenName !== undefined ? String(b.ownerGivenName || '').trim() : ownerGivenName();
+    if (b.ownerSurname === undefined && b.ownerGivenName === undefined && b.ownerDisplayName !== undefined) {
+      const sp = splitPersonName(b.ownerDisplayName); surname = sp.surname; givenName = sp.givenName;
+    }
+    if (surname.length > 15 || givenName.length > 15) return send(res, 400, { ok: false, error: '苗字・名前はそれぞれ15文字以内で入力してください' });
+    db.settings.ownerSurname = surname; db.settings.ownerGivenName = givenName;
+    db.settings.ownerDisplayName = personFullName(surname, givenName, '');
   }
   if (b.taxMode !== undefined) {
     if (!TAX_MODES.includes(b.taxMode)) return send(res, 400, { ok: false, error: '価格表示（消費税）の設定が不正です' });

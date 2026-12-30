@@ -1493,12 +1493,12 @@ tr.memberExact td{background:var(--acc-soft)}
         </div>
         <div class="card" style="margin-bottom:8px">
           <h4 style="margin:4px 0">金額バーコード（100円・500円・1000円など）</h4>
-          <p class="mut" style="margin-top:0">金額だけのバーコードです。在庫とは関係なく、店頭レジで読み取るとその金額が会計に入ります（何度でも使えます）。商品リストには出ません。よく使う金額はボタンでまとめて発行できます。同じ金額は二重に作りません。</p>
+          <p class="mut" style="margin-top:0">金額のバーコードです。在庫とは関係なく、店頭レジで読み取るとその金額が会計に入ります（何度でも使えます）。商品リストには出ません。同じ金額は二重に作りません。品名は会計の時にレジ明細で記入できます。</p>
           <div class="row" style="flex-wrap:wrap;gap:8px;align-items:center">
             <button type="button" class="btn primary" id="amtIssuePresets" style="font-size:17px;padding:12px 18px">よく使う金額をまとめて発行（100・300・500・1000・3000・5000・10000円）</button>
           </div>
           <div class="row" style="flex-wrap:wrap;gap:8px;align-items:end;margin-top:8px">
-            <label style="margin:0">金額（円）<input id="amtCustom" type="number" min="1" step="1" inputmode="numeric" placeholder="例：250" style="width:140px;margin:0"></label>
+            <label style="margin:0">金額（円）<input id="amtCustom" type="number" min="1" step="1" inputmode="numeric" placeholder="例：5000" style="width:140px;margin:0"></label>
             <button type="button" class="btn primary" id="amtIssueCustom">この金額のバーコードを発行</button>
             <button type="button" class="btn" id="amtPrintAll">金額バーコードのラベルを全部印刷</button>
             <button type="button" class="btn danger ownerOnlyField" id="amtBulkDelete">チェックした金額バーコードをまとめて削除</button>
@@ -1928,7 +1928,7 @@ tr.memberExact td{background:var(--acc-soft)}
           </div>
           <div class="row" style="flex-wrap:wrap">
             <span><label>全体で何回まで</label><input id="cpLimitTotal" type="number" min="0" step="1" placeholder="0＝制限なし" style="width:130px"></span>
-            <span><label>1人何回まで</label><input id="cpLimitPerMember" type="number" min="0" step="1" placeholder="0＝制限なし" style="width:130px"></span>
+            <span><label>1人何回まで（紙クーポンも会員コードで数えます）</label><select id="cpLimitPerMemberSel" onchange="couponLimitPerMemberChanged()"><option value="0">無制限</option><option value="1">1回まで</option><option value="2">2回まで</option><option value="3">3回まで</option><option value="4">4回まで</option><option value="5">5回まで</option><option value="10">10回まで</option><option value="custom">その他（数字で入力）</option></select><input id="cpLimitPerMember" type="number" min="1" step="1" placeholder="回数を入力" style="width:130px" class="hidden"></span>
             <span><label>最低購入金額（対象商品・円）</label><input id="cpMinSubtotal" type="number" min="0" step="1" placeholder="0＝制限なし" style="width:160px"></span>
           </div>
           <div class="row" style="flex-wrap:wrap">
@@ -2113,6 +2113,9 @@ tr.memberExact td{background:var(--acc-soft)}
           <label style="font-weight:400"><input type="checkbox" id="sReceiptStoreCopy" style="width:auto"> 領収書は店用控えも印刷する（1回でお客様用＋店用控えの2枚。初期値は有効）</label>
           <label style="font-weight:400"><input type="checkbox" id="sRegisterReceiptStoreCopy" style="width:auto"> 店頭レジレシートも店用控えを印刷する（会計時・再印刷・プリンター送信。初期値は無効＝1枚）</label>
           <label>店頭レシートの上部</label><select id="sRegisterReceiptDisplay"><option value="logo">ロゴだけ（通常）</option><option value="logoName">ロゴ＋店名</option><option value="none">何も出さない（ロゴも店名も消える）</option></select>
+          <label>オーナーの苗字（レジ画面の上部とレシートには苗字だけ出ます）</label><input id="sOwnerSurname" maxlength="15" placeholder="苗字">
+          <label>オーナーの名前（記録にはフルネームが残ります。空なら「オーナー」）</label><input id="sOwnerGivenName" maxlength="15" placeholder="名前">
+          <label style="font-weight:400"><input type="checkbox" id="sRegisterHandlerBarcodeRequired" style="width:auto"> 会計のときに店員バーコードを絶対に読み取る（初期は必須。外すと読み取らなくても会計できます）</label>
           <p class="mut">領収書はA4印刷でもプリンター送信でも、1回で2枚出ます（2枚目に「店用控え」と印字）。店頭レシートは会計を止めないため初期値は1枚で、必要な場合だけ有効にしてください。店頭レシートの上部は通常ロゴだけで、「何も出さない」を選ぶとロゴも店名も消えます。ロゴが未設定の店では、「ロゴだけ」「ロゴ＋店名」のとき店名が出ます。</p>
           <label>配送希望時間帯</label>
           <label style="font-weight:400"><input type="checkbox" id="sDeliveryTimeSlotEnabled" style="width:auto"> 配送希望時間帯を受け付ける（初期値は有効）</label>
@@ -2859,6 +2862,7 @@ function registerLineFromProduct(p,siteTaxMode,variantId){
     originalUnitPrice, unitPrice:originalUnitPrice, priceAdjustment:null,
     pointsOnly:!!p.pointsOnly, requiredPoints:p.pointsOnly?Math.max(0,Number(p.requiredPoints||0)):0,
     amountOnly:!!p.amountOnly, /* §202 金額バーコードは在庫なし */
+    customName:'', /* §216 金額バーコードはレジで品名をその場で変えられる */
     qty:1, stock:p.amountOnly?999999:Number(v.stock||0), taxMode:p.pointsOnly?'incl':taxMode,
   };
 }
@@ -2960,7 +2964,7 @@ function registerReceiptHtml(order,shop,points,copyLabel){
     </table>
     <div class="rrTotal">合計 ${yen(o.total||0)}</div>
     <div>支払い方法：${esc(o.paymentMethod||'現金')}</div>
-    <div>担当：${esc(o.registerHandler&&o.registerHandler.name?o.registerHandler.name:'担当者未記録')}</div>
+    <div>担当：${esc(o.registerHandler&&o.registerHandler.name?surnameOfPerson(o.registerHandler):'担当者未記録')}</div>
     ${memberLines}
     ${(()=>{const m=s.thankYouMessage===undefined?'ありがとうございました':String(s.thankYouMessage||'').trim();return m?`<p class="rrNote">${esc(m)}</p>`:'';})()}
     ${o.number?`<div class="rrSep"></div><div class="rrBarcode"><div>レシート番号</div>${code128Svg(o.number)}<div class="rrBarcodeNum">${esc(o.number)}</div><div class="rrBarcodeNote">抽選・景品交換のときにこのバーコードをご提示ください</div></div>`:''}
@@ -5758,14 +5762,14 @@ function staffBarcodeShopName(){
   return (adminData&&adminData.settings&&adminData.settings.shopName)
     ||(typeof pub!=='undefined'&&pub&&pub.shop&&pub.shop.name)||'カードショップ';
 }
+function surnameOfPerson(p){if(!p)return '';if(p.surname)return p.surname;const parts=String(p.name||'').trim().split(/[\s　]+/).filter(Boolean);return parts[0]||'';} /* §218 上部・レシートは苗字だけ */
 function renderAdminActorBanner(){
   const el=document.getElementById('adminActorBanner'); if(!el)return;
   const a=adminData&&adminData.actor;
   if(!a){el.classList.add('hidden');el.innerHTML='';return;}
   el.classList.remove('hidden');
-  el.innerHTML='<span style="font-size:15px">ログイン中／担当</span> <b style="font-size:24px">'+esc(a.name)+'</b>'
-    +'<span class="badge">'+(a.role==='owner'?'オーナー':'スタッフ')+'</span>'
-    +'<span class="mut">店員バーコードを読み取ると担当が切り替わります</span>';
+  /* §218 上部は名前だけ大きく（役職・説明は付けない） */
+  el.innerHTML='<b style="font-size:28px;line-height:1.2">'+esc(surnameOfPerson(a))+'</b>';
 }
 function staffBarcodeRowHtml(s){
   if(!s.barcodeIssued){
@@ -5782,7 +5786,7 @@ function staffBarcodeAdminHtml(r){
   const issued=(r.staff||[]).filter(s=>s.barcodeIssued).length+(r.ownerBarcodeIssued?1:0);
   return '<h4>店員バーコード・名札</h4>'
     +'<p class="mut" style="margin:2px 0">一人ずつバーコードを発行して、首にかける名札に印刷できます。管理ログイン済みのレジ等で読み取ると、その人の権限に切り替わり、誰が操作したか操作ログに残ります。バーコードだけでは管理画面に入れないので、名札の写真を撮られても単独ではログインできません。</p>'
-    +'<div class="row" style="align-items:center;flex-wrap:wrap;margin:6px 0"><b>オーナー</b>'
+    +'<div class="row" style="align-items:center;flex-wrap:wrap;margin:6px 0"><b>'+esc(r.ownerName||'オーナー')+'</b>'
     +(r.ownerBarcodeIssued
       ?'<span>店員バーコード：<b>'+esc(r.ownerBarcodeCode||'')+'</b></span>'
         +'<button type="button" class="btn primary" onclick="printStaffNameplateById(\'owner\')">名札印刷（A4）</button>'
@@ -5793,13 +5797,19 @@ function staffBarcodeAdminHtml(r){
     +'</div>'
     +'<label style="font-weight:400"><input type="checkbox" style="width:auto" '+(r.staffBarcodePasswordRequired?'checked':'')
     +' onchange="setStaffBarcodePasswordRequired(this.checked)"> 切り替えのときに、その人のパスワード入力も必須にする（初期はバーコードのみで切り替え）</label>'
+    +'<div class="row" style="align-items:center;flex-wrap:wrap;margin:6px 0"><label style="font-weight:400">苗字 <input id="ownerSurnameInput" maxlength="15" value="'+escAttr(r.ownerSurname||'')+'" placeholder="苗字" style="width:120px"></label>'
+    +'<label style="font-weight:400">名前 <input id="ownerGivenNameInput" maxlength="15" value="'+escAttr(r.ownerGivenName||'')+'" placeholder="名前" style="width:120px"></label>'
+    +'<button type="button" class="btn" onclick="saveOwnerDisplayName()">名前を保存</button>'
+    +'<span class="mut">レジ画面の上部とレシートには苗字だけ出ます。記録にはフルネームが残ります（空なら「オーナー」）</span></div>'
+    +'<label style="font-weight:400"><input type="checkbox" style="width:auto" '+(r.registerHandlerBarcodeRequired!==false?'checked':'')
+    +' onchange="setRegisterHandlerBarcodeRequired(this.checked)"> 会計のときに店員バーコードを絶対に読み取る（初期は必須。外すと読み取らなくても会計できます）</label>'
     +(issued?'<div class="row" style="margin:8px 0"><button type="button" class="btn primary" onclick="printAllStaffNameplates()">発行済み全員分の名札を印刷（A4に4枚ずつ）</button></div>':'')
     +'<p class="mut" style="margin:2px 0">名札はA4に95×60mmが4枚並ぶ形で印刷されます。切って、上の丸印に穴を開けてストラップを通してください。ラベル印刷は62×29mmラベル1枚分です。再発行すると前のバーコードは使えなくなります。</p>';
 }
 function staffBarcodePerson(id){
   if(id==='owner'){
     const st=window._staffBarcodeState||{};
-    return st.ownerBarcodeCode?{name:'オーナー',code:st.ownerBarcodeCode}:null;
+    return st.ownerBarcodeCode?{name:st.ownerName||'オーナー',code:st.ownerBarcodeCode}:null;
   }
   const s=(window._staffAdminList||[]).find(x=>x.id===id);
   return s&&s.barcodeCode?{name:s.name,code:s.barcodeCode}:null;
@@ -5824,12 +5834,12 @@ window.disableStaffBarcode=async(id)=>{
 };
 window.issueOwnerBarcode=async()=>{
   const st=window._staffBarcodeState||{};
-  if(st.ownerBarcodeIssued&&!confirm('オーナーの店員バーコードを再発行しますか？\n今の名札・ラベルは使えなくなります。'))return;
+  if(st.ownerBarcodeIssued&&!confirm('店員バーコードを再発行しますか？\n今の名札・ラベルは使えなくなります。'))return;
   try{
     const r=await api('/api/admin/owner-barcode',{method:'POST',headers:aHead(),body:JSON.stringify({action:'issue'})});
-    msg('オーナーの店員バーコードを発行しました',1);
+    msg('店員バーコードを発行しました',1);
     await renderStaffAdmin();
-    showStaffBarcodePrint('オーナー',r.code);
+    showStaffBarcodePrint(r.ownerName||'オーナー',r.code);
   }catch(e){msg(e.message);}
 };
 window.disableOwnerBarcode=async()=>{
@@ -5842,6 +5852,20 @@ window.setStaffBarcodePasswordRequired=async(checked)=>{
   try{await api('/api/admin/staff-barcode/settings',{method:'POST',headers:aHead(),body:JSON.stringify({passwordRequired:!!checked})});
     msg(checked?'切り替え時にパスワード入力を必須にしました':'切り替えはバーコードのみになりました',1);renderStaffAdmin();
   }catch(e){msg(e.message);renderStaffAdmin();}
+};
+/* §218 会計時の店員バーコード必須（初期値は必須）とオーナーの名前 */
+window.setRegisterHandlerBarcodeRequired=async(checked)=>{
+  try{await api('/api/admin/staff-barcode/settings',{method:'POST',headers:aHead(),body:JSON.stringify({registerHandlerBarcodeRequired:!!checked})});
+    msg(checked?'会計のときに店員バーコードの読み取りを必須にしました':'店員バーコードを読み取らなくても会計できるようにしました',1);
+    await loadAdmin(currentAdminSec);renderStaffAdmin();if(typeof renderRegister==='function')renderRegister();
+  }catch(e){msg(e.message);renderStaffAdmin();}
+};
+window.saveOwnerDisplayName=async()=>{
+  const sn=document.getElementById('ownerSurnameInput'),gn=document.getElementById('ownerGivenNameInput');
+  try{const r=await api('/api/admin/staff-barcode/settings',{method:'POST',headers:aHead(),body:JSON.stringify({ownerSurname:sn?sn.value.trim():'',ownerGivenName:gn?gn.value.trim():''})});
+    msg('名前を保存しました（'+(r.ownerName||'オーナー')+'）',1);
+    await loadAdmin(currentAdminSec);renderStaffAdmin();renderAdminActorBanner();if(typeof renderRegister==='function')renderRegister();
+  }catch(e){msg(e.message);}
 };
 /* 発行直後の確認＋印刷（名札プレビュー） */
 function showStaffBarcodePrint(name,code){
@@ -6026,7 +6050,7 @@ async function switchStaffByBarcode(raw){
     msg(text,1);
     /* §213 担当切り替えが終わったら手順ガイドを残さない。レジ会計の途中ならレジの手順に戻す */
     if(typeof registerLines!=='undefined'&&registerLines.length&&typeof registerScanGuide==='function')
-      registerScanGuide(4,'担当は「'+r.actor.name+'」です。支払い方法を選んで「会計（レシートを出す）」を押してください');
+      registerScanGuide(4,'担当は「'+surnameOfPerson(r.actor)+'」です。支払い方法を選んで「会計（レシートを出す）」を押してください');
     else if(typeof clearScanGuide==='function')clearScanGuide();
     /* 画面は今の場所のまま、権限だけ切り替える（レジ明細・査定入力は保持される） */
     const keepSec=(typeof currentAdminSec!=='undefined')?currentAdminSec:((typeof adminSec!=='undefined')?adminSec:null);
@@ -6125,10 +6149,14 @@ async function renderStaffAdmin(){
     box.innerHTML=`<p class="mut">スタッフは名前とパスワードで管理ログインできます。設定変更・キー（Stripe/Square/Resend/連携/プリンター等）・データ削除はできません。スタッフごとに「権限を設定」から、できる操作を限定できます（既存スタッフは今までどおり日常業務ができます）。</p>
     ${staffBarcodeAdminHtml(r)}
     ${(r.staff||[]).map(s=>`<div class="row" style="align-items:center;flex-wrap:wrap"><b>${esc(s.name)}</b><span class="badge">${s.enabled?'有効':'無効'}</span><span class="mut">${s.lastLoginAt?'最終ログイン '+fmtDate(s.lastLoginAt):'未ログイン'}</span>
+      <label style="font-weight:400">苗字 <input id="staffSurname-${s.id}" maxlength="15" value="${escAttr(s.surname||'')}" style="width:100px"></label>
+      <label style="font-weight:400">名前 <input id="staffGivenName-${s.id}" maxlength="15" value="${escAttr(s.givenName||'')}" style="width:100px"></label>
+      <button type="button" class="btn" onclick="saveStaffName('${s.id}')">名前を保存</button>
       <button type="button" class="btn" onclick="toggleStaff('${s.id}',${s.enabled?'false':'true'})">${s.enabled?'無効にする':'有効にする'}</button>
       <button type="button" class="btn" onclick="resetStaffPw('${s.id}','${esc(s.name)}')">パスワード再設定</button>
       <button type="button" class="btn danger" onclick="deleteStaff('${s.id}','${esc(s.name)}')">削除</button></div>${staffBarcodeRowHtml(s)}${staffPermEditorHtml(s,(r.permissionDefs&&r.permissionDefs.length?r.permissionDefs.map(d=>[d.key,d.label]):STAFF_PERMISSION_DEFS))}`).join('')||'<p class="mut">スタッフはまだいません。</p>'}
-    <label>スタッフ名</label><input id="staffNewName" placeholder="例：田中">
+    <label>苗字</label><input id="staffNewSurname" placeholder="例：田中">
+    <label>名前</label><input id="staffNewGivenName" placeholder="例：太郎">
     <label>パスワード（8文字以上）</label><input id="staffNewPw" type="password">
     <button type="button" class="btn primary" onclick="addStaff()">スタッフを追加</button>
     <h4>新しい端末での管理ログイン通知</h4>
@@ -6143,7 +6171,8 @@ async function renderStaffAdmin(){
     ${(r.logTotal||0)>logShow?`<button type="button" class="btn" onclick="staffLogMore()">もっと見る</button>`:''}`;
   }catch(e){box.innerHTML=`<p class="err">${esc(e.message)}</p>`;}
 }
-window.addStaff=async()=>{try{await api('/api/admin/staff',{method:'POST',headers:aHead(),body:JSON.stringify({name:$('#staffNewName').value,password:$('#staffNewPw').value})});msg('スタッフを追加しました',1);renderStaffAdmin();}catch(e){msg(e.message);}};
+window.addStaff=async()=>{try{await api('/api/admin/staff',{method:'POST',headers:aHead(),body:JSON.stringify({surname:$('#staffNewSurname').value,givenName:$('#staffNewGivenName').value,password:$('#staffNewPw').value})});msg('スタッフを追加しました',1);renderStaffAdmin();}catch(e){msg(e.message);}};
+window.saveStaffName=async(id)=>{try{await api('/api/admin/staff/'+id,{method:'POST',headers:aHead(),body:JSON.stringify({surname:document.getElementById('staffSurname-'+id).value,givenName:document.getElementById('staffGivenName-'+id).value})});msg('名前を保存しました',1);await loadAdmin(currentAdminSec);renderStaffAdmin();renderAdminActorBanner();if(typeof renderRegister==='function')renderRegister();}catch(e){msg(e.message);}};
 window.toggleStaff=async(id,enabled)=>{try{await api('/api/admin/staff/'+id,{method:'POST',headers:aHead(),body:JSON.stringify({enabled})});msg(enabled?'有効にしました':'無効にしました（ログイン中も即切断）',1);renderStaffAdmin();}catch(e){msg(e.message);}};
 window.resetStaffPw=async(id,name)=>{const pw=prompt(name+' の新しいパスワード（8文字以上）');if(!pw)return;try{await api('/api/admin/staff/'+id,{method:'POST',headers:aHead(),body:JSON.stringify({password:pw})});msg('パスワードを再設定しました',1);renderStaffAdmin();}catch(e){msg(e.message);}};
 window.deleteStaff=async(id,name)=>{if(!confirm('スタッフ「'+name+'」を削除しますか？\nログインできなくなり、ログイン中でも即切断されます。操作ログは消えずに残ります。元に戻せません。'))return;try{await api('/api/admin/staff/'+id,{method:'DELETE',headers:aHead()});msg('スタッフ「'+name+'」を削除しました（操作ログは残ります）',1);renderStaffAdmin();}catch(e){msg(e.message);}};
@@ -8436,7 +8465,8 @@ function renderAmountBarcodes(){
   box.innerHTML='<p class="mut" style="margin:4px 0">発行済み '+list.length+'件（レジで読むとその金額が入ります）</p>'
     +list.map(x=>'<div class="card" style="margin-bottom:6px"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap">'
       +'<div>'+(owner?'<label style="margin:0;font-weight:400"><input type="checkbox" class="amtDelSel" value="'+escAttr(x.id)+'" style="width:auto"> </label>':'')+'<b style="font-size:20px">'+esc(x.name)+'</b> <span class="miniBadge">金額バーコード</span>'
-      +'<div>バーコード：<span class="productBarcode" data-barcode-zoom="'+escAttr(x.barcode||'')+'" data-barcode-label="'+escAttr(x.name)+'" role="button" tabindex="0" title="タップで大きく表示">'+esc(x.barcode||'―')+'</span></div></div>'
+      +'<div>バーコード：<span class="productBarcode" data-barcode-zoom="'+escAttr(x.barcode||'')+'" data-barcode-label="'+escAttr(x.name)+'" role="button" tabindex="0" title="タップで大きく表示">'+esc(x.barcode||'―')+'</span></div>'
+      +'</div>'
       +'<div class="row"><button type="button" class="btn primary" onclick="printProductLabel(\''+x.id+'\')">ラベル印刷</button>'
       +(cloudPrntEnabled('label')?'<button type="button" class="btn" onclick="queueProductLabel(\''+x.id+'\')">プリンターへ送信</button>':'')
       +(owner?'<button type="button" class="btn danger" onclick="deleteProductEasy(\''+x.id+'\')">削除</button>':'')
@@ -8446,8 +8476,9 @@ async function issueAmountBarcodes(amounts){
   try{
     const r=await api('/api/admin/products/amount-barcodes',{method:'POST',headers:aHead(),body:JSON.stringify({amounts})});
     await reloadAdminKeepingPlace(); loadPublic();
-    const made=(r.created||[]).map(v=>v.toLocaleString('ja-JP')+'円').join('・');
-    const had=(r.existing||[]).map(v=>v.toLocaleString('ja-JP')+'円').join('・');
+    const label=v=>v.toLocaleString('ja-JP')+'円';
+    const made=(r.created||[]).map(label).join('・');
+    const had=(r.existing||[]).map(label).join('・');
     msg('金額バーコード'+(made?'を発行しました：'+made:'')+(had?(made?'／':'')+'既にあります：'+had:'')+'。ラベルを印刷して貼ってください',1);
     renderAmountBarcodes();
   }catch(e){msg(e.message);}
@@ -9842,6 +9873,31 @@ function couponCondText(c){
     +(c.usageLimitPerMember>0?'／1人'+c.usageLimitPerMember+'回まで':''));
   return parts.join('／');
 }
+/* §219 1人何回まで：回数を選べる（無制限／1〜10回／その他は数字入力）。
+   紙・画像クーポンでも店頭で会員証を読み取ればその会員の回数で止まる */
+function couponLimitPerMemberChanged(){
+  const sel=$('#cpLimitPerMemberSel'),inp=$('#cpLimitPerMember'); if(!sel||!inp)return;
+  inp.classList.toggle('hidden',sel.value!=='custom');
+  if(sel.value==='custom')inp.focus();
+}
+function syncCouponLimitPerMember(value){
+  const sel=$('#cpLimitPerMemberSel'),inp=$('#cpLimitPerMember'); if(!sel||!inp)return;
+  const v=Number(value)||0;
+  if([0,1,2,3,4,5,10].includes(v)){sel.value=String(v);inp.value='';}
+  else{sel.value='custom';inp.value=v;}
+  inp.classList.toggle('hidden',sel.value!=='custom');
+}
+function couponLimitPerMemberValue(){
+  const sel=$('#cpLimitPerMemberSel');
+  if(sel&&sel.value!=='custom')return Number(sel.value)||0;
+  return Number($('#cpLimitPerMember').value||0);
+}
+function couponMemberSummaryHtml(c){
+  const list=c.memberUsageSummary||[];
+  if(!list.length)return '';
+  return `<p style="margin:8px 0 0"><b>会員別の使用回数</b>${c.usageLimitPerMember>0?'（1人'+c.usageLimitPerMember+'回まで）':''}：`
+    +list.map(m=>esc(m.customerName||'会員')+(m.memberNumber?'（'+esc(m.memberNumber)+'）':'')+' <b>'+m.count+'回</b>').join('／')+'</p>';
+}
 async function loadCoupons(){
   const box=$('#aCoupons'); if(!box||!adminToken)return;
   box.innerHTML='<p class="mut">クーポンを読み込んでいます…</p>';
@@ -9874,6 +9930,7 @@ function renderCoupons(){
       <button type="button" class="btn" onclick="toggleCouponActive('${c.id}')">${c.active?'停止する':'使えるようにする'}</button>
       <button type="button" class="btn danger" onclick="deleteCoupon('${c.id}')">削除</button>
     </div>
+    ${couponMemberSummaryHtml(c)}
     ${(c.usages&&c.usages.length)?`<details style="margin-top:8px"><summary>使用履歴（${c.usages.length}件）</summary><table><tr><th>日時</th><th>注文</th><th>お客様</th><th>割引</th><th>場所</th><th>状態</th></tr>${c.usages.map(u=>`<tr><td>${fmtDate(u.usedAt)}</td><td>${esc(u.orderNumber||'')}</td><td>${esc(u.customerName||'')}${u.memberNumber?'（'+esc(u.memberNumber)+'）':''}</td><td>−${yen(u.discount)}</td><td>${u.channel==='store'?'店頭':'オンライン'}</td><td>${u.status==='used'?'使用済み':'取消（戻し済み）'}</td></tr>`).join('')}</table></details>`:'<p class="mut" style="margin:6px 0 0">使用履歴はまだありません。</p>'}
   </div>`).join('');
 }
@@ -9882,7 +9939,7 @@ function couponFormBody(){
   return {name:$('#cpName').value.trim(),distribution:dist?dist.value:'paper',discountType:$('#cpType').value,
     discountValue:Number($('#cpValue').value),maxDiscount:Number($('#cpMaxDiscount').value||0),
     startsAt:$('#cpStartsAt').value,expiresAt:$('#cpExpiresAt').value,channels:$('#cpChannels').value,
-    usageLimitTotal:Number($('#cpLimitTotal').value||0),usageLimitPerMember:Number($('#cpLimitPerMember').value||0),
+    usageLimitTotal:Number($('#cpLimitTotal').value||0),usageLimitPerMember:couponLimitPerMemberValue(),
     minSubtotal:Number($('#cpMinSubtotal').value||0),audience:$('#cpAudience').value,rankTierId:$('#cpRankTier').value,
     targetType:$('#cpTargetType').value,targetCategory:$('#cpTargetCategory').value.trim(),
     targetProductIds:[...$('#cpTargetProducts').selectedOptions].map(o=>o.value),active:$('#cpActive').checked};
@@ -9890,6 +9947,7 @@ function couponFormBody(){
 function resetCouponForm(){
   couponEditId=null;
   ['cpName','cpValue','cpMaxDiscount','cpStartsAt','cpExpiresAt','cpLimitTotal','cpLimitPerMember','cpMinSubtotal','cpTargetCategory'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
+  syncCouponLimitPerMember(0);
   $('#cpType').value='amount';$('#cpChannels').value='both';$('#cpAudience').value='all';$('#cpTargetType').value='all';$('#cpActive').checked=true;
   [...$('#cpTargetProducts').options].forEach(o=>o.selected=false);
   document.querySelectorAll('input[name="cpDistribution"]').forEach(r=>{r.disabled=false;r.checked=r.value==='paper';});
@@ -9903,7 +9961,7 @@ window.editCoupon=id=>{
   $('#cpName').value=c.name;$('#cpType').value=c.discountType;$('#cpValue').value=c.discountValue;
   $('#cpMaxDiscount').value=c.maxDiscount||'';$('#cpStartsAt').value=c.startsAt||'';$('#cpExpiresAt').value=c.expiresAt||'';
   $('#cpChannels').value=c.channels||'both';$('#cpLimitTotal').value=c.usageLimitTotal||'';
-  $('#cpLimitPerMember').value=c.usageLimitPerMember||'';$('#cpMinSubtotal').value=c.minSubtotal||'';
+  syncCouponLimitPerMember(c.usageLimitPerMember||0);$('#cpMinSubtotal').value=c.minSubtotal||'';
   $('#cpAudience').value=c.audience||'all';if(c.rankTierId)$('#cpRankTier').value=c.rankTierId;
   $('#cpTargetType').value=c.targetType||'all';$('#cpTargetCategory').value=c.targetCategory||'';
   [...$('#cpTargetProducts').options].forEach(o=>o.selected=(c.targetProductIds||[]).includes(o.value));
@@ -10364,6 +10422,17 @@ let registerCoupon=null; /* クーポン（§163）スキャンで適用。確�
 let registerPriceEdit=null; /* §180 価格変更編集中の明細 {index,type,value} */
 let lastRegisterSale=null; /* {order,points} 会計直後のレシート再印刷用 */
 let registerHandler=null; /* §204 {actor,token} 店員バーコードで確認したこの会計の担当 */
+function registerHandlerBarcodeRequired(){return !(adminData&&adminData.settings)||adminData.settings.registerHandlerBarcodeRequired!==false;} /* §218 初期値は必須 */
+function registerHandlerGuard(){
+  if(!registerHandlerBarcodeRequired()||registerHandler)return true;
+  /* §218 担当が決まっていないと会計できない。大きく案内して読み取り欄へ戻す */
+  const text='店員バーコードを読み取ってください。担当が決まっていないと会計できません';
+  scanNote(text);msg(text);
+  if(typeof registerScanGuide==='function')registerScanGuide(4,text+'。名札のバーコードを読み取ると、その人の名前が上に大きく表示されます');
+  renderRegister();focusRegisterInput();
+  const box=$('#regHandler');if(box&&box.scrollIntoView)box.scrollIntoView({block:'center'});
+  return false;
+}
 function focusScanInput(){const el=$('#aScanInput');const card=$('#aScanCard');if(el&&adminToken&&card&&!card.classList.contains('hidden'))el.focus();}
 function focusRegisterInput(){const el=$('#regScanInput');if(el&&adminToken&&currentAdminSec==='aSecRegister')el.focus();}
 function scanNote(text){
@@ -10442,7 +10511,9 @@ async function handleScan(raw){
     return checkPrizeReceipt(code);
   }
   try{
-    const r=await api('/api/admin/scan?q='+encodeURIComponent(code),{headers:aHead()});
+    const scanMemberQ=(/^K\d+$/.test(code)&&typeof registerMember!=='undefined'&&registerMember)
+      ?'&memberNumber='+encodeURIComponent(registerMember.memberNumber):'';
+    const r=await api('/api/admin/scan?q='+encodeURIComponent(code)+scanMemberQ,{headers:aHead()});
     if(r.type==='shelf'||r.type==='case'){
       await openShelfScan(r); /* §198 棚・ケースの中身を開く */
     }else if(r.type==='product'){
@@ -10509,7 +10580,9 @@ async function handleScan(raw){
          過ぎたら消えて再読み取り。使用は会計確定時に数える */
       openCouponConfirm({coupon:r.coupon,
         onConfirm:()=>{
-          registerCoupon=r.coupon;
+          registerCoupon={...r.coupon,
+            _memberUsedCount:r.memberCouponUsage?r.memberCouponUsage.usedCount:null,
+            _memberNumber:r.memberCouponUsage?r.memberCouponUsage.memberNumber:''};
           renderRegister();
           const ev=registerCouponEval();
           scanNote(ev&&ev.error
@@ -10524,9 +10597,22 @@ async function handleScan(raw){
       if(registerLines.length||currentAdminSec==='aSecRegister'){
         /* 会計中の会員証はポイント用に紐付けて、支払い画面に留まる */
         registerMember=r.member;
+        /* §219 クーポンを先に読み取っていた場合は、この会員の使用回数を取り直す */
+        if(registerCoupon){
+          try{
+            const cr=await api('/api/admin/scan?q='+encodeURIComponent(registerCoupon.barcode)
+              +'&memberNumber='+encodeURIComponent(r.member.memberNumber),{headers:aHead()});
+            if(cr.coupon)registerCoupon={...cr.coupon,
+              _memberUsedCount:cr.memberCouponUsage?cr.memberCouponUsage.usedCount:null,
+              _memberNumber:cr.memberCouponUsage?cr.memberCouponUsage.memberNumber:''};
+          }catch(e){/* 取り直せなくても会計時にサーバーで判定する */}
+        }
         showAdminSec('aSecRegister');
         renderRegister();
-        scanNote(r.member.name+' 様（'+r.member.memberNumber+'）を紐付けました。会計時にポイントが付きます');
+        const cev2=registerCoupon?registerCouponEval():null;
+        scanNote(cev2&&cev2.error
+          ? 'クーポン「'+registerCoupon.name+'」：'+cev2.error
+          : r.member.name+' 様（'+r.member.memberNumber+'）を紐付けました。会計時にポイントが付きます');
         registerScanGuide(3,registerCoupon?'支払い方法を選んで「会計（レシートを出す）」を押してください':'クーポンがあれば読み取ってください。無ければ支払い方法を選んで会計してください');
         focusRegisterInput();
       }else{
@@ -10914,8 +11000,14 @@ function registerCouponEval(){
   if(c.startsAt&&todayJst<c.startsAt)return {error:'このクーポンは '+c.startsAt+' から使えます'};
   if(c.expiresAt&&todayJst>c.expiresAt)return {error:'このクーポンは期限切れです（'+c.expiresAt+' まで）'};
   if(c.channels==='online')return {error:'このクーポンはオンライン注文でのみ使えます'};
+  if(c.usageLimitTotal>0&&(c.usedCount||0)>=c.usageLimitTotal)
+    return {error:'このクーポンは使用上限（'+c.usageLimitTotal+'回）に達しています'};
   if((c.audience==='member'||c.audience==='rankMin'||c.audience==='rankOnly'||c.usageLimitPerMember>0)&&!registerMember)
-    return {error:'このクーポンは会員証の読み取りが必要です'};
+    return {error:'このクーポンはお一人様'+(c.usageLimitPerMember>0?c.usageLimitPerMember+'回まで':'')+'のため、会員証を読み取ってください（誰が何回使ったか数えます）'};
+  /* §219 紙クーポンでも会員コードで数える：この会員の使用回数が上限なら会計前に止める */
+  if(c.usageLimitPerMember>0&&registerMember&&c._memberNumber===registerMember.memberNumber
+      &&Number(c._memberUsedCount||0)>=c.usageLimitPerMember)
+    return {error:'このクーポンはお一人様'+c.usageLimitPerMember+'回までです（'+registerMember.name+'様はすでに'+c._memberUsedCount+'回使っています）'};
   if((c.audience==='rankMin'||c.audience==='rankOnly')&&registerMember){
     const tiers=(adminData&&adminData.rankTiers)||[];
     const needIdx=tiers.findIndex(t=>t.id===c.rankTierId);
@@ -10946,17 +11038,22 @@ function registerCouponEval(){
 function renderRegister(){
   const memberBox=$('#regMember'),linesBox=$('#regLines'),totalsBox=$('#regTotals');
   if(!memberBox||!linesBox||!totalsBox)return;
-  /* §204 今の担当を大きく表示。店員バーコード確認済みでなければ担当者未記録
-     （読み取り忘れても会計は止めない） */
+  /* §218 上部は担当の名前だけ大きく（役職・説明は付けない）。
+     店員バーコードを読み取った人の名前が出る。必須設定で未読取なら会計できない */
   const handlerBox=$('#regHandler');
   if(handlerBox){
     const actor=adminData&&adminData.actor;
     if(registerHandler&&(!actor||registerHandler.actor.id!==actor.id||registerHandler.actor.role!==actor.role))registerHandler=null;
     handlerBox.innerHTML=registerHandler
-      ? '<div style="border:3px solid #137333;background:#e6f4ea;border-radius:12px;padding:12px;margin-bottom:10px"><span style="font-size:16px;font-weight:700">担当</span> <b style="font-size:36px;line-height:1.2">'+esc(registerHandler.actor.name)+'</b> <span class="badge">店員バーコード確認済み</span> <button type="button" class="btn" id="regHandlerClear">担当を外す</button><div class="mut">この会計は「'+esc(registerHandler.actor.name)+'」が対応した記録になります（注文・レシート・操作ログ）。</div></div>'
-      : '<div style="border:3px solid #e8a100;background:#fff8e1;border-radius:12px;padding:12px;margin-bottom:10px"><b style="font-size:28px;line-height:1.25">担当者未記録</b><div style="font-size:16px">会計のときに店員バーコード（名札）を読み取ると、誰が対応したか記録されます。読み取り忘れても会計はできます（担当者未記録として残ります）。</div><div class="mut">いまのログイン：'+esc(actor?actor.name:'')+'</div></div>';
-    const hb=$('#regHandlerClear');
-    if(hb)hb.onclick=()=>{registerHandler=null;window._registerHandlerToken='';renderRegister();focusRegisterInput();};
+      ? '<div style="border:3px solid #137333;background:#e6f4ea;border-radius:12px;padding:10px 14px;margin-bottom:10px;text-align:center"><b style="font-size:48px;line-height:1.15">'+esc(surnameOfPerson(registerHandler.actor))+'</b></div>'
+      : (registerHandlerBarcodeRequired()
+        ? '<div style="border:3px solid #c8102e;background:#fdecea;border-radius:12px;padding:12px;margin-bottom:10px;text-align:center"><b style="font-size:30px;line-height:1.25">店員バーコードを読み取ってください</b></div>'
+        : (actor
+          ? '<div style="border:3px solid #137333;background:#e6f4ea;border-radius:12px;padding:10px 14px;margin-bottom:10px;text-align:center"><b style="font-size:48px;line-height:1.15">'+esc(surnameOfPerson(actor))+'</b></div>'
+          : ''));
+    const btn=$('#regCheckout');
+    if(btn)btn.textContent=(registerHandlerBarcodeRequired()&&!registerHandler)
+      ? '店員バーコードを読み取ってください' : '会計（レシートを出す）';
   }
   memberBox.innerHTML=registerMember
     ? `<div class="regMemberBox">会員：<b>${esc(registerMember.name)} 様</b>（${esc(registerMember.memberNumber)}）${registerMember.rank&&registerMember.rank.tier?'／ランク <span class="rankDesignBadge '+rankCardClass(memberRankLevel(registerMember),rankCardTiers().length)+'">'+rankIconHtml(registerMember.rank.tier)+esc(rankDisplayName(registerMember.rank.tier))+'</span>':''}／ポイント残高 ${Number(registerMember.pointBalance||0).toLocaleString('ja-JP')}ポイント <button type="button" class="btn" id="regMemberClear">紐付けを外す</button></div>`
@@ -10967,7 +11064,7 @@ function renderRegister(){
   if(couponBox){
     const ev0=registerCouponEval();
     couponBox.innerHTML=registerCoupon
-      ? `<div class="regMemberBox">クーポン：<b>${esc(registerCoupon.name)}</b>（${esc(registerCoupon.barcode)}・${esc(registerCoupon.discountLabel||'')}）${ev0?(ev0.error?'<span class="err">'+esc(ev0.error)+'</span>':'−'+yen(ev0.discount)):''} <button type="button" class="btn" id="regCouponClear">外す</button></div>`
+      ? `<div class="regMemberBox">クーポン：<b>${esc(registerCoupon.name)}</b>（${esc(registerCoupon.barcode)}・${esc(registerCoupon.discountLabel||'')}）${registerCoupon.usageLimitPerMember>0?'／お一人様'+registerCoupon.usageLimitPerMember+'回まで'+(registerMember&&registerCoupon._memberNumber===registerMember.memberNumber?'（この会員は'+Number(registerCoupon._memberUsedCount||0)+'回使用済み）':'（会員証の読み取りが必要です）'):''}${ev0?(ev0.error?' <span class="err">'+esc(ev0.error)+'</span>':' −'+yen(ev0.discount)):''} <button type="button" class="btn" id="regCouponClear">外す</button></div>`
       : '<div class="couponBox" style="margin:8px 0"><p class="couponBoxTitle">クーポンをお持ちの方</p><p class="mut" style="margin:0">クーポンバーコード（K…）を上の読み取り欄で読み取ると割引が付きます（任意）。</p></div>';
     const cc=$('#regCouponClear');
     if(cc)cc.onclick=()=>{registerCoupon=null;renderRegister();focusRegisterInput();};
@@ -11010,7 +11107,10 @@ function renderRegister(){
               : '<b>'+yen(l.unitPrice)+'</b>')
             +(canPrice?`<br><button type="button" class="btn regPriceBtn" data-reg-price-edit="${i}">値段変更</button>`
               :(l.priceAdjustment?`<br><button type="button" class="btn regPriceBtn" data-reg-price-clear="${i}">元に戻す</button>`:''));
-        return `<tr${!l.amountOnly&&l.qty>l.stock?' class="regOver"':''}><td><b>${esc(l.name)}</b>${l.pointsOnly?'（ポイント限定）':(l.taxMode==='excl'?'（税別）':'')}<br><span class="mut">${esc(l.barcode)}・${l.amountOnly?'金額バーコード（在庫なし）':'在庫 '+l.stock+' 点'+(l.qty>l.stock?'（在庫不足）':'')}</span></td><td class="regNum">${priceCell}</td><td class="regNum"><input class="regQty" type="number" min="1" max="999" step="1" value="${l.qty}" data-reg-qty="${i}"></td><td class="regNum">${l.pointsOnly?pointsText(Number(l.requiredPoints||0)*l.qty):yen(l.unitPrice*l.qty)}</td><td><button type="button" class="btn" data-reg-del="${i}">削除</button></td></tr>`
+        const nameCell=l.amountOnly
+          ? `<input data-reg-name="${i}" maxlength="60" value="${escAttr(l.customName||l.name)}" placeholder="品名（任意）" aria-label="品名" style="width:180px;max-width:100%;margin:0;font-weight:700">`
+          : `<b>${esc(l.name)}</b>`;
+        return `<tr${!l.amountOnly&&l.qty>l.stock?' class="regOver"':''}><td>${nameCell}${l.pointsOnly?'（ポイント限定）':(l.taxMode==='excl'?'（税別）':'')}<br><span class="mut">${esc(l.barcode)}・${l.amountOnly?'金額バーコード（在庫なし・品名は変えられます）':'在庫 '+l.stock+' 点'+(l.qty>l.stock?'（在庫不足）':'')}</span></td><td class="regNum">${priceCell}</td><td class="regNum"><input class="regQty" type="number" min="1" max="999" step="1" value="${l.qty}" data-reg-qty="${i}"></td><td class="regNum">${l.pointsOnly?pointsText(Number(l.requiredPoints||0)*l.qty):yen(l.unitPrice*l.qty)}</td><td><button type="button" class="btn" data-reg-del="${i}">削除</button></td></tr>`
           +priceEditorHtml(l,i);
       }).join('')+'</table>'
       +(!canPrice?'<p class="mut">値段の変更は「価格変更・値下げ」権限のあるスタッフだけできます。</p>':'');
@@ -11022,6 +11122,13 @@ function renderRegister(){
         renderRegister();
         focusRegisterInput();
       });
+    });
+    linesBox.querySelectorAll('[data-reg-name]').forEach(inp=>{
+      inp.addEventListener('change',()=>{
+        const i=Number(inp.dataset.regName);
+        if(registerLines[i])registerLines[i].customName=inp.value.trim();
+      });
+      inp.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();inp.blur();focusRegisterInput();}});
     });
     linesBox.querySelectorAll('[data-reg-del]').forEach(btn=>{
       btn.onclick=()=>{registerLines.splice(Number(btn.dataset.regDel),1);registerPriceEdit=null;renderRegister();focusRegisterInput();};
@@ -11215,18 +11322,20 @@ async function pollTerminalCheckout(key){
     const c=r.checkout;
     if(c.status==='succeeded')return c;
     if(c.status==='failed'||c.status==='canceled')return c;
-    setTerminalStatus('<div class="ok">'+(c.status==='processing'?'カード決済を処理中です…':'カードリーダーで支払い待ちです。お客様にカードをかざす／挿してもらってください')+'（合計 '+yen(c.amount)+'）</div>');
+    setTerminalStatus('<div class="ok">'+(registerHandler?'<b style="font-size:28px">'+esc(surnameOfPerson(registerHandler.actor))+'</b><br>':'')+(c.status==='processing'?'カード決済を処理中です…':'カードリーダーで支払い待ちです。お客様にカードをかざす／挿してもらってください')+'（合計 '+yen(c.amount)+'）</div>');
   }
   return {status:'timeout',message:'支払いの確認が時間内に終わりませんでした。端末の画面を確認し、支払いが完了していたら明細を消さずに店員へ声をかけてください（再会計すると二重請求になる場合があります）'};
 }
+function syncRegisterNames(){document.querySelectorAll('[data-reg-name]').forEach(inp=>{const i=Number(inp.dataset.regName);if(registerLines[i])registerLines[i].customName=inp.value.trim();});}
 async function checkoutWithTerminal(){
+  syncRegisterNames();
   if(!terminalCheckoutKey)terminalCheckoutKey=newCheckoutKey();
   const key=terminalCheckoutKey;
   terminalPolling=true;
-  setTerminalStatus('<div class="ok">カードリーダーへ金額を送っています…</div>');
+  setTerminalStatus('<div class="ok">'+(registerHandler?'<b style="font-size:28px">'+esc(surnameOfPerson(registerHandler.actor))+'</b><br>':'')+'カードリーダーへ金額を送っています…</div>');
   try{
     const r=await api('/api/admin/register/terminal/checkout',{method:'POST',headers:aHead(),body:JSON.stringify({
-      items:registerLines.map(l=>({barcode:l.barcode,qty:l.qty,priceAdjustment:l.priceAdjustment?{type:l.priceAdjustment.type,value:l.priceAdjustment.value}:null})),
+      items:registerLines.map(l=>({barcode:l.barcode,qty:l.qty,customName:l.amountOnly?(l.customName||''):undefined,priceAdjustment:l.priceAdjustment?{type:l.priceAdjustment.type,value:l.priceAdjustment.value}:null})),
       memberNumber:registerMember?registerMember.memberNumber:'',
       couponBarcode:registerCoupon?registerCoupon.barcode:'',
       handlerToken:registerHandler?registerHandler.token:'',
@@ -11234,7 +11343,7 @@ async function checkoutWithTerminal(){
     })});
     let c=r.checkout;
     if(c.status==='waiting'||c.status==='processing'){
-      setTerminalStatus('<div class="ok">カードリーダーで支払い待ちです。お客様にカードをかざす／挿してもらってください（合計 '+yen(c.amount)+'）</div>');
+      setTerminalStatus('<div class="ok">'+(registerHandler?'<b style="font-size:28px">'+esc(surnameOfPerson(registerHandler.actor))+'</b><br>':'')+'カードリーダーで支払い待ちです。お客様にカードをかざす／挿してもらってください（合計 '+yen(c.amount)+'）</div>');
       c=await pollTerminalCheckout(key);
       if(!c)return; // キャンセルボタン側で後処理済み
     }
@@ -11280,6 +11389,17 @@ $('#regTerminalCancel').onclick=async()=>{
    Stripe Terminal選択時は、カード支払いが完了したときだけ確定する */
 $('#regCheckout').onclick=async()=>{
   if(!registerLines.length){scanNote('商品バーコードを読み取ってから会計してください');focusRegisterInput();return;}
+  if(!registerHandlerGuard())return; /* §218 現金・カード端末とも担当必須 */
+  /* §219 クーポンが使えない状態（1人上限・会員証未読取など）では会計に進めない */
+  if(registerCoupon){
+    const cev=registerCouponEval();
+    if(cev&&cev.error){
+      scanNote('クーポン「'+registerCoupon.name+'」：'+cev.error+'。クーポンを外すか、会員証を読み取ってください');
+      msg('クーポン「'+registerCoupon.name+'」：'+cev.error);
+      registerScanGuide(3,cev.error+'。会員証を読み取るか、クーポンの「外す」を押してください');
+      renderRegister();focusRegisterInput();return;
+    }
+  }
   if(terminalPolling){scanNote('カード支払いの完了を待っています');return;}
   const btn=$('#regCheckout');
   btn.disabled=true;
@@ -11288,8 +11408,9 @@ $('#regCheckout').onclick=async()=>{
       await checkoutWithTerminal();
       return;
     }
+    syncRegisterNames();
     const r=await api('/api/admin/register/sale',{method:'POST',headers:aHead(),body:JSON.stringify({
-      items:registerLines.map(l=>({barcode:l.barcode,qty:l.qty,priceAdjustment:l.priceAdjustment?{type:l.priceAdjustment.type,value:l.priceAdjustment.value}:null})),
+      items:registerLines.map(l=>({barcode:l.barcode,qty:l.qty,customName:l.amountOnly?(l.customName||''):undefined,priceAdjustment:l.priceAdjustment?{type:l.priceAdjustment.type,value:l.priceAdjustment.value}:null})),
       memberNumber:registerMember?registerMember.memberNumber:'',
       couponBarcode:registerCoupon?registerCoupon.barcode:'',
       handlerToken:registerHandler?registerHandler.token:'',
@@ -11907,7 +12028,7 @@ function salesRecordSheetHtml(o,opts){
     kv2('支払い方法',payLabel,'支払い完了日時',o.paidAt?fmtDate(o.paidAt):'')+
     (isStore
       ? kv2('付与ポイント',Number(o.pointsGranted)>0?Number(o.pointsGranted).toLocaleString('ja-JP')+'ポイント':'','取消',o.voidedAt?fmtDate(o.voidedAt):'')
-        +kv2('レジ担当',o.registerHandler&&o.registerHandler.name?o.registerHandler.name:'担当者未記録','担当確認日時',o.registerHandler&&o.registerHandler.confirmedAt?fmtDate(o.registerHandler.confirmedAt):'')
+        +kv2('レジ担当',o.registerHandler&&o.registerHandler.name?o.registerHandler.name:'担当者未記録','担当確認',o.registerHandler&&o.registerHandler.confirmedAt?fmtDate(o.registerHandler.confirmedAt):(o.registerHandler&&o.registerHandler.via==='login'?'ログイン中の人':''))
         +(orderPriceAdjustmentTotal(o)!==0?kv2('レジ価格変更',`${orderPriceAdjustmentTotal(o)>0?'−':'+'}${yen(Math.abs(orderPriceAdjustmentTotal(o)))}（変更前小計 ${yen(o.originalSubtotal)}）`,'価格変更した人',o.priceAdjustedBy&&o.priceAdjustedBy.name?o.priceAdjustedBy.name:''):'')
       : kv2('配送方法',o.deliveryMethodName||'', '配送希望時間帯',o.deliveryTimeSlot||''))+
     (isStore?'':kv2('追跡番号',o.trackingNumber||'','発送メモ',o.shipMemo||''))+
@@ -12340,7 +12461,7 @@ function renderAdminSettings(){
   $('#sName').value=s.shopName; renderShopIconAdmin(); $('#sHeaderDisplay').value=['logo','logoName','name'].includes(s.headerDisplay)?s.headerDisplay:'logo'; $('#sAddress').value=s.address; $('#sHours').value=s.hours;
   $('#sPhone').value=s.phone||''; $('#sInvoice').value=s.invoiceNumber||'';
   $('#sLegal').value=s.legal; $('#sThankYou').value=s.thankYouMessage||''; $('#sPackingNotice').value=s.packingNotice||''; $('#sDeliveryNotice').value=s.deliveryNotice||''; $('#sDeliveryNoticeUntil').value=s.deliveryNoticeUntil||''; $('#sShipFrom').value=s.shipFrom;
-  $('#sReceiptStoreCopy').checked=s.receiptStoreCopyEnabled!==false; $('#sRegisterReceiptStoreCopy').checked=s.registerReceiptStoreCopyEnabled===true; $('#sRegisterReceiptDisplay').value=['logo','logoName','none'].includes(s.registerReceiptDisplay)?s.registerReceiptDisplay:'logo'; $('#sRankingEnabled').checked=s.rankingEnabled!==false; $('#sDeliveryTimeSlotEnabled').checked=s.deliveryTimeSlotEnabled!==false;
+  $('#sReceiptStoreCopy').checked=s.receiptStoreCopyEnabled!==false; $('#sRegisterReceiptStoreCopy').checked=s.registerReceiptStoreCopyEnabled===true; $('#sRegisterReceiptDisplay').value=['logo','logoName','none'].includes(s.registerReceiptDisplay)?s.registerReceiptDisplay:'logo'; $('#sOwnerSurname').value=s.ownerSurname||''; $('#sOwnerGivenName').value=s.ownerGivenName||''; $('#sRegisterHandlerBarcodeRequired').checked=s.registerHandlerBarcodeRequired!==false; $('#sRankingEnabled').checked=s.rankingEnabled!==false; $('#sDeliveryTimeSlotEnabled').checked=s.deliveryTimeSlotEnabled!==false;
   $('#sOrigin').innerHTML=adminData.prefectures.map(p=>`<option ${p===s.originPrefecture?'selected':''}>${p}</option>`).join('');
   $('#sFreeTh').value=s.freeShippingThreshold; $('#sSmallTotalTh').value=Number(s.smallDeliveryTotalQtyThreshold||0); $('#sSizeUpEnabled').checked=s.sizeUpEnabled!==false; $('#sUnpaidExpiryHours').value=Number(s.unpaidOrderExpiryHours||48); $('#sStripeFeeRate').value=(s.stripeFeeRatePercent!=null?s.stripeFeeRatePercent:3.6);
   $('#sTaxMode').value=s.taxMode==='excl'?'excl':'incl';
@@ -12548,7 +12669,7 @@ $('#sIconDel').onclick=async()=>{
 };
 $('#sSave').onclick=async()=>{
   try{
-    await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value.trim(),headerDisplay:$('#sHeaderDisplay').value,address:$('#sAddress').value,hours:$('#sHours').value,phone:$('#sPhone').value.trim(),invoiceNumber:$('#sInvoice').value.trim(),legal:$('#sLegal').value,thankYouMessage:$('#sThankYou').value,packingNotice:$('#sPackingNotice').value,deliveryNotice:$('#sDeliveryNotice').value,deliveryNoticeUntil:$('#sDeliveryNoticeUntil').value,receiptStoreCopyEnabled:$('#sReceiptStoreCopy').checked,registerReceiptStoreCopyEnabled:$('#sRegisterReceiptStoreCopy').checked,registerReceiptDisplay:$('#sRegisterReceiptDisplay').value,rankingEnabled:$('#sRankingEnabled').checked,deliveryTimeSlotEnabled:$('#sDeliveryTimeSlotEnabled').checked,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0),smallDeliveryTotalQtyThreshold:Number($('#sSmallTotalTh').value||0),sizeUpEnabled:$('#sSizeUpEnabled').checked,unpaidOrderExpiryHours:Number($('#sUnpaidExpiryHours').value||48),stripeFeeRatePercent:Number($('#sStripeFeeRate').value||0),taxMode:$('#sTaxMode').value,pointsEnabled:$('#sPointsEnabled').checked,pointEarnAmount:Number($('#sPointEarnAmount').value||0),pointEarnPoints:Number($('#sPointEarnPoints').value||0),onlinePointsEarnEnabled:$('#sOnlinePointsEarn').checked,onlinePointsRedeemEnabled:$('#sOnlinePointsRedeem').checked,pointRedeemMin:Number($('#sPointRedeemMin').value||0),pointRedeemMaxPercent:Number($('#sPointRedeemMaxPercent').value||0)})});
+    await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value.trim(),headerDisplay:$('#sHeaderDisplay').value,address:$('#sAddress').value,hours:$('#sHours').value,phone:$('#sPhone').value.trim(),invoiceNumber:$('#sInvoice').value.trim(),legal:$('#sLegal').value,thankYouMessage:$('#sThankYou').value,packingNotice:$('#sPackingNotice').value,deliveryNotice:$('#sDeliveryNotice').value,deliveryNoticeUntil:$('#sDeliveryNoticeUntil').value,receiptStoreCopyEnabled:$('#sReceiptStoreCopy').checked,registerReceiptStoreCopyEnabled:$('#sRegisterReceiptStoreCopy').checked,registerReceiptDisplay:$('#sRegisterReceiptDisplay').value,ownerSurname:$('#sOwnerSurname').value.trim(),ownerGivenName:$('#sOwnerGivenName').value.trim(),registerHandlerBarcodeRequired:$('#sRegisterHandlerBarcodeRequired').checked,rankingEnabled:$('#sRankingEnabled').checked,deliveryTimeSlotEnabled:$('#sDeliveryTimeSlotEnabled').checked,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0),smallDeliveryTotalQtyThreshold:Number($('#sSmallTotalTh').value||0),sizeUpEnabled:$('#sSizeUpEnabled').checked,unpaidOrderExpiryHours:Number($('#sUnpaidExpiryHours').value||48),stripeFeeRatePercent:Number($('#sStripeFeeRate').value||0),taxMode:$('#sTaxMode').value,pointsEnabled:$('#sPointsEnabled').checked,pointEarnAmount:Number($('#sPointEarnAmount').value||0),pointEarnPoints:Number($('#sPointEarnPoints').value||0),onlinePointsEarnEnabled:$('#sOnlinePointsEarn').checked,onlinePointsRedeemEnabled:$('#sOnlinePointsRedeem').checked,pointRedeemMin:Number($('#sPointRedeemMin').value||0),pointRedeemMaxPercent:Number($('#sPointRedeemMaxPercent').value||0)})});
     msg('設定を保存しました',1); reloadAdminKeepingPlace(); loadPublic();
   }catch(e){msg(e.message);}
 };
