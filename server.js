@@ -789,6 +789,11 @@ function receiptStoreCopyEnabled() {
 function registerReceiptStoreCopyEnabled() {
   return !!(db && db.settings && db.settings.registerReceiptStoreCopyEnabled === true);
 }
+/* §211 店頭レシートの店名表示：通常はロゴ＋店名文字。設定で消した店だけロゴのみ。
+   初期値は有効（出す）。ロゴ未設定の店では画面側で設定に関わらず店名を出す */
+function registerReceiptShopNameEnabled() {
+  return !(db && db.settings) || db.settings.registerReceiptShopNameEnabled !== false;
+}
 function defaultDB() {
   return {
     settings: {
@@ -818,6 +823,7 @@ function defaultDB() {
       deliveryNoticeUntil: DEFAULT_DELIVERY_NOTICE_UNTIL, // §193 配送案内の表示終了日（過ぎたら自動で消える）
       receiptStoreCopyEnabled: true, // 領収書は店用控えも印刷する（A4／CloudPRNTで1回に2枚。初期値は有効）
       registerReceiptStoreCopyEnabled: false, // 店頭レジレシートも店用控えを印刷する（初期値は無効＝1枚）
+      registerReceiptShopNameEnabled: true, // §211 店頭レシートに店名文字を出す（初期値は有効＝ロゴ＋店名。無効でロゴのみ）
       stripeSecretKey: '',  // 管理画面で保存した Stripe シークレットキー（サーバー側のみ保持）
       stripePaymentsEnabled: true, // 管理画面で切り替える Stripe決済の有効／無効
       stripeTerminalEnabled: false, // Stripe Terminal（店頭カード決済・S700等）の有効／無効
@@ -1055,6 +1061,7 @@ function loadDB() {
     // 領収書・店頭レシートの店用控えは後から追加した項目。旧データ・不正値は初期値（領収書=有効／レシート=無効）にする
     if (typeof db.settings.receiptStoreCopyEnabled !== 'boolean') db.settings.receiptStoreCopyEnabled = true;
     if (typeof db.settings.registerReceiptStoreCopyEnabled !== 'boolean') db.settings.registerReceiptStoreCopyEnabled = false;
+    if (typeof db.settings.registerReceiptShopNameEnabled !== 'boolean') db.settings.registerReceiptShopNameEnabled = true; // §211 旧データ・不正値は初期値（店名を出す）
     // 会員登録時のメール認証は後から追加した項目。旧データ・不正値は初期値（有効）にする。
     // Resend未設定・無効の間は自動バイパスされるため、既存サイトの登録は止まらない
     if (typeof db.settings.emailVerifyOnRegister !== 'boolean') db.settings.emailVerifyOnRegister = true;
@@ -1638,6 +1645,7 @@ function permissionForAdminApi(method,path){
   if(/^\/api\/admin\/products(\/|$)/.test(path)) return 'products';
   if(/^\/api\/admin\/orders\/sales-record-printed$/.test(path)) return 'records';
   if(/^\/api\/admin\/orders\/[^/]+\/(status|packed|shipping-receipts)$/.test(path)) return 'orders';
+  /* §215 領収書の宛名保存は注文対応・店頭レジ・印刷のいずれかで可（handler側で判定） */
   if(/^\/api\/admin\/orders\/[^/]+\/additional-charges$/.test(path)) return 'orders';
   if(/^\/api\/admin\/additional-charges\/[^/]+\/(cancel|mark-paid)$/.test(path)) return 'orders';
   if(/^\/api\/admin\/register(\/|$)/.test(path)) return 'register';
@@ -3541,6 +3549,7 @@ function orderPublic(o) {
   delete c.memberId; // 会員内部IDはお客様側に出さない
   delete c.refundError; // 返金失敗の詳細は店舗管理向け（お客様には要返金の有無だけ出す）
   delete c.packedAt; // 梱包済みは管理画面だけの作業メモ（マイページ・注文照会・公開APIには出さない）
+  delete c.receiptName; // §215 領収書の宛名は管理画面と領収書だけ
   delete c.salesRecordPrintedAt;
   enrichOrderPackDetails(c,false); // 福袋・オリパの中身明細（還元率・割当中身は店側だけ）
   delete c.pointEntryId; delete c.pointsUsedEntryId;
@@ -4613,17 +4622,16 @@ function priceAdjustmentLabel(it) {
   const a = it && it.priceAdjustment;
   if (!a) return '';
   if (a.type === 'percent') return yen(a.value) + '%引き';
-  if (a.type === 'yen') return '1点あたり' + starYen(a.value) + '引き';
-  if (a.type === 'unit') return yen(a.discountPerUnit) >= 0 ? '単価変更' : '単価変更（値上げ）';
+  if (a.type === 'yen') return starYen(a.value) + '引き';
+  if (a.type === 'unit') return yen(a.discountPerUnit) >= 0 ? '値下げ' : '値上げ';
   return '価格変更';
 }
+/* §212 表示は商品行の注記1か所にまとめる（合計欄の変更前小計／レジ値引き行は出さない） */
 function priceAdjustmentReceiptLine(it) {
   const a = it && it.priceAdjustment;
   if (!a) return '';
-  const diff = yen(a.discountPerUnit);
-  const diffText = diff >= 0 ? '1点あたり-' + starYen(diff) : '1点あたり+' + starYen(-diff);
   return '  通常' + starYen(a.originalUnitPrice) + ' → ' + starYen(it.unitPrice)
-    + '（' + priceAdjustmentLabel(it) + '・' + diffText + '）';
+    + '（' + priceAdjustmentLabel(it) + '）';
 }
 /* レシート本文（店頭販売・オンライン注文共通）。
    opts: {pointsGranted, pointBalance} が分かるときだけポイント行を出す */
@@ -4651,11 +4659,6 @@ function buildOrderReceipt(order, opts) {
     }
   }
   b.rule();
-  if (yen(o.registerPriceAdjustmentTotal) !== 0) {
-    b.amount('変更前小計', starYen(o.originalSubtotal));
-    b.amount(yen(o.registerPriceAdjustmentTotal) > 0 ? 'レジ値引き' : 'レジ価格変更',
-      (yen(o.registerPriceAdjustmentTotal) > 0 ? '-' : '+') + starYen(Math.abs(yen(o.registerPriceAdjustmentTotal))));
-  }
   b.amount('小計', starYen(o.subtotal));
   if (orderPointsOnlyPoints(o) > 0) b.amount('ポイント限定商品（交換）', orderPointsOnlyPoints(o).toLocaleString('ja-JP') + 'ポイント');
   if (yen(o.shippingFee) > 0) b.amount('送料' + (o.deliveryMethodName ? '（' + o.deliveryMethodName + '）' : ''), starYen(o.shippingFee));
@@ -4703,6 +4706,20 @@ function buildOrderReceipt(order, opts) {
   b.cut();
   return b.build();
 }
+/* §215 領収書の宛名：発行時に入力した宛名（order.receiptName）を優先し、
+   無ければお客様名（会員名・注文者名）、店頭の匿名客（店頭のお客様）や名前が無い場合は「上様」 */
+function receiptNameOf(o) {
+  const entered = String((o && o.receiptName) || '').trim();
+  if (entered) return entered;
+  const cust = String((o && o.customer && o.customer.name) || '').trim();
+  if (cust && cust !== '店頭のお客様') return cust;
+  return '上様';
+}
+function normalizeReceiptName(v) {
+  if (typeof v !== 'string') return null;
+  const s = v.replace(/[\r\n\t]+/g, ' ').trim();
+  return s.length > 100 ? null : s;
+}
 /* 領収書本文（支払い済み・キャンセル以外の注文用。判定は呼び出し側）。
    opts.copyLabel（店用控え）があるとタイトル下に（店用控え）と印字する */
 function buildOrderInvoice(order, opts) {
@@ -4712,7 +4729,7 @@ function buildOrderInvoice(order, opts) {
   b.line('領収書', { align: 'center', bold: true });
   if (opts && opts.copyLabel) b.line('（' + opts.copyLabel + '）', { align: 'center', bold: true });
   b.blank(1);
-  b.line(((o.customer && o.customer.name) || '') + ' 様', { bold: true });
+  b.line(receiptNameOf(o) + ' 様', { bold: true });
   b.blank(1);
   b.amount('金額', starYen(yen(o.total) + additionalChargePaidTotal(o.id)) + '（税込）', { bold: true });
   b.line('但しお品代として（注文番号 ' + (o.number || '') + '）');
@@ -9426,6 +9443,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.settings.deliveryTimeSlotEnabled = true; // 配送希望時間帯の受付も初期値（有効）に戻す（過去注文の希望は注文データに残る）
   db.settings.receiptStoreCopyEnabled = true; // 領収書の店用控えも初期値（有効＝2枚）に戻す
   db.settings.registerReceiptStoreCopyEnabled = false; // 店頭レシートの店用控えも初期値（無効＝1枚）に戻す
+  db.settings.registerReceiptShopNameEnabled = true; // §211 店頭レシートの店名表示も初期値（出す）に戻す
   // 配送方法ごとの梱包料金も初期値（小型50円・大型160円・無料0円）に戻す
   // （商品ごとの梱包料金は、商品が残るデータ保持モードではそのまま。全消去では商品ごと消える）
   if (Array.isArray(db.settings.deliveryMethods)) {
@@ -10044,6 +10062,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
       deliveryNoticeUntil: deliveryNoticeSettings().until,
       receiptStoreCopyEnabled: receiptStoreCopyEnabled(),
       registerReceiptStoreCopyEnabled: registerReceiptStoreCopyEnabled(),
+      registerReceiptShopNameEnabled: registerReceiptShopNameEnabled(),
       rankingEnabled: rankingEnabled(),
       deliveryTimeSlotEnabled: deliveryTimeSlotEnabled(),
       pointsEnabled: pointSettingsView().enabled,
@@ -11757,6 +11776,24 @@ route('POST', '/api/admin/orders/:id/packed', async (req, res, p) => {
   saveDB();
   send(res, 200, { ok: true, order: orderAdminView(o, req.adminActor) });
 });
+/* §215 領収書の宛名保存：発行時（店頭レジ・注文詳細）に入力した宛名を注文に残し、
+   お客様用・店用控え・再発行で同じ宛名を使う。空で保存すると宛名なしに戻り、
+   会員名・注文者名があればその名前、無ければ「上様」で発行される */
+route('POST', '/api/admin/orders/:id/receipt-name', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const actor = req.adminActor;
+  if (!(actorHasPerm(actor, 'orders') || actorHasPerm(actor, 'register') || actorHasPerm(actor, 'print'))) {
+    return send(res, 403, { ok: false, error: 'この操作はあなたの権限ではできません（オーナーに確認してください）' });
+  }
+  const o = db.orders.find((x) => x.id === p.id);
+  if (!o) return send(res, 404, { ok: false, error: '注文が見つかりません' });
+  const b = await readBody(req);
+  const name = normalizeReceiptName(b.receiptName === undefined ? '' : b.receiptName);
+  if (name === null) return send(res, 400, { ok: false, error: '宛名は100文字以内で入力してください' });
+  o.receiptName = name;
+  saveDB();
+  send(res, 200, { ok: true, receiptName: o.receiptName, displayName: receiptNameOf(o), order: orderAdminView(o, actor) });
+});
 /* 店舗アイコン（店名の横に表示する画像）：管理画面から設定・差し替え・削除できる。
    未設定（空文字）のときはお客様画面に何も表示しない（従来どおり店名のみ） */
 route('POST', '/api/admin/shop-icon', async (req, res) => {
@@ -11876,6 +11913,10 @@ route('PUT', '/api/admin/settings', async (req, res) => {
   if (b.registerReceiptStoreCopyEnabled !== undefined) {
     if (typeof b.registerReceiptStoreCopyEnabled !== 'boolean') return send(res, 400, { ok: false, error: '店頭レシートの店用控えの設定が不正です' });
     db.settings.registerReceiptStoreCopyEnabled = b.registerReceiptStoreCopyEnabled;
+  }
+  if (b.registerReceiptShopNameEnabled !== undefined) {
+    if (typeof b.registerReceiptShopNameEnabled !== 'boolean') return send(res, 400, { ok: false, error: '店頭レシートの店名表示の設定が不正です' });
+    db.settings.registerReceiptShopNameEnabled = b.registerReceiptShopNameEnabled;
   }
   if (b.taxMode !== undefined) {
     if (!TAX_MODES.includes(b.taxMode)) return send(res, 400, { ok: false, error: '価格表示（消費税）の設定が不正です' });
@@ -13058,6 +13099,13 @@ route('POST', '/api/admin/cloudprnt/print-order', async (req, res) => {
   if (!o) return send(res, 404, { ok: false, error: '注文が見つかりません' });
   if (doc === 'invoice' && (!o.paid || o.status === 'キャンセル')) {
     return send(res, 400, { ok: false, error: 'お支払い済みの注文のみ領収書を印刷できます' });
+  }
+  // §215 領収書送信時に宛名が来たら保存してから印字する（再発行でも同じ宛名）
+  if (doc === 'invoice' && b.receiptName !== undefined) {
+    const name = normalizeReceiptName(b.receiptName);
+    if (name === null) return send(res, 400, { ok: false, error: '宛名は100文字以内で入力してください' });
+    o.receiptName = name;
+    saveDB();
   }
   const r = cloudPrntRole('receipt');
   if (!r || !r.enabled) return send(res, 400, { ok: false, error: 'レシートプリンターが無効です。店舗情報のCloudPRNT設定で有効にしてください' });
