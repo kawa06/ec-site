@@ -13571,7 +13571,8 @@ function inventoryItems(){
       return {id:p.id,name:p.name||'',stock,costPrice:cost,amount:stock*cost,
         storageLocation:p.storageLocation||'', storageCase:p.storageCase||'',
         storageShelfId:p.storageShelfId||'', storageCaseId:p.storageCaseId||'', /* §197・§198 保管場所（棚・ケース） */
-        storeOnly:!!p.storeOnly,linkDraft:!!p.linkDraft,linkSource:p.linkSource||''}; })
+        storeOnly:!!p.storeOnly,linkDraft:!!p.linkDraft,linkSource:p.linkSource||'',
+        barcode:p.barcode||'',variantCount:variantsOf(p).length}; }) /* §208 追加商品のバーコード表示・状態数 */
     .filter(i=>i.stock>0).sort((a,b)=>b.amount-a.amount||b.stock-a.stock);
 }
 function inventoryRecordView(r){
@@ -13666,7 +13667,9 @@ function inventoryCopyText(year){
     lines.push('棚卸しチェック内訳：ある '+bd.presentCount+'件（'+yen(bd.presentAmount).toLocaleString('ja-JP')+'円）'
       +'／無い '+bd.missingCount+'件（'+yen(bd.missingAmount).toLocaleString('ja-JP')+'円。記録のみ '
       +bd.missingKeepCount+'件・在庫を0に直した '+bd.missingZeroCount+'件）'
-      +'／別の場所にある '+bd.elsewhereCount+'件（'+yen(bd.elsewhereAmount).toLocaleString('ja-JP')+'円）');
+      +'／別の場所にある '+bd.elsewhereCount+'件（'+yen(bd.elsewhereAmount).toLocaleString('ja-JP')+'円）'
+      +((bd.addedCount||0)>0?'／リストに無く追加 '+bd.addedCount+'件（'+yen(bd.addedAmount).toLocaleString('ja-JP')+'円）':'')
+      +((bd.countAdjustedCount||0)>0?'／実数に修正 '+bd.countAdjustedCount+'件':'') );
   }
   lines.push('内訳（商品名／在庫数／仕入単価／金額）');
   const snap=(rec&&Array.isArray(rec.snapshot)&&rec.snapshot.length)?rec.snapshot
@@ -13678,6 +13681,10 @@ function inventoryCopyText(year){
       ?'在庫を0に直した。直す前 '+(i.stockBefore!=null?i.stockBefore:i.stock)+'点・'+yen(i.amountBefore!=null?i.amountBefore:i.amount).toLocaleString('ja-JP')+'円'
       :'記録のみ・在庫はそのまま')+'）';
     else if(i.checkStatus==='elsewhere') note='／別の場所にある（'+storageLabelOf(i)+'）';
+    if(i.addedDuringCheck) note+='／棚卸し中にリストに無く追加（'
+      +(i.addedDuringCheck.mode==='existing'?'既存商品に'+i.addedDuringCheck.qty+'点追加':'新規・店頭専用で'+i.addedDuringCheck.qty+'点登録')+'）';
+    if(i.countBefore!=null&&i.countedStock!=null&&i.countBefore!==i.countedStock)
+      note+='／実数に修正（登録 '+i.countBefore+'点→実数 '+i.countedStock+'点）';
     lines.push(i.name+'／'+i.stock+'点／'+yen(i.costPrice).toLocaleString('ja-JP')+'円／'+yen(i.amount).toLocaleString('ja-JP')+'円'+note);
   }
   lines.push('内訳合計：'+snap.reduce((a,i)=>a+yen(i.amount),0).toLocaleString('ja-JP')+'円');
@@ -14009,6 +14016,56 @@ function invCheckResultView(v){
   if(v.status==='missing') out.missingAction=v.missingAction==='zero'?'zero':'keep';
   return out;
 }
+/* §208 棚卸し中の追加（リストにない物）と実数修正の記録。
+   どちらも ある／無い の選択とは別に残す（選択を外しても在庫は変わっているため） */
+function invCheckAddedView(v){
+  if(!v||typeof v!=='object') return null;
+  const qty=parseInt(v.qty,10);
+  if(!Number.isInteger(qty)||qty<1) return null;
+  return {mode:v.mode==='existing'?'existing':'new',qty,
+    stockBefore:Math.max(0,parseInt(v.stockBefore,10)||0),
+    costPrice:yen(v.costPrice),addedAt:v.addedAt||null,updatedAt:v.updatedAt||null};
+}
+function inventoryCheckAdded(rec){
+  const out={}; const cs=rec&&rec.checkState;
+  if(cs&&cs.added&&typeof cs.added==='object'&&!Array.isArray(cs.added)){
+    for(const [id,v] of Object.entries(cs.added)){
+      const r=invCheckAddedView(v); if(r) out[id]=r;
+    }
+  }
+  return out;
+}
+function invCheckCountView(v){
+  if(!v||typeof v!=='object') return null;
+  const before=parseInt(v.before,10), counted=parseInt(v.counted,10);
+  if(!Number.isInteger(before)||before<0||!Number.isInteger(counted)||counted<0) return null;
+  return {before,counted,updatedAt:v.updatedAt||null};
+}
+function inventoryCheckCounts(rec){
+  const out={}; const cs=rec&&rec.checkState;
+  if(cs&&cs.counts&&typeof cs.counts==='object'&&!Array.isArray(cs.counts)){
+    for(const [id,v] of Object.entries(cs.counts)){
+      const r=invCheckCountView(v); if(r) out[id]=r;
+    }
+  }
+  return out;
+}
+/* 商品の在庫合計を実数に合わせる。増やす分は先頭の状態へ、減らす分は
+   在庫の多い状態から引く（状態別の内訳までは棚卸しでは決めない） */
+function setProductStockTotal(p,total){
+  ensureProductVariants(p);
+  let delta=total-productStockTotal(p);
+  if(delta>0){ p.variants[0].stock+=delta; }
+  else if(delta<0){
+    let rest=-delta;
+    for(const v of [...p.variants].sort((a,b)=>b.stock-a.stock)){
+      const cut=Math.min(v.stock,rest); v.stock-=cut; rest-=cut;
+      if(!rest) break;
+    }
+  }
+  syncProductAggregates(p);
+  return productStockTotal(p);
+}
 function inventoryCheckResults(rec){
   const results={};
   const cs=rec&&rec.checkState;
@@ -14027,12 +14084,15 @@ function inventoryCheckStateView(rec){
   if(!cs||(!Array.isArray(cs.checkedIds)&&!(cs.results&&typeof cs.results==='object'))) return null;
   const results=inventoryCheckResults(rec);
   return {checkedIds:Object.keys(results).filter(id=>results[id].status!=='missing'),
-    results,startedAt:cs.startedAt||null,updatedAt:cs.updatedAt||null};
+    results,added:inventoryCheckAdded(rec),counts:inventoryCheckCounts(rec),
+    startedAt:cs.startedAt||null,updatedAt:cs.updatedAt||null};
 }
 function ensureInventoryCheckState(rec){
   if(!rec.checkState||typeof rec.checkState!=='object')
     rec.checkState={checkedIds:[],results:{},startedAt:new Date().toISOString(),updatedAt:null};
   rec.checkState.results=inventoryCheckResults(rec);
+  rec.checkState.added=inventoryCheckAdded(rec); /* §208 */
+  rec.checkState.counts=inventoryCheckCounts(rec); /* §208 */
   rec.checkState.checkedIds=Object.keys(rec.checkState.results)
     .filter(id=>rec.checkState.results[id].status!=='missing');
   if(!rec.checkState.startedAt) rec.checkState.startedAt=new Date().toISOString();
@@ -14051,6 +14111,15 @@ function inventoryCheckSummary(year){
   const missingKeep=by.missing.filter(i=>results[i.id].missingAction!=='zero');
   const missingZero=by.missing.filter(i=>results[i.id].missingAction==='zero');
   const decidedCount=by.present.length+by.missing.length+by.elsewhere.length;
+  const addedMap=inventoryCheckAdded(rec), countsMap=inventoryCheckCounts(rec);
+  const addedItems=items.filter(i=>addedMap[i.id]).map(i=>({id:i.id,name:i.name,
+    ...addedMap[i.id],stock:i.stock,costPrice:i.costPrice,amount:i.amount,
+    checkStatus:results[i.id]?results[i.id].status:null}));
+  const countAdjustedItems=items.filter(i=>countsMap[i.id]&&countsMap[i.id].before!==countsMap[i.id].counted)
+    .map(i=>({id:i.id,name:i.name,stockBefore:countsMap[i.id].before,
+      countedStock:countsMap[i.id].counted,stock:i.stock,costPrice:i.costPrice,
+      amountBefore:countsMap[i.id].before*i.costPrice,amount:i.amount,
+      checkStatus:results[i.id]?results[i.id].status:null}));
   const closingAmount=sum(by.present)+sum(by.elsewhere)+sum(missingKeep);
   return {year,totalCount:items.length,
     decidedCount,undecidedCount:by.undecided.length,
@@ -14059,6 +14128,10 @@ function inventoryCheckSummary(year){
     missingKeepCount:missingKeep.length,missingKeepAmount:sum(missingKeep),
     missingZeroCount:missingZero.length,missingZeroAmount:sum(missingZero),
     undecidedAmount:sum(by.undecided),
+    addedCount:addedItems.length,addedQty:addedItems.reduce((a,i)=>a+i.qty,0),
+    addedAmount:addedItems.reduce((a,i)=>a+i.amount,0),addedItems,
+    countAdjustedCount:countAdjustedItems.length,countAdjustedItems,
+    added:addedMap,counts:countsMap,
     totalAmount:sum(items),closingAmount,
     /* 旧画面・旧テスト向けの互換項目（checked＝ある＋別の場所） */
     checkedCount:by.present.length+by.elsewhere.length,
@@ -14118,6 +14191,20 @@ route('POST', '/api/admin/inventory/check', async (req, res) => {
       return send(res,400,{ok:false,error:'棚卸しの結果は「ある・無い・別の場所にある」のどれかで指定してください'});
     if(b.missingAction!==undefined&&b.missingAction!=='keep'&&b.missingAction!=='zero')
       return send(res,400,{ok:false,error:'「無い」の扱いは「記録だけ残す」か「在庫を0に直す」で指定してください'});
+    /* §208 「ある」の実数：数えた個数を入れたら在庫数と金額にすぐ反映し、
+       直す前の個数を記録に残す（何度直しても最初の個数を残す） */
+    let countedStock=null;
+    if(b.countedStock!==undefined){
+      countedStock=Number(b.countedStock);
+      if(!Number.isInteger(countedStock)||countedStock<1||countedStock>999999)
+        return send(res,400,{ok:false,error:'実数は1〜999,999点の整数で入れてください（0点なら「無い」を選んでください）'});
+      if(status===undefined) status='present';
+      if(status!=='present')
+        return send(res,400,{ok:false,error:'実数は「ある」を選んだ商品にだけ入れられます'});
+      const t=packInfoOf(p).productType;
+      if(p.amountOnly||t==='oripa'||t==='fukubukuro')
+        return send(res,400,{ok:false,error:'この商品は棚卸しの実数修正の対象外です'});
+    }
     if(status==='none'||status===''){
       delete cs.results[b.productId];
     }else{
@@ -14126,6 +14213,17 @@ route('POST', '/api/admin/inventory/check', async (req, res) => {
       if(status==='missing')
         entry.missingAction=b.missingAction||(prev&&prev.status==='missing'?prev.missingAction:'keep');
       cs.results[b.productId]=entry;
+      if(countedStock!=null){
+        const beforeStock=productStockTotal(p);
+        const prevCount=cs.counts[b.productId];
+        cs.counts[b.productId]={before:prevCount?prevCount.before:beforeStock,
+          counted:countedStock,updatedAt:now};
+        setProductStockTotal(p,countedStock);
+        if(countedStock<beforeStock) cancelUnfulfillableUnpaidOrders(null);
+        productView={id:p.id,stock:productStockTotal(p),costPrice:yen(p.costPrice),
+          amount:productStockTotal(p)*yen(p.costPrice),
+          countBefore:cs.counts[b.productId].before,countedStock};
+      }
       if(status==='elsewhere'
         &&(b.storageLocation!==undefined||b.storageCase!==undefined
           ||b.storageShelfId!==undefined||b.storageCaseId!==undefined)){
@@ -14140,6 +14238,85 @@ route('POST', '/api/admin/inventory/check', async (req, res) => {
   cs.checkedIds=Object.keys(cs.results).filter(id=>cs.results[id].status!=='missing');
   cs.updatedAt=now; rec.updatedAt=now; saveDB();
   send(res,200,{ok:true,check:inventoryCheckSummary(year),product:productView});
+});
+/* §208 棚卸し中にリストにない物を追加する。名前・個数・原価・保管場所を入れたら
+   店頭専用（§179。公開リストに出さない）で登録し、バーコードを自動発行して
+   棚卸しリストに「ある」として入れる。同じ名前が既にある場合は409で知らせ、
+   既存に個数を足す（duplicateAction:'add'）か別に作る（'separate'）か選んでもらう。
+   オーナーのみ */
+route('POST', '/api/admin/inventory/check-add', async (req, res) => {
+  if (!needOwner(req, res)) return;
+  const b=await readBody(req);
+  const year=parseInt(b.year,10);
+  if(!(year>=2000&&year<=2100)) return send(res,400,{ok:false,error:'年を指定してください'});
+  const name=String(b.name||'').trim().slice(0,200);
+  if(!name) return send(res,400,{ok:false,error:'名前を入れてください'});
+  const qty=Number(b.stock!==undefined?b.stock:b.qty);
+  if(!Number.isInteger(qty)||qty<1||qty>999999)
+    return send(res,400,{ok:false,error:'個数は1〜999,999点の整数で入れてください'});
+  let costPrice=0;
+  if(b.costPrice!==undefined&&b.costPrice!==''&&b.costPrice!==null){
+    costPrice=Number(b.costPrice);
+    if(!Number.isInteger(costPrice)||costPrice<0||costPrice>100000000)
+      return send(res,400,{ok:false,error:'原価は0以上の整数（円）で入れてください'});
+  }
+  if(b.duplicateAction!==undefined&&b.duplicateAction!=='add'&&b.duplicateAction!=='separate')
+    return send(res,400,{ok:false,error:'同じ名前の扱いは「既存に足す」か「別に作る」で指定してください'});
+  const duplicates=(db.products||[]).filter(x=>{
+    const t=packInfoOf(x).productType;
+    return String(x.name||'').trim()===name&&!x.amountOnly&&!x.prizeFor
+      &&t!=='oripa'&&t!=='fukubukuro';});
+  if(duplicates.length&&!b.duplicateAction){
+    return send(res,409,{ok:false,duplicate:true,
+      error:'同じ名前の商品「'+name+'」が既にあります。既存に個数を足すか、別の商品として作るか選んでください',
+      duplicates:duplicates.map(x=>({id:x.id,name:x.name,stock:productStockTotal(x),
+        costPrice:yen(x.costPrice),storeOnly:!!x.storeOnly,barcode:x.barcode||'',
+        storageLocation:x.storageLocation||'',storageCase:x.storageCase||''}))});
+  }
+  const recs=ensureInventoryRecords();
+  let rec=recs.find(r=>r.year===year);
+  if(!rec){ rec={year,opening:null,closing:null,purchaseTotal:null,snapshot:[]}; recs.push(rec); }
+  const cs=ensureInventoryCheckState(rec);
+  const now=new Date().toISOString();
+  let prod,mode,stockBefore,costApplied=false;
+  if(duplicates.length&&b.duplicateAction==='add'){
+    prod=duplicates.find(x=>x.id===b.duplicateId)||duplicates[0];
+    mode='existing'; stockBefore=productStockTotal(prod);
+    ensureProductVariants(prod);
+    prod.variants[0].stock+=qty; syncProductAggregates(prod);
+    /* 原価は既存分全体の評価が変わるため、未設定のときだけ入れた原価を使う */
+    if(yen(prod.costPrice)<=0&&costPrice>0){ prod.costPrice=costPrice; costApplied=true; }
+    if(b.storageLocation!==undefined||b.storageCase!==undefined
+      ||b.storageShelfId!==undefined||b.storageCaseId!==undefined) applyStorageSelection(prod,b);
+  }else{
+    mode='new'; stockBefore=0; costApplied=costPrice>0;
+    prod=productFromBody({name,variants:[{name:'',price:0,salePrice:null,stock:qty}],
+      storeOnly:true,active:false},{
+      id:uid(),name:'',category:'',rarity:'',productCode:'',series:'',price:0,salePrice:null,stock:0,
+      condition:'',description:'',newBadge:false,noSmallDelivery:false,parcelSize:'small',taxMode:'',
+      maxQtyPerOrder:0,maxQtyPerMember:0,minRank:'',smallDeliveryQtyThreshold:0,
+      packingFeeMode:'',packingFee:0,allowedDeliveryMethodIds:null,pointsOnly:false,requiredPoints:0,
+      productType:'',packTotal:0,packContents:[],lastOnePrize:null,active:false,storeOnly:true,
+      image:'',createdAt:now});
+    prod.costPrice=costPrice;
+    if(b.storageLocation!==undefined||b.storageCase!==undefined
+      ||b.storageShelfId!==undefined||b.storageCaseId!==undefined) applyStorageSelection(prod,b);
+    ensureProductVariants(prod); /* バーコード自動発行 */
+    db.products.push(prod);
+  }
+  const prevAdded=cs.added[prod.id];
+  cs.added[prod.id]={mode:prevAdded?prevAdded.mode:mode,
+    qty:(prevAdded?prevAdded.qty:0)+qty,
+    stockBefore:prevAdded?prevAdded.stockBefore:stockBefore,
+    costPrice:yen(prod.costPrice),
+    addedAt:prevAdded?prevAdded.addedAt:now,updatedAt:now};
+  cs.results[prod.id]={status:'present',updatedAt:now};
+  cs.checkedIds=Object.keys(cs.results).filter(id=>cs.results[id].status!=='missing');
+  cs.updatedAt=now; rec.updatedAt=now; saveDB();
+  const item=inventoryItems().find(i=>i.id===prod.id)||null;
+  send(res,200,{ok:true,mode,duplicateAction:b.duplicateAction||null,costApplied,
+    product:adminProduct(prod,null,req.adminActor),item,
+    added:cs.added[prod.id],check:inventoryCheckSummary(year)});
 });
 route('POST', '/api/admin/inventory/check-confirm', async (req, res) => {
   if (!needOwner(req, res)) return;
@@ -14169,6 +14346,11 @@ route('POST', '/api/admin/inventory/check-confirm', async (req, res) => {
   for(const i of items){
     const r=sum.results[i.id];
     const entry={...i,checkStatus:r.status,stockBefore:i.stock,amountBefore:i.amount};
+    if(sum.added&&sum.added[i.id]) entry.addedDuringCheck={...sum.added[i.id]}; /* §208 */
+    if(sum.counts&&sum.counts[i.id]){
+      entry.countBefore=sum.counts[i.id].before; /* §208 直す前の個数 */
+      entry.countedStock=sum.counts[i.id].counted;
+    }
     if(r.status==='missing'){
       entry.missingAction=r.missingAction==='zero'?'zero':'keep';
       if(entry.missingAction==='zero'){
@@ -14196,6 +14378,19 @@ route('POST', '/api/admin/inventory/check-confirm', async (req, res) => {
       id:i.id,name:i.name,stock:i.stockBefore,amount:i.amountBefore,missingAction:i.missingAction})),
     elsewhereItems:snapshot.filter(i=>i.checkStatus==='elsewhere').map(i=>({
       id:i.id,name:i.name,storageLocation:i.storageLocation,storageCase:i.storageCase})),
+    /* §208 リストに無く追加した分と、実数に修正した分 */
+    addedCount:sum.addedCount,addedQty:sum.addedQty,
+    addedAmount:snapshot.filter(i=>i.addedDuringCheck).reduce((a,i)=>a+i.amount,0),
+    addedItems:snapshot.filter(i=>i.addedDuringCheck).map(i=>({id:i.id,name:i.name,
+      mode:i.addedDuringCheck.mode,qty:i.addedDuringCheck.qty,
+      stockBefore:i.addedDuringCheck.stockBefore,stock:i.stock,
+      costPrice:i.costPrice,amount:i.amount,checkStatus:i.checkStatus})),
+    countAdjustedCount:sum.countAdjustedCount,
+    countAdjustedItems:snapshot
+      .filter(i=>i.countBefore!=null&&i.countedStock!=null&&i.countBefore!==i.countedStock)
+      .map(i=>({id:i.id,name:i.name,stockBefore:i.countBefore,countedStock:i.countedStock,
+        costPrice:i.costPrice,amountBefore:i.countBefore*i.costPrice,amount:i.amount,
+        checkStatus:i.checkStatus})),
   };
   cs.checkedIds=Object.keys(cs.results).filter(id=>cs.results[id].status!=='missing');
   cs.updatedAt=now;
