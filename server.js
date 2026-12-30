@@ -789,10 +789,12 @@ function receiptStoreCopyEnabled() {
 function registerReceiptStoreCopyEnabled() {
   return !!(db && db.settings && db.settings.registerReceiptStoreCopyEnabled === true);
 }
-/* §211 店頭レシートの店名表示：通常はロゴ＋店名文字。設定で消した店だけロゴのみ。
-   初期値は有効（出す）。ロゴ未設定の店では画面側で設定に関わらず店名を出す */
-function registerReceiptShopNameEnabled() {
-  return !(db && db.settings) || db.settings.registerReceiptShopNameEnabled !== false;
+/* §211 店頭レシート上部の表示：通常（初期）はロゴだけ。設定で「ロゴ＋店名」
+   「何も出さない（ロゴも店名も消える）」も選べる。ロゴ未設定の店では
+   「ロゴだけ」「ロゴ＋店名」のとき店名を出す（「何も出さない」は何も出さない） */
+function registerReceiptDisplay() {
+  const v = db && db.settings && db.settings.registerReceiptDisplay;
+  return ['logo', 'logoName', 'none'].includes(v) ? v : 'logo';
 }
 function defaultDB() {
   return {
@@ -823,7 +825,7 @@ function defaultDB() {
       deliveryNoticeUntil: DEFAULT_DELIVERY_NOTICE_UNTIL, // §193 配送案内の表示終了日（過ぎたら自動で消える）
       receiptStoreCopyEnabled: true, // 領収書は店用控えも印刷する（A4／CloudPRNTで1回に2枚。初期値は有効）
       registerReceiptStoreCopyEnabled: false, // 店頭レジレシートも店用控えを印刷する（初期値は無効＝1枚）
-      registerReceiptShopNameEnabled: true, // §211 店頭レシートに店名文字を出す（初期値は有効＝ロゴ＋店名。無効でロゴのみ）
+      registerReceiptDisplay: 'logo', // §211 店頭レシート上部の表示 logo=ロゴだけ（初期値）/logoName=ロゴ＋店名/none=何も出さない
       stripeSecretKey: '',  // 管理画面で保存した Stripe シークレットキー（サーバー側のみ保持）
       stripePaymentsEnabled: true, // 管理画面で切り替える Stripe決済の有効／無効
       stripeTerminalEnabled: false, // Stripe Terminal（店頭カード決済・S700等）の有効／無効
@@ -1061,7 +1063,7 @@ function loadDB() {
     // 領収書・店頭レシートの店用控えは後から追加した項目。旧データ・不正値は初期値（領収書=有効／レシート=無効）にする
     if (typeof db.settings.receiptStoreCopyEnabled !== 'boolean') db.settings.receiptStoreCopyEnabled = true;
     if (typeof db.settings.registerReceiptStoreCopyEnabled !== 'boolean') db.settings.registerReceiptStoreCopyEnabled = false;
-    if (typeof db.settings.registerReceiptShopNameEnabled !== 'boolean') db.settings.registerReceiptShopNameEnabled = true; // §211 旧データ・不正値は初期値（店名を出す）
+    if (!['logo', 'logoName', 'none'].includes(db.settings.registerReceiptDisplay)) db.settings.registerReceiptDisplay = 'logo'; // §211 旧データ・不正値は初期値（ロゴだけ）。旧§211の店名有無設定は使わない
     // 会員登録時のメール認証は後から追加した項目。旧データ・不正値は初期値（有効）にする。
     // Resend未設定・無効の間は自動バイパスされるため、既存サイトの登録は止まらない
     if (typeof db.settings.emailVerifyOnRegister !== 'boolean') db.settings.emailVerifyOnRegister = true;
@@ -4715,6 +4717,12 @@ function receiptNameOf(o) {
   if (cust && cust !== '店頭のお客様') return cust;
   return '上様';
 }
+/* 領収書の宛名行：「上様」や、入力した宛名に既に「様」「御中」が付いている場合は
+   「様」を付け足さない（「上様 様」にならない）。通常の名前には「様」を付ける */
+function receiptNameLineOf(o) {
+  const name = receiptNameOf(o);
+  return /(様|御中)$/.test(name) ? name : name + ' 様';
+}
 function normalizeReceiptName(v) {
   if (typeof v !== 'string') return null;
   const s = v.replace(/[\r\n\t]+/g, ' ').trim();
@@ -4729,7 +4737,7 @@ function buildOrderInvoice(order, opts) {
   b.line('領収書', { align: 'center', bold: true });
   if (opts && opts.copyLabel) b.line('（' + opts.copyLabel + '）', { align: 'center', bold: true });
   b.blank(1);
-  b.line(receiptNameOf(o) + ' 様', { bold: true });
+  b.line(receiptNameLineOf(o), { bold: true });
   b.blank(1);
   b.amount('金額', starYen(yen(o.total) + additionalChargePaidTotal(o.id)) + '（税込）', { bold: true });
   b.line('但しお品代として（注文番号 ' + (o.number || '') + '）');
@@ -9443,7 +9451,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.settings.deliveryTimeSlotEnabled = true; // 配送希望時間帯の受付も初期値（有効）に戻す（過去注文の希望は注文データに残る）
   db.settings.receiptStoreCopyEnabled = true; // 領収書の店用控えも初期値（有効＝2枚）に戻す
   db.settings.registerReceiptStoreCopyEnabled = false; // 店頭レシートの店用控えも初期値（無効＝1枚）に戻す
-  db.settings.registerReceiptShopNameEnabled = true; // §211 店頭レシートの店名表示も初期値（出す）に戻す
+  db.settings.registerReceiptDisplay = 'logo'; // §211 店頭レシート上部の表示も初期値（ロゴだけ）に戻す
   // 配送方法ごとの梱包料金も初期値（小型50円・大型160円・無料0円）に戻す
   // （商品ごとの梱包料金は、商品が残るデータ保持モードではそのまま。全消去では商品ごと消える）
   if (Array.isArray(db.settings.deliveryMethods)) {
@@ -10062,7 +10070,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
       deliveryNoticeUntil: deliveryNoticeSettings().until,
       receiptStoreCopyEnabled: receiptStoreCopyEnabled(),
       registerReceiptStoreCopyEnabled: registerReceiptStoreCopyEnabled(),
-      registerReceiptShopNameEnabled: registerReceiptShopNameEnabled(),
+      registerReceiptDisplay: registerReceiptDisplay(),
       rankingEnabled: rankingEnabled(),
       deliveryTimeSlotEnabled: deliveryTimeSlotEnabled(),
       pointsEnabled: pointSettingsView().enabled,
@@ -11914,9 +11922,9 @@ route('PUT', '/api/admin/settings', async (req, res) => {
     if (typeof b.registerReceiptStoreCopyEnabled !== 'boolean') return send(res, 400, { ok: false, error: '店頭レシートの店用控えの設定が不正です' });
     db.settings.registerReceiptStoreCopyEnabled = b.registerReceiptStoreCopyEnabled;
   }
-  if (b.registerReceiptShopNameEnabled !== undefined) {
-    if (typeof b.registerReceiptShopNameEnabled !== 'boolean') return send(res, 400, { ok: false, error: '店頭レシートの店名表示の設定が不正です' });
-    db.settings.registerReceiptShopNameEnabled = b.registerReceiptShopNameEnabled;
+  if (b.registerReceiptDisplay !== undefined) {
+    if (!['logo', 'logoName', 'none'].includes(b.registerReceiptDisplay)) return send(res, 400, { ok: false, error: '店頭レシートの表示の設定が不正です' });
+    db.settings.registerReceiptDisplay = b.registerReceiptDisplay;
   }
   if (b.taxMode !== undefined) {
     if (!TAX_MODES.includes(b.taxMode)) return send(res, 400, { ok: false, error: '価格表示（消費税）の設定が不正です' });
