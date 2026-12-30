@@ -507,22 +507,24 @@ tr.memberExact td{background:var(--acc-soft)}
 .regMemberBox{background:var(--bg-sub);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:0 0 10px}
 /* §180 店頭レジ価格変更＋タブレット横画面：明細（左）と合計・会計（右）を同時に見せる */
 .regLayout{display:block}.regMain,.regSide{min-width:0}
-.regPriceBtn{min-height:44px;padding:8px 10px;white-space:nowrap}
-.regOrigPrice{color:var(--mut);text-decoration:line-through;font-size:13px}
-.regAdjLabel{display:inline-block;background:#fff3e0;color:#8a4b00;border-radius:4px;padding:1px 6px;font-size:12px;font-weight:800;white-space:nowrap}
-.regPriceEditor{background:#fff8e6;border:1px solid #e6c87a;border-radius:8px;padding:12px;margin:4px 0 8px}
-.regPriceEditor h4{margin:0 0 8px;font-size:16px}
-.regPriceModes{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:0 0 10px}
-.regPriceModes button{min-height:52px;font-size:16px}
+/* §214 会計時の値段変更入力は1〜2行にまとめる（普段はボタン1つ、開いても行を増やさない） */
+.regPriceBtn{min-height:40px;padding:6px 10px;white-space:nowrap}
+.regPriceChanged{white-space:nowrap;font-size:14px}
+.regOrigPrice{color:var(--mut);text-decoration:line-through}
+.regAdjLabel{display:inline-block;background:#fff3e0;color:#8a4b00;border-radius:4px;padding:1px 6px;font-size:12px;font-weight:800;white-space:nowrap;vertical-align:middle}
+.regPriceEditor{background:#fff8e6;border:1px solid #e6c87a;border-radius:8px;padding:8px;margin:2px 0 4px}
+.regPriceRow{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.regPriceModes{display:flex;gap:4px;flex:none}
+.regPriceModes button{min-height:44px;padding:6px 10px;font-size:15px;white-space:nowrap}
 .regPriceModes button.on{background:#333;color:#fff;border-color:#333}
-.regPriceInputRow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.regPriceInputRow input{flex:1;min-width:150px;height:56px;font-size:24px;text-align:right;margin:0}
-.regPriceUnit{font-size:18px;font-weight:800}
-.regQuickPercents{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
-.regQuickPercents button{min-width:64px;min-height:48px;font-size:16px}
-.regPricePreview{font-size:17px;font-weight:800;margin:10px 0}
-.regPriceActions{display:flex;gap:8px;flex-wrap:wrap}
-.regPriceActions .btn{min-height:52px;font-size:16px;flex:1}
+.regPriceInputRow{display:flex;gap:4px;align-items:center;flex:none}
+.regPriceInputRow input{width:104px;height:44px;font-size:20px;text-align:right;margin:0;padding:4px 8px}
+.regPriceUnit{font-size:15px;font-weight:800;white-space:nowrap}
+.regQuickPercents{display:flex;gap:4px;flex-wrap:wrap}
+.regQuickPercents button{min-width:48px;min-height:40px;padding:4px 6px;font-size:14px}
+.regPricePreview{font-size:15px;font-weight:800;white-space:nowrap}
+.regPriceRow .btn{min-height:44px;padding:6px 12px;font-size:15px;white-space:nowrap}
+@media (max-width:640px){.regPriceModes button{padding:6px 7px;font-size:14px}.regPriceInputRow input{width:78px;font-size:18px}.regPriceUnit{font-size:13px}.regPriceRow .btn{padding:6px 9px;font-size:14px}.regPricePreview{font-size:14px}.regQuickPercents{display:none}}
 @media (orientation:landscape) and (min-width:900px){
   body.adminMode main{max-width:1280px}
   body.adminMode:has(#aSecRegister:not(.hidden)) #aScanCard{display:none!important}
@@ -654,11 +656,12 @@ tr.memberExact td{background:var(--acc-soft)}
   #aSecRegister .regLines th,#aSecRegister .regLines td{padding:12px 7px}
   #aSecRegister .regQty{width:92px;height:56px;font-size:21px}
   #aSecRegister .regLines .btn{min-height:52px;padding:12px 14px}
-  #aSecRegister .regPriceEditor{padding:16px}
-  #aSecRegister .regPriceModes button{min-height:60px;font-size:17px}
-  #aSecRegister .regPriceInputRow input{height:64px;font-size:27px}
-  #aSecRegister .regQuickPercents button{min-width:72px;min-height:54px;font-size:17px}
-  #aSecRegister .regPriceActions .btn{min-height:58px;font-size:17px}
+  #aSecRegister .regPriceEditor{padding:10px}
+  #aSecRegister .regPriceModes button{min-height:52px;font-size:16px}
+  #aSecRegister .regPriceInputRow input{width:128px;height:52px;font-size:23px}
+  #aSecRegister .regQuickPercents button{min-width:56px;min-height:48px;font-size:15px}
+  #aSecRegister .regPriceRow .btn{min-height:52px;font-size:16px}
+  #aSecRegister .regPricePreview{font-size:17px}
   #aSecRegister .regGrandTotal{font-size:42px}
   #aSecRegister #regPayMethod{height:60px;font-size:19px}
   #aSecRegister .regCheckoutBtn{min-height:80px;font-size:25px}
@@ -2109,7 +2112,8 @@ tr.memberExact td{background:var(--acc-soft)}
           <label>領収書・レシートの店用控え</label>
           <label style="font-weight:400"><input type="checkbox" id="sReceiptStoreCopy" style="width:auto"> 領収書は店用控えも印刷する（1回でお客様用＋店用控えの2枚。初期値は有効）</label>
           <label style="font-weight:400"><input type="checkbox" id="sRegisterReceiptStoreCopy" style="width:auto"> 店頭レジレシートも店用控えを印刷する（会計時・再印刷・プリンター送信。初期値は無効＝1枚）</label>
-          <p class="mut">領収書はA4印刷でもプリンター送信でも、1回で2枚出ます（2枚目に「店用控え」と印字）。店頭レシートは会計を止めないため初期値は1枚で、必要な場合だけ有効にしてください。</p>
+          <label style="font-weight:400"><input type="checkbox" id="sRegisterReceiptShopName" style="width:auto"> 店頭レシートに店名を出す（初期値は有効＝ロゴ＋店名。外すとロゴだけになります）</label>
+          <p class="mut">領収書はA4印刷でもプリンター送信でも、1回で2枚出ます（2枚目に「店用控え」と印字）。店頭レシートは会計を止めないため初期値は1枚で、必要な場合だけ有効にしてください。ロゴの中に店名が入っていて重なる場合は「店頭レシートに店名を出す」のチェックを外してください。ロゴが未設定の店では、チェックを外しても店名が出ます。</p>
           <label>配送希望時間帯</label>
           <label style="font-weight:400"><input type="checkbox" id="sDeliveryTimeSlotEnabled" style="width:auto"> 配送希望時間帯を受け付ける（初期値は有効）</label>
           <p class="mut">注文画面で、お客様が希望時間帯（午前中／14〜16時／16〜18時／18〜20時／19〜21時）を選べるようになります。日付の指定はありません。対象は宅配便・ゆうパック等の地域別配送のみで、店頭受取・ネコポス／クリックポスト／レターパック等では表示されません。画面には「ご希望に添えない場合があります」と案内します。</p>
@@ -2418,15 +2422,14 @@ const yen=n=>'¥'+Number(n||0).toLocaleString('ja-JP');
 function priceAdjustmentLabel(it){
   const a=it&&it.priceAdjustment; if(!a)return '';
   if(a.type==='percent')return Number(a.value||0)+'%引き';
-  if(a.type==='yen')return '1点あたり'+yen(a.value)+'引き';
-  if(a.type==='unit')return Number(a.discountPerUnit||0)>=0?'単価変更':'単価変更（値上げ）';
+  if(a.type==='yen')return yen(a.value)+'引き';
+  if(a.type==='unit')return Number(a.discountPerUnit||0)>=0?'値下げ':'値上げ';
   return '価格変更';
 }
+/* §212 表示は商品行の注記1か所にまとめる（合計欄の変更前小計／レジ値引き行は出さない） */
 function priceAdjustmentDetailText(it){
   const a=it&&it.priceAdjustment; if(!a)return '';
-  const diff=Number(a.discountPerUnit||0);
-  return '通常 '+yen(a.originalUnitPrice)+' → '+yen(it.unitPrice)+'（'+priceAdjustmentLabel(it)
-    +'・1点あたり'+(diff>=0?'−'+yen(diff):'+'+yen(-diff))+'）';
+  return '通常 '+yen(a.originalUnitPrice)+' → '+yen(it.unitPrice)+'（'+priceAdjustmentLabel(it)+'）';
 }
 function priceAdjustmentDetailHtml(it){
   const t=priceAdjustmentDetailText(it);
@@ -2939,7 +2942,7 @@ function registerReceiptHtml(order,shop,points,copyLabel){
   const granted=points?Number(points.granted||0):Number(o.pointsGranted||0);
   const memberLines=o.memberNumber?`<div class="rrSep"></div><div>会員番号：${esc(o.memberNumber)}</div>${Number(o.pointsOnlyPoints||0)>0?`<div>ポイント限定商品の交換：${pointsText(o.pointsOnlyPoints)}</div>`:''}${granted>0?`<div>付与ポイント：${granted.toLocaleString('ja-JP')}ポイント</div>`:''}${points&&points.balance!=null?`<div>ポイント残高：${Number(points.balance).toLocaleString('ja-JP')}ポイント</div>`:''}`:'';
   return `<div class="regReceipt">
-    <div class="rrShop">${s.icon?`<img src="${escAttr(s.icon)}" alt="">`:''}${esc(s.name||'カードショップ')}</div>
+    <div class="rrShop">${s.icon?`<img src="${escAttr(s.icon)}" alt="${escAttr(s.name||'カードショップ')}">`:''}${(!s.icon||s.showShopName!==false)?`<div>${esc(s.name||'カードショップ')}</div>`:''}</div>
     ${s.address?`<div class="rrMeta">${esc(s.address)}</div>`:''}
     ${s.phone?`<div class="rrMeta">電話番号：${esc(s.phone)}</div>`:''}
     ${s.invoiceNumber?`<div class="rrMeta">登録番号：${esc(s.invoiceNumber)}</div>`:''}
@@ -2950,7 +2953,6 @@ function registerReceiptHtml(order,shop,points,copyLabel){
     <table>${itemRows}</table>
     <div class="rrSep"></div>
     <table>
-      ${orderPriceAdjustmentTotal(o)!==0?`<tr><td>変更前小計</td><td class="rrNum">${yen(o.originalSubtotal||0)}</td></tr><tr><td>${orderPriceAdjustmentTotal(o)>0?'レジ値引き':'レジ価格変更'}</td><td class="rrNum">${orderPriceAdjustmentTotal(o)>0?'−':'+'}${yen(Math.abs(orderPriceAdjustmentTotal(o)))}</td></tr>`:''}
       <tr><td>小計</td><td class="rrNum">${yen(o.subtotal||0)}</td></tr>
       ${Number(o.packingFee||0)>0?`<tr><td>梱包料金</td><td class="rrNum">${yen(o.packingFee)}</td></tr>`:''}
       ${Number(o.couponDiscount||0)>0?`<tr><td>クーポン割引${o.coupon&&o.coupon.name?'（'+esc(o.coupon.name)+'）':''}</td><td class="rrNum">−${yen(o.couponDiscount)}</td></tr>`:''}
@@ -6022,8 +6024,10 @@ async function switchStaffByBarcode(raw){
     if(typeof registerHandler!=='undefined')registerHandler=r.actor?{actor:r.actor,token:r.handlerToken||''}:null;
     const text=r.switched?('担当が「'+r.actor.name+'」に切り替わりました'):('担当：'+r.actor.name+'（確認しました）');
     msg(text,1);
-    if(typeof showScanGuide==='function')showScanGuide('担当：'+r.actor.name,['店員バーコード','担当切り替え','そのまま作業'],3,
-      'いまの担当は「'+r.actor.name+'」です。権限もこの人のものになっています。そのまま作業を続けてください');
+    /* §213 担当切り替えが終わったら手順ガイドを残さない。レジ会計の途中ならレジの手順に戻す */
+    if(typeof registerLines!=='undefined'&&registerLines.length&&typeof registerScanGuide==='function')
+      registerScanGuide(4,'担当は「'+r.actor.name+'」です。支払い方法を選んで「会計（レシートを出す）」を押してください');
+    else if(typeof clearScanGuide==='function')clearScanGuide();
     /* 画面は今の場所のまま、権限だけ切り替える（レジ明細・査定入力は保持される） */
     const keepSec=(typeof currentAdminSec!=='undefined')?currentAdminSec:((typeof adminSec!=='undefined')?adminSec:null);
     try{
@@ -6794,7 +6798,7 @@ function renderInventoryCheck(){
         +'件・無い '+(bd.missingCount||0)+'件・別の場所 '+(bd.elsewhereCount||0)+'件'
         +((bd.addedCount||0)>0?'・リストに無く追加 '+bd.addedCount+'件':'')
         +((bd.countAdjustedCount||0)>0?'・実数に修正 '+bd.countAdjustedCount+'件':'')+'）',1);
-      invCheckOpen=false;loadInventory();loadInventoryBanner();
+      invCheckOpen=false;if(typeof clearScanGuide==='function')clearScanGuide();loadInventory();loadInventoryBanner(); /* §213 棚卸し確定で手順ガイドを閉じる */
     }catch(e){msg(e.message);}
   };
 }
@@ -10461,10 +10465,9 @@ async function handleScan(raw){
         :done?'レシート「'+r.code+'」の景品は交換済みです（'+done.prizeName+'）'
         :'レシート「'+r.code+'」を表示しました');
       msg('レシート '+r.code+'・合計 '+yen(r.order.total)+(win?'・当選（未交換）':''),1);
-      showScanGuide('景品交換の手順',['レシート読み取り','当選確認','景品を渡す','「交換した」'],win?3:2,
-        win?'景品「'+win.prizeName+'」を渡してから、大きな「交換した」ボタンを押してください'
-          :done?'この景品は交換済みです。次のお客様へ進んでください'
-          :'当選の表示を確認してください。未応募・はずれ・発表前の場合は交換できません');
+      if(win)showScanGuide('景品交換の手順',['レシート読み取り','当選確認','景品を渡す','「交換した」'],3,
+        '景品「'+win.prizeName+'」を渡してから、大きな「交換した」ボタンを押してください');
+      else clearScanGuide(); /* §213 交換するものが無い（交換済み・未応募・はずれ・発表前）ときは手順を残さない */
     }else if(r.type==='prize'){
       showAdminSec('aSecStoreLottery');
       const input=$('#ltRedeemCode'); if(input)input.value=r.code;
@@ -10476,10 +10479,10 @@ async function handleScan(raw){
           +(canReceiptCheck?'。続けてレシートを読み取ると同じ応募か確認できます（任意）。レシートが無くても、景品を渡したら「交換した」を押してください'
             :'。景品を渡したら「交換した」を押してください'));
       msg('景品交換：'+r.draw.prizeName+(r.draw.redeemedAt?'（交換済み）':'（未交換）'),!r.draw.redeemedAt);
-      showScanGuide('景品交換の手順',['当選バーコード','レシート確認（任意）','景品を渡す','「交換した」'],
-        r.draw.redeemedAt?4:(canReceiptCheck?2:3),
-        r.draw.redeemedAt?'この景品は交換済みです。次のお客様へ進んでください'
-          :canReceiptCheck?'レシートがあれば続けて読み取ってください。無ければ景品「'+r.draw.prizeName+'」を渡して、大きな「交換した」ボタンを押してください'
+      if(r.draw.redeemedAt)clearScanGuide(); /* §213 交換済みは手順を残さない */
+      else showScanGuide('景品交換の手順',['当選バーコード','レシート確認（任意）','景品を渡す','「交換した」'],
+        canReceiptCheck?2:3,
+        canReceiptCheck?'レシートがあれば続けて読み取ってください。無ければ景品「'+r.draw.prizeName+'」を渡して、大きな「交換した」ボタンを押してください'
           :'景品「'+r.draw.prizeName+'」を渡してから、大きな「交換した」ボタンを押してください');
     }else if(r.type==='ticket'||r.type==='entry'){
       showAdminSec('aSecStoreLottery');
@@ -10491,12 +10494,13 @@ async function handleScan(raw){
         :win?'当選しています（景品：'+d.prizeName+'）。景品を渡したら「交換した」を押してください'
         :'「'+r.code+'」の抽選状況を表示しました');
       msg(scanNoteText(),1);
-      showScanGuide('景品交換の手順',[r.type==='ticket'?'抽選番号読み取り':'応募受付番号','レシート確認（任意）','景品を渡す','「交換した」'],
-        win?(d.orderNumber?2:3):2,
-        r.type==='ticket'&&!d?'まだ応募されていません。お客様に抽選QRの画面でこの番号を入れて応募してもらってください'
-          :win&&d.orderNumber?'レシートがあれば続けて読み取ってください。無ければ景品「'+d.prizeName+'」を渡して、大きな「交換した」ボタンを押してください'
-          :win?'景品「'+d.prizeName+'」を渡してから、大きな「交換した」ボタンを押してください'
-          :'表示された結果を確認してください。はずれ・発表前・交換済みの場合は交換できません');
+      if(win)showScanGuide('景品交換の手順',[r.type==='ticket'?'抽選番号読み取り':'応募受付番号','レシート確認（任意）','景品を渡す','「交換した」'],
+        d.orderNumber?2:3,
+        d.orderNumber?'レシートがあれば続けて読み取ってください。無ければ景品「'+d.prizeName+'」を渡して、大きな「交換した」ボタンを押してください'
+          :'景品「'+d.prizeName+'」を渡してから、大きな「交換した」ボタンを押してください');
+      else if(r.type==='ticket'&&!d)showScanGuide('景品交換の手順',['抽選番号読み取り','レシート確認（任意）','景品を渡す','「交換した」'],2,
+        'まだ応募されていません。お客様に抽選QRの画面でこの番号を入れて応募してもらってください');
+      else clearScanGuide(); /* §213 はずれ・発表前・交換済みは手順を残さない */
     }else if(r.type==='coupon'){
       showAdminSec('aSecRegister');
       renderRegister();
@@ -10514,8 +10518,8 @@ async function handleScan(raw){
           registerScanGuide(registerLines.length?4:1,registerLines.length?'支払い方法を選んで「会計（レシートを出す）」を押してください':'商品を読み取って明細に入れてください');
           focusRegisterInput();
         },
-        onExpire:()=>{scanNote('60秒を過ぎたため、クーポンの読み込みは消えました。もう一度読み取ってください（使用回数は減っていません）');focusRegisterInput();},
-        onCancel:()=>{scanNote('クーポンの適用をやめました（使用回数は減っていません）');focusRegisterInput();}});
+        onExpire:()=>{scanNote('60秒を過ぎたため、クーポンの読み込みは消えました。もう一度読み取ってください（使用回数は減っていません）');if(registerLines.length)registerScanGuide(2,'明細を確認してください。クーポンはもう一度読み取れます。支払い方法を選んで会計してください');else clearScanGuide();focusRegisterInput();},
+        onCancel:()=>{scanNote('クーポンの適用をやめました（使用回数は減っていません）');if(registerLines.length)registerScanGuide(2,'明細を確認してください。支払い方法を選んで会計してください');else clearScanGuide();focusRegisterInput();}});
     }else if(r.type==='member'){
       if(registerLines.length||currentAdminSec==='aSecRegister'){
         /* 会計中の会員証はポイント用に紐付けて、支払い画面に留まる */
@@ -10980,33 +10984,33 @@ function renderRegister(){
       const calc=registerPriceAdjustmentCalc(l.originalUnitPrice,type,Number(value));
       const preview=calc.error
         ? '<span class="err">'+esc(calc.error)+'</span>'
-        : '通常 '+yen(l.originalUnitPrice)+' → <b>'+yen(calc.unitPrice)+'</b>（'+l.qty+'点で '+yen(calc.unitPrice*l.qty)
-          +(calc.discountPerUnit!==0?'・'+(calc.discountPerUnit>0?'−':'+')+yen(Math.abs(calc.discountPerUnit*l.qty)):'・変更なし')+'）';
-      const unitLabel=type==='unit'?'円（変更後の単価）':(type==='yen'?'円引き（1点あたり）':'％引き');
-      return `<tr><td colspan="5"><div class="regPriceEditor" data-reg-price-editor="${i}">
-        <h4>値段を変える：${esc(l.name)}（通常 ${yen(l.originalUnitPrice)}${l.taxMode==='excl'?'・税別':''}）</h4>
+        : yen(l.originalUnitPrice)+' → <b>'+yen(calc.unitPrice)+'</b>'
+          +(calc.discountPerUnit!==0?'（'+(calc.discountPerUnit>0?'−':'+')+yen(Math.abs(calc.discountPerUnit))+(l.qty>1?'×'+l.qty+'点':'')+'）':'（変更なし）');
+      const unitLabel=type==='percent'?'％引き':(type==='yen'?'円引き':'円にする');
+      /* §214 方法・入力・確定・プレビューを横並びの1〜2行にまとめる（見出し行は出さない） */
+      return `<tr><td colspan="5"><div class="regPriceEditor" data-reg-price-editor="${i}"><div class="regPriceRow">
         <div class="regPriceModes">
-          <button type="button" class="btn${type==='unit'?' on':''}" data-reg-price-mode="unit">単価にする</button>
-          <button type="button" class="btn${type==='yen'?' on':''}" data-reg-price-mode="yen">○円引き</button>
-          <button type="button" class="btn${type==='percent'?' on':''}" data-reg-price-mode="percent">○％引き</button>
+          <button type="button" class="btn${type==='unit'?' on':''}" data-reg-price-mode="unit">単価</button>
+          <button type="button" class="btn${type==='yen'?' on':''}" data-reg-price-mode="yen">円引き</button>
+          <button type="button" class="btn${type==='percent'?' on':''}" data-reg-price-mode="percent">％引き</button>
         </div>
-        ${type==='percent'?'<div class="regQuickPercents">'+[5,10,20,30,50].map(v=>`<button type="button" class="btn" data-reg-price-quick="${v}">${v}%</button>`).join('')+'</div>':''}
-        <div class="regPriceInputRow"><input type="number" inputmode="numeric" min="0" step="1" value="${escAttr(value)}" data-reg-price-value="${i}" aria-label="価格変更の入力"><span class="regPriceUnit">${unitLabel}</span></div>
-        <div class="regPricePreview">${preview}</div>
-        <div class="regPriceActions">
-          <button type="button" class="btn primary" data-reg-price-apply="${i}">この値段にする</button>
-          ${l.priceAdjustment?`<button type="button" class="btn" data-reg-price-clear="${i}">元に戻す</button>`:''}
-          <button type="button" class="btn" data-reg-price-close="${i}">閉じる</button>
-        </div>
-      </div></td></tr>`;
+        <div class="regPriceInputRow"><input type="number" inputmode="numeric" min="0" step="1" value="${escAttr(value)}" data-reg-price-value="${i}" aria-label="価格変更の入力（${unitLabel}）"><span class="regPriceUnit">${unitLabel}</span></div>
+        <button type="button" class="btn primary" data-reg-price-apply="${i}">決定</button>
+        ${l.priceAdjustment?`<button type="button" class="btn" data-reg-price-clear="${i}">元に戻す</button>`:''}
+        <button type="button" class="btn" data-reg-price-close="${i}" aria-label="閉じる">✕</button>
+        <span class="regPricePreview">${preview}</span>
+        ${type==='percent'?'<span class="regQuickPercents">'+[5,10,20,30,50].map(v=>`<button type="button" class="btn" data-reg-price-quick="${v}">${v}%</button>`).join('')+'</span>':''}
+      </div></div></td></tr>`;
     };
     linesBox.innerHTML='<table class="regLines"><tr><th>商品</th><th class="regNum">単価</th><th class="regNum">数量</th><th class="regNum">金額</th><th></th></tr>'+
       registerLines.map((l,i)=>{
         const priceCell=l.pointsOnly?pointsText(l.requiredPoints)
-          : `${l.priceAdjustment?'<span class="regOrigPrice">'+yen(l.originalUnitPrice)+'</span><br>':''}<b>${yen(l.unitPrice)}</b>${l.priceAdjustment?'<br><span class="regAdjLabel">'+esc(priceAdjustmentLabel(l))+'</span>':''}`
+          : (l.priceAdjustment
+              ? '<span class="regPriceChanged">通常<span class="regOrigPrice">'+yen(l.originalUnitPrice)+'</span>→<b>'+yen(l.unitPrice)+'</b> <span class="regAdjLabel">'+esc(priceAdjustmentLabel(l))+'</span></span>'
+              : '<b>'+yen(l.unitPrice)+'</b>')
             +(canPrice?`<br><button type="button" class="btn regPriceBtn" data-reg-price-edit="${i}">値段変更</button>`
               :(l.priceAdjustment?`<br><button type="button" class="btn regPriceBtn" data-reg-price-clear="${i}">元に戻す</button>`:''));
-        return `<tr${!l.amountOnly&&l.qty>l.stock?' class="regOver"':''}><td><b>${esc(l.name)}</b><br><span class="productBarcode">${esc(l.barcode)}</span>${l.pointsOnly?'（ポイント限定）':(l.taxMode==='excl'?'（税別）':'')}<br><span class="mut">${l.amountOnly?'金額バーコード（在庫なし）':'在庫 '+l.stock+' 点'+(l.qty>l.stock?'（在庫不足）':'')}</span></td><td class="regNum">${priceCell}</td><td class="regNum"><input class="regQty" type="number" min="1" max="999" step="1" value="${l.qty}" data-reg-qty="${i}"></td><td class="regNum">${l.pointsOnly?pointsText(Number(l.requiredPoints||0)*l.qty):yen(l.unitPrice*l.qty)}</td><td><button type="button" class="btn" data-reg-del="${i}">削除</button></td></tr>`
+        return `<tr${!l.amountOnly&&l.qty>l.stock?' class="regOver"':''}><td><b>${esc(l.name)}</b>${l.pointsOnly?'（ポイント限定）':(l.taxMode==='excl'?'（税別）':'')}<br><span class="mut">${esc(l.barcode)}・${l.amountOnly?'金額バーコード（在庫なし）':'在庫 '+l.stock+' 点'+(l.qty>l.stock?'（在庫不足）':'')}</span></td><td class="regNum">${priceCell}</td><td class="regNum"><input class="regQty" type="number" min="1" max="999" step="1" value="${l.qty}" data-reg-qty="${i}"></td><td class="regNum">${l.pointsOnly?pointsText(Number(l.requiredPoints||0)*l.qty):yen(l.unitPrice*l.qty)}</td><td><button type="button" class="btn" data-reg-del="${i}">削除</button></td></tr>`
           +priceEditorHtml(l,i);
       }).join('')+'</table>'
       +(!canPrice?'<p class="mut">値段の変更は「価格変更・値下げ」権限のあるスタッフだけできます。</p>':'');
@@ -11064,8 +11068,8 @@ function renderRegister(){
         const box=inp.closest('.regPriceEditor');
         const prev=box?box.querySelector('.regPricePreview'):null;
         if(prev)prev.innerHTML=calc.error?'<span class="err">'+esc(calc.error)+'</span>'
-          :'通常 '+yen(l.originalUnitPrice)+' → <b>'+yen(calc.unitPrice)+'</b>（'+l.qty+'点で '+yen(calc.unitPrice*l.qty)
-            +(calc.discountPerUnit!==0?'・'+(calc.discountPerUnit>0?'−':'+')+yen(Math.abs(calc.discountPerUnit*l.qty)):'・変更なし')+'）';
+          :yen(l.originalUnitPrice)+' → <b>'+yen(calc.unitPrice)+'</b>'
+            +(calc.discountPerUnit!==0?'（'+(calc.discountPerUnit>0?'−':'+')+yen(Math.abs(calc.discountPerUnit))+(l.qty>1?'×'+l.qty+'点':'')+'）':'（変更なし）');
       });
       inp.addEventListener('keydown',e=>{
         if(e.key!=='Enter'||e.isComposing)return;
@@ -11122,27 +11126,40 @@ function renderRegister(){
       }else pointsLine='<div>ポイント付与は現在停止中です</div>';
     }
     const poShort=t.pointsOnlyPoints>0&&(!registerMember||Number(registerMember.pointBalance||0)<t.pointsOnlyPoints);
-    totalsBox.innerHTML=`${t.priceAdjustmentTotal!==0?`<div>変更前小計：${yen(t.originalSubtotal)}</div><div>${t.priceAdjustmentTotal>0?'レジ値引き':'レジ価格変更'}：${t.priceAdjustmentTotal>0?'−':'+'}${yen(Math.abs(t.priceAdjustmentTotal))}</div>`:''}<div>小計：${yen(t.subtotal)}</div>${couponDisc>0?`<div>クーポン割引（${esc(registerCoupon.name)}）：−${yen(couponDisc)}</div>`:''}${cev&&cev.error?`<div class="err">クーポン：${esc(cev.error)}</div>`:''}${t.pointsOnlyPoints>0?`<div>ポイント限定商品の交換：${pointsText(t.pointsOnlyPoints)}${registerMember?'（残高 '+pointsText(registerMember.pointBalance||0)+'）':'（会員証の読み取りが必要です）'}</div>`:''}${poShort?'<div class="err">ポイントが不足しています</div>':''}${taxLine}${pointsLine}<div class="regGrandTotal">合計 ${yen(t.total)}</div>`;
+    totalsBox.innerHTML=`<div>小計：${yen(t.subtotal)}</div>${couponDisc>0?`<div>クーポン割引（${esc(registerCoupon.name)}）：−${yen(couponDisc)}</div>`:''}${cev&&cev.error?`<div class="err">クーポン：${esc(cev.error)}</div>`:''}${t.pointsOnlyPoints>0?`<div>ポイント限定商品の交換：${pointsText(t.pointsOnlyPoints)}${registerMember?'（残高 '+pointsText(registerMember.pointBalance||0)+'）':'（会員証の読み取りが必要です）'}</div>`:''}${poShort?'<div class="err">ポイントが不足しています</div>':''}${taxLine}${pointsLine}<div class="regGrandTotal">合計 ${yen(t.total)}</div>`;
   }
   const lastBox=$('#regLastSale');
   if(lastBox){
     lastBox.innerHTML=lastRegisterSale
-      ? `<div class="ok">会計が完了しました（${esc(lastRegisterSale.order.number)}・担当：${esc(lastRegisterSale.order.registerHandler?lastRegisterSale.order.registerHandler.name:'担当者未記録')}・合計 ${yen(lastRegisterSale.order.total)}${lastRegisterSale.points&&lastRegisterSale.points.granted>0?'・'+Number(lastRegisterSale.points.granted).toLocaleString('ja-JP')+'ポイント付与':''}）。<button type="button" class="btn" id="regReprint">レシートを再印刷</button>${cloudPrntEnabled('receipt')?'<button type="button" class="btn" id="regQueueReceipt">プリンターへ送信</button>':''}</div>`
+      ? `<div class="ok">会計が完了しました（${esc(lastRegisterSale.order.number)}・担当：${esc(lastRegisterSale.order.registerHandler?lastRegisterSale.order.registerHandler.name:'担当者未記録')}・合計 ${yen(lastRegisterSale.order.total)}${lastRegisterSale.points&&lastRegisterSale.points.granted>0?'・'+Number(lastRegisterSale.points.granted).toLocaleString('ja-JP')+'ポイント付与':''}）。<button type="button" class="btn" id="regReprint">レシートを再印刷</button>${cloudPrntEnabled('receipt')?'<button type="button" class="btn" id="regQueueReceipt">プリンターへ送信</button>':''}<div class="row" style="margin-top:6px">${receiptNameInputHtml(lastRegisterSale.order,'regReceiptName')}<button type="button" class="btn" id="regPrintInvoice">領収書を印刷（A4）</button>${cloudPrntEnabled('receipt')?'<button type="button" class="btn" id="regQueueInvoice">領収書をプリンターへ送信</button>':''}</div></div>`
       : '';
     const rb=$('#regReprint');
     if(rb)rb.onclick=()=>{printRegisterReceipt(lastRegisterSale.order,lastRegisterSale.points);focusRegisterInput();};
     const qb=$('#regQueueReceipt');
     if(qb)qb.onclick=()=>{queueOrderPrint(lastRegisterSale.order.id,'receipt');focusRegisterInput();};
+    const ib=$('#regPrintInvoice');
+    if(ib)ib.onclick=()=>{printReceipt(lastRegisterSale.order.id,'regReceiptName');};
+    const iq=$('#regQueueInvoice');
+    if(iq)iq.onclick=async()=>{
+      const el=$('#regReceiptName');
+      try{
+        const r=await api('/api/admin/cloudprnt/print-order',{method:'POST',headers:aHead(),body:JSON.stringify({orderId:lastRegisterSale.order.id,doc:'invoice',receiptName:el?el.value.trim():''})});
+        lastRegisterSale.order.receiptName=el?el.value.trim():'';
+        cloudPrntState=r; renderCloudPrnt();
+        msg('領収書をプリンターへ送信しました（'+(Number(r.count||1)>1?'お客様用＋店用控えの2枚・':'')+'印刷待ちに入りました）',1);
+      }catch(e){msg('プリンターへ送れませんでした：'+e.message);}
+      focusRegisterInput();
+    };
   }
 }
 $('#regClear').onclick=()=>{
   if(registerLines.length&&!confirm('明細をすべて消しますか？'))return;
-  registerLines=[];registerMember=null;registerCoupon=null;registerPriceEdit=null;registerHandler=null;window._registerHandlerToken='';renderRegister();scanNote('明細を消しました');focusRegisterInput();
+  registerLines=[];registerMember=null;registerCoupon=null;registerPriceEdit=null;registerHandler=null;window._registerHandlerToken='';renderRegister();clearScanGuide();scanNote('明細を消しました');focusRegisterInput();
 };
 /* 店頭レシートの印刷（80mm幅想定・A4でも可。領収書・ラベルとは印刷クラスで切り替える） */
 function printRegisterReceipt(order,points){
   const s=adminData?adminData.settings:{};
-  const shop={name:s.shopName,icon:s.shopIcon,address:s.address,phone:s.phone,invoiceNumber:s.invoiceNumber||'',thankYouMessage:s.thankYouMessage!==undefined?s.thankYouMessage:thankYouMessageText()};
+  const shop={name:s.shopName,icon:s.shopIcon,showShopName:s.registerReceiptShopNameEnabled!==false,address:s.address,phone:s.phone,invoiceNumber:s.invoiceNumber||'',thankYouMessage:s.thankYouMessage!==undefined?s.thankYouMessage:thankYouMessageText()};
   // 店頭レシートの店用控え設定が有効なときだけ2枚（初期値は無効＝1枚。会計時の自動印刷も同じ）
   const copies=s.registerReceiptStoreCopyEnabled===true?['','店用控え']:[''];
   const html=copies.map(label=>`<div class="regReceiptCopy">${registerReceiptHtml(order,shop,points||null,label)}</div>`).join('');
@@ -11159,6 +11176,7 @@ async function finishRegisterSale(order,points,extra){
   registerLines=[];registerMember=null;registerCoupon=null;registerPriceEdit=null;registerHandler=null;window._registerHandlerToken=''; /* §204 次のお客様は改めて読み取る */
   await loadAdmin('aSecRegister');
   renderRegister();
+  clearScanGuide(); /* §213 会計が終わったら手順ガイドを閉じる（レシート印刷から戻っても残らない。次の商品読み取りで改めて出る） */
   scanNote('会計が完了しました（'+order.number+'）'+(extra&&extra.drawerKickQueued?' レジを開きます。':''));
   printRegisterReceipt(order,points);
   loadPublic();
@@ -11346,7 +11364,7 @@ function adminOrderCardHtml(o,interactive){
       <button type="button" class="btn" onclick="scanTrackingNumber('${o.id}')">カメラで読み取る</button>
     </div>
     <p class="mut hidden" id="otrack-note-${o.id}" style="margin:6px 0 0" aria-live="polite"></p>`:`<p class="mut">発送メモ：${esc(o.shipMemo||'―')}${trackingLineHtml(o)}</p>`}
-    ${o.paid&&o.status!=='キャンセル'?`<div class="row" style="margin-top:6px"><button class="btn" onclick="printReceipt('${o.id}')">領収書を印刷（A4${(!adminData||!adminData.settings||adminData.settings.receiptStoreCopyEnabled!==false)?'・2枚（店用控え付き）':''}）</button>${cloudPrntEnabled('receipt')?`<button class="btn" onclick="queueOrderPrint('${o.id}','invoice')">領収書をプリンターへ送信${(!adminData||!adminData.settings||adminData.settings.receiptStoreCopyEnabled!==false)?'（2枚）':''}</button>`:''}</div>`:''}
+    ${o.paid&&o.status!=='キャンセル'?`<div class="row" style="margin-top:6px">${receiptNameInputHtml(o,'receiptName-'+o.id)}<button class="btn" onclick="printReceipt('${o.id}')">領収書を印刷（A4${(!adminData||!adminData.settings||adminData.settings.receiptStoreCopyEnabled!==false)?'・2枚（店用控え付き）':''}）</button>${cloudPrntEnabled('receipt')?`<button class="btn" onclick="queueOrderPrint('${o.id}','invoice')">領収書をプリンターへ送信${(!adminData||!adminData.settings||adminData.settings.receiptStoreCopyEnabled!==false)?'（2枚）':''}</button>`:''}</div>`:''}
     ${o.status==='完了'?`<div class="row" style="margin-top:6px"><button class="btn" onclick="printSalesRecord('${o.id}')">売上記録を印刷（A4・1枚）</button><span class="mut">${o.salesRecordPrintedAt?'売上記録印刷済み（'+fmtDate(o.salesRecordPrintedAt)+'）':'売上記録未印刷'}</span></div>`:''}
     ${adminShippingReceiptsHtml(o,interactive)}
     ${adminAdditionalChargesHtml(o)}
@@ -11476,13 +11494,39 @@ window.markAdditionalChargePaid=async chargeId=>{
     await reloadAdminKeepingPlace(orderId?'aorder-'+orderId:null); loadAdminInquiries();
   }catch(e){msg(e.message);}
 };
+/* §215 領収書の宛名：発行時に入力でき、空なら会員名・注文者名、それも無ければ「上様」。
+   入力した宛名は注文に保存され、お客様用・店用控え・再発行で同じ宛名になる */
+function receiptNameDefault(o){
+  if(o.receiptName)return o.receiptName;
+  const n=String((o.customer&&o.customer.name)||'').trim();
+  return (n&&n!=='店頭のお客様')?n:'';
+}
+function receiptNameDisplay(o){
+  return receiptNameDefault(o)||'上様';
+}
+function receiptNameInputHtml(o,inputId){
+  return `<input id="${inputId}" placeholder="領収書の宛名（空なら${receiptNameDefault(o)?esc(receiptNameDefault(o)):'上様'}）" value="${esc(o.receiptName||'')}" maxlength="100" style="flex:1;min-width:180px">`;
+}
+async function saveReceiptName(o,inputId){
+  const el=document.getElementById(inputId);
+  if(!el)return true;
+  const v=el.value.trim();
+  if(v===String(o.receiptName||''))return true;
+  try{
+    const r=await api('/api/admin/orders/'+o.id+'/receipt-name',{method:'POST',headers:aHead(),body:JSON.stringify({receiptName:v})});
+    o.receiptName=r.receiptName;
+    return true;
+  }catch(e){msg('宛名を保存できませんでした：'+e.message);return false;}
+}
 /* 領収書の印刷：支払い済み以降の注文だけが対象。印刷用エリアに領収書を組み立て、
    印刷CSS（@media print）で領収書だけが印刷される。店用控え設定（初期値有効）では
    1回の印刷でお客様用＋店用控えのA4縦2ページになる */
-window.printReceipt=id=>{
-  const o=adminData.orders.find(x=>x.id===id);
+window.printReceipt=async (id,inputId)=>{
+  const o=adminData.orders.find(x=>x.id===id)||(lastRegisterSale&&lastRegisterSale.order.id===id?lastRegisterSale.order:null);
   if(!o)return;
   if(!o.paid||o.status==='キャンセル'){msg('お支払い済みの注文のみ領収書を印刷できます');return;}
+  if(!await saveReceiptName(o,inputId||('receiptName-'+o.id)))return;
+  if(lastRegisterSale&&lastRegisterSale.order.id===id)lastRegisterSale.order.receiptName=o.receiptName;
   const s=adminData.settings||{};
   // 発行日は印刷日ではなく、支払い完了日（無い場合は注文日）を使う
   const issueSrc=o.paidAt||o.createdAt;
@@ -11505,7 +11549,7 @@ window.printReceipt=id=>{
     ${copyLabel?`<div class="r-copyLabel">（${esc(copyLabel)}）</div>`:''}
     <h1>領収書</h1>
     <div class="r-meta"><span>領収書番号：${esc(o.number)}</span><span>発行日：${esc(issueDate)}</span></div>
-    <p class="r-name">${esc(o.customer.name)} 様</p>
+    <p class="r-name">${esc(receiptNameDisplay(o))} 様</p>
     <p class="r-amount">${yen(grandTotal)} <span class="r-taxin">（税込）</span></p>
     <p>但し、お品代として（注文番号：${esc(o.number)}）<br>上記正に領収いたしました。</p>
     <table>
@@ -12294,7 +12338,7 @@ function renderAdminSettings(){
   $('#sName').value=s.shopName; renderShopIconAdmin(); $('#sHeaderDisplay').value=['logo','logoName','name'].includes(s.headerDisplay)?s.headerDisplay:'logo'; $('#sAddress').value=s.address; $('#sHours').value=s.hours;
   $('#sPhone').value=s.phone||''; $('#sInvoice').value=s.invoiceNumber||'';
   $('#sLegal').value=s.legal; $('#sThankYou').value=s.thankYouMessage||''; $('#sPackingNotice').value=s.packingNotice||''; $('#sDeliveryNotice').value=s.deliveryNotice||''; $('#sDeliveryNoticeUntil').value=s.deliveryNoticeUntil||''; $('#sShipFrom').value=s.shipFrom;
-  $('#sReceiptStoreCopy').checked=s.receiptStoreCopyEnabled!==false; $('#sRegisterReceiptStoreCopy').checked=s.registerReceiptStoreCopyEnabled===true; $('#sRankingEnabled').checked=s.rankingEnabled!==false; $('#sDeliveryTimeSlotEnabled').checked=s.deliveryTimeSlotEnabled!==false;
+  $('#sReceiptStoreCopy').checked=s.receiptStoreCopyEnabled!==false; $('#sRegisterReceiptStoreCopy').checked=s.registerReceiptStoreCopyEnabled===true; $('#sRegisterReceiptShopName').checked=s.registerReceiptShopNameEnabled!==false; $('#sRankingEnabled').checked=s.rankingEnabled!==false; $('#sDeliveryTimeSlotEnabled').checked=s.deliveryTimeSlotEnabled!==false;
   $('#sOrigin').innerHTML=adminData.prefectures.map(p=>`<option ${p===s.originPrefecture?'selected':''}>${p}</option>`).join('');
   $('#sFreeTh').value=s.freeShippingThreshold; $('#sSmallTotalTh').value=Number(s.smallDeliveryTotalQtyThreshold||0); $('#sSizeUpEnabled').checked=s.sizeUpEnabled!==false; $('#sUnpaidExpiryHours').value=Number(s.unpaidOrderExpiryHours||48); $('#sStripeFeeRate').value=(s.stripeFeeRatePercent!=null?s.stripeFeeRatePercent:3.6);
   $('#sTaxMode').value=s.taxMode==='excl'?'excl':'incl';
@@ -12502,7 +12546,7 @@ $('#sIconDel').onclick=async()=>{
 };
 $('#sSave').onclick=async()=>{
   try{
-    await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value.trim(),headerDisplay:$('#sHeaderDisplay').value,address:$('#sAddress').value,hours:$('#sHours').value,phone:$('#sPhone').value.trim(),invoiceNumber:$('#sInvoice').value.trim(),legal:$('#sLegal').value,thankYouMessage:$('#sThankYou').value,packingNotice:$('#sPackingNotice').value,deliveryNotice:$('#sDeliveryNotice').value,deliveryNoticeUntil:$('#sDeliveryNoticeUntil').value,receiptStoreCopyEnabled:$('#sReceiptStoreCopy').checked,registerReceiptStoreCopyEnabled:$('#sRegisterReceiptStoreCopy').checked,rankingEnabled:$('#sRankingEnabled').checked,deliveryTimeSlotEnabled:$('#sDeliveryTimeSlotEnabled').checked,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0),smallDeliveryTotalQtyThreshold:Number($('#sSmallTotalTh').value||0),sizeUpEnabled:$('#sSizeUpEnabled').checked,unpaidOrderExpiryHours:Number($('#sUnpaidExpiryHours').value||48),stripeFeeRatePercent:Number($('#sStripeFeeRate').value||0),taxMode:$('#sTaxMode').value,pointsEnabled:$('#sPointsEnabled').checked,pointEarnAmount:Number($('#sPointEarnAmount').value||0),pointEarnPoints:Number($('#sPointEarnPoints').value||0),onlinePointsEarnEnabled:$('#sOnlinePointsEarn').checked,onlinePointsRedeemEnabled:$('#sOnlinePointsRedeem').checked,pointRedeemMin:Number($('#sPointRedeemMin').value||0),pointRedeemMaxPercent:Number($('#sPointRedeemMaxPercent').value||0)})});
+    await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value.trim(),headerDisplay:$('#sHeaderDisplay').value,address:$('#sAddress').value,hours:$('#sHours').value,phone:$('#sPhone').value.trim(),invoiceNumber:$('#sInvoice').value.trim(),legal:$('#sLegal').value,thankYouMessage:$('#sThankYou').value,packingNotice:$('#sPackingNotice').value,deliveryNotice:$('#sDeliveryNotice').value,deliveryNoticeUntil:$('#sDeliveryNoticeUntil').value,receiptStoreCopyEnabled:$('#sReceiptStoreCopy').checked,registerReceiptStoreCopyEnabled:$('#sRegisterReceiptStoreCopy').checked,registerReceiptShopNameEnabled:$('#sRegisterReceiptShopName').checked,rankingEnabled:$('#sRankingEnabled').checked,deliveryTimeSlotEnabled:$('#sDeliveryTimeSlotEnabled').checked,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0),smallDeliveryTotalQtyThreshold:Number($('#sSmallTotalTh').value||0),sizeUpEnabled:$('#sSizeUpEnabled').checked,unpaidOrderExpiryHours:Number($('#sUnpaidExpiryHours').value||48),stripeFeeRatePercent:Number($('#sStripeFeeRate').value||0),taxMode:$('#sTaxMode').value,pointsEnabled:$('#sPointsEnabled').checked,pointEarnAmount:Number($('#sPointEarnAmount').value||0),pointEarnPoints:Number($('#sPointEarnPoints').value||0),onlinePointsEarnEnabled:$('#sOnlinePointsEarn').checked,onlinePointsRedeemEnabled:$('#sOnlinePointsRedeem').checked,pointRedeemMin:Number($('#sPointRedeemMin').value||0),pointRedeemMaxPercent:Number($('#sPointRedeemMaxPercent').value||0)})});
     msg('設定を保存しました',1); reloadAdminKeepingPlace(); loadPublic();
   }catch(e){msg(e.message);}
 };
@@ -13192,7 +13236,15 @@ $('#cloudPrntRefresh').onclick=()=>loadCloudPrnt();
 /* 注文のレシート／領収書をプリンターへ送る */
 window.queueOrderPrint=async(id,doc)=>{
   try{
-    const r=await api('/api/admin/cloudprnt/print-order',{method:'POST',headers:aHead(),body:JSON.stringify({orderId:id,doc})});
+    const body={orderId:id,doc};
+    if(doc==='invoice'){
+      const el=document.getElementById('receiptName-'+id);
+      if(el)body.receiptName=el.value.trim();
+    }
+    const r=await api('/api/admin/cloudprnt/print-order',{method:'POST',headers:aHead(),body:JSON.stringify(body)});
+    if(doc==='invoice'&&body.receiptName!==undefined&&adminData){
+      const o=adminData.orders.find(x=>x.id===id); if(o)o.receiptName=body.receiptName;
+    }
     cloudPrntState=r; renderCloudPrnt();
     msg((doc==='invoice'?'領収書':'レシート')+'をプリンターへ送信しました（'+(Number(r.count||1)>1?'お客様用＋店用控えの2枚・':'')+'印刷待ちに入りました）',1);
   }catch(e){msg('プリンターへ送れませんでした：'+e.message);}
@@ -14352,10 +14404,10 @@ window.lookupLotteryReceipt=async()=>{
       msg('景品交換：'+r.draw.prizeName+(r.draw.redeemedAt?'（交換済み）':'（未交換）'),!r.draw.redeemedAt);
       const canReceiptCheck=!r.draw.redeemedAt&&r.draw.prizeType==='item'&&!!r.draw.orderNumber;
       scanNote(canReceiptCheck?'続けてレシートを読み取ると同じ応募か確認できます（任意）。レシートが無くても交換できます':'');
-      showScanGuide('景品交換の手順',['当選バーコード','レシート確認（任意）','景品を渡す','「交換した」'],
-        r.draw.redeemedAt?4:(canReceiptCheck?2:3),
-        r.draw.redeemedAt?'この景品は交換済みです。次のお客様へ進んでください'
-          :canReceiptCheck?'レシートがあれば続けて読み取ってください。無ければ景品を渡して「交換した」を押してください'
+      if(r.draw.redeemedAt)clearScanGuide();
+      else showScanGuide('景品交換の手順',['当選バーコード','レシート確認（任意）','景品を渡す','「交換した」'],
+        canReceiptCheck?2:3,
+        canReceiptCheck?'レシートがあれば続けて読み取ってください。無ければ景品を渡して「交換した」を押してください'
           :'景品を渡してから、大きな「交換した」ボタンを押してください');
       return;
     }
@@ -14376,6 +14428,7 @@ window.exchangeReceiptPrize=async(drawId,btn)=>{
     const r=await api('/api/admin/lottery/receipt-redeem',{method:'POST',headers:aHead(),
       body:JSON.stringify({receiptNumber:receiptLotteryState.order.number,drawId})});
     renderReceiptLottery(r);
+    clearScanGuide(); /* §213 交換が終わったら手順ガイドを閉じる */
     msg('景品「'+r.draw.prizeName+'」を交換済みにしました',1);
     loadLotteryCampaigns();
   }catch(e){
@@ -14400,8 +14453,7 @@ window.exchangePrizeBarcode=async(code,btn)=>{
     renderPrizeLottery(r.draw,code);
     msg('景品「'+r.draw.prizeName+'」を交換済みにしました',1);
     scanNote('景品「'+r.draw.prizeName+'」を交換済みにしました');
-    showScanGuide('景品交換の手順',['当選バーコード','レシート確認（任意）','景品を渡す','「交換した」'],4,
-      '交換が終わりました。次のお客様へ進んでください');
+    clearScanGuide(); /* §213 交換が終わったら手順ガイドを閉じる */
     loadLotteryCampaigns();
   }catch(e){msg(e.message);if(btn)btn.disabled=false;}
 };
