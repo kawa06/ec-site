@@ -2112,8 +2112,8 @@ tr.memberExact td{background:var(--acc-soft)}
           <label>領収書・レシートの店用控え</label>
           <label style="font-weight:400"><input type="checkbox" id="sReceiptStoreCopy" style="width:auto"> 領収書は店用控えも印刷する（1回でお客様用＋店用控えの2枚。初期値は有効）</label>
           <label style="font-weight:400"><input type="checkbox" id="sRegisterReceiptStoreCopy" style="width:auto"> 店頭レジレシートも店用控えを印刷する（会計時・再印刷・プリンター送信。初期値は無効＝1枚）</label>
-          <label style="font-weight:400"><input type="checkbox" id="sRegisterReceiptShopName" style="width:auto"> 店頭レシートに店名を出す（初期値は有効＝ロゴ＋店名。外すとロゴだけになります）</label>
-          <p class="mut">領収書はA4印刷でもプリンター送信でも、1回で2枚出ます（2枚目に「店用控え」と印字）。店頭レシートは会計を止めないため初期値は1枚で、必要な場合だけ有効にしてください。ロゴの中に店名が入っていて重なる場合は「店頭レシートに店名を出す」のチェックを外してください。ロゴが未設定の店では、チェックを外しても店名が出ます。</p>
+          <label>店頭レシートの上部</label><select id="sRegisterReceiptDisplay"><option value="logo">ロゴだけ（通常）</option><option value="logoName">ロゴ＋店名</option><option value="none">何も出さない（ロゴも店名も消える）</option></select>
+          <p class="mut">領収書はA4印刷でもプリンター送信でも、1回で2枚出ます（2枚目に「店用控え」と印字）。店頭レシートは会計を止めないため初期値は1枚で、必要な場合だけ有効にしてください。店頭レシートの上部は通常ロゴだけで、「何も出さない」を選ぶとロゴも店名も消えます。ロゴが未設定の店では、「ロゴだけ」「ロゴ＋店名」のとき店名が出ます。</p>
           <label>配送希望時間帯</label>
           <label style="font-weight:400"><input type="checkbox" id="sDeliveryTimeSlotEnabled" style="width:auto"> 配送希望時間帯を受け付ける（初期値は有効）</label>
           <p class="mut">注文画面で、お客様が希望時間帯（午前中／14〜16時／16〜18時／18〜20時／19〜21時）を選べるようになります。日付の指定はありません。対象は宅配便・ゆうパック等の地域別配送のみで、店頭受取・ネコポス／クリックポスト／レターパック等では表示されません。画面には「ご希望に添えない場合があります」と案内します。</p>
@@ -2942,7 +2942,7 @@ function registerReceiptHtml(order,shop,points,copyLabel){
   const granted=points?Number(points.granted||0):Number(o.pointsGranted||0);
   const memberLines=o.memberNumber?`<div class="rrSep"></div><div>会員番号：${esc(o.memberNumber)}</div>${Number(o.pointsOnlyPoints||0)>0?`<div>ポイント限定商品の交換：${pointsText(o.pointsOnlyPoints)}</div>`:''}${granted>0?`<div>付与ポイント：${granted.toLocaleString('ja-JP')}ポイント</div>`:''}${points&&points.balance!=null?`<div>ポイント残高：${Number(points.balance).toLocaleString('ja-JP')}ポイント</div>`:''}`:'';
   return `<div class="regReceipt">
-    <div class="rrShop">${s.icon?`<img src="${escAttr(s.icon)}" alt="${escAttr(s.name||'カードショップ')}">`:''}${(!s.icon||s.showShopName!==false)?`<div>${esc(s.name||'カードショップ')}</div>`:''}</div>
+    <div class="rrShop">${(()=>{const mode=['logo','logoName','none'].includes(s.display)?s.display:'logo';const showLogo=!!s.icon&&mode!=='none';const showName=mode==='logoName'||(mode==='logo'&&!s.icon);return `${showLogo?`<img src="${escAttr(s.icon)}" alt="${escAttr(s.name||'カードショップ')}">`:''}${showName?`<div>${esc(s.name||'カードショップ')}</div>`:''}`;})()}</div>
     ${s.address?`<div class="rrMeta">${esc(s.address)}</div>`:''}
     ${s.phone?`<div class="rrMeta">電話番号：${esc(s.phone)}</div>`:''}
     ${s.invoiceNumber?`<div class="rrMeta">登録番号：${esc(s.invoiceNumber)}</div>`:''}
@@ -11159,7 +11159,7 @@ $('#regClear').onclick=()=>{
 /* 店頭レシートの印刷（80mm幅想定・A4でも可。領収書・ラベルとは印刷クラスで切り替える） */
 function printRegisterReceipt(order,points){
   const s=adminData?adminData.settings:{};
-  const shop={name:s.shopName,icon:s.shopIcon,showShopName:s.registerReceiptShopNameEnabled!==false,address:s.address,phone:s.phone,invoiceNumber:s.invoiceNumber||'',thankYouMessage:s.thankYouMessage!==undefined?s.thankYouMessage:thankYouMessageText()};
+  const shop={name:s.shopName,icon:s.shopIcon,display:['logo','logoName','none'].includes(s.registerReceiptDisplay)?s.registerReceiptDisplay:'logo',address:s.address,phone:s.phone,invoiceNumber:s.invoiceNumber||'',thankYouMessage:s.thankYouMessage!==undefined?s.thankYouMessage:thankYouMessageText()};
   // 店頭レシートの店用控え設定が有効なときだけ2枚（初期値は無効＝1枚。会計時の自動印刷も同じ）
   const copies=s.registerReceiptStoreCopyEnabled===true?['','店用控え']:[''];
   const html=copies.map(label=>`<div class="regReceiptCopy">${registerReceiptHtml(order,shop,points||null,label)}</div>`).join('');
@@ -11502,7 +11502,9 @@ function receiptNameDefault(o){
   return (n&&n!=='店頭のお客様')?n:'';
 }
 function receiptNameDisplay(o){
-  return receiptNameDefault(o)||'上様';
+  const name=String(receiptNameDefault(o)||'').trim()||'上様';
+  /* 「上様」や既に「様」「御中」が付いた宛名には「様」を付け足さない */
+  return /(様|御中)$/.test(name)?name:name+' 様';
 }
 function receiptNameInputHtml(o,inputId){
   return `<input id="${inputId}" placeholder="領収書の宛名（空なら${receiptNameDefault(o)?esc(receiptNameDefault(o)):'上様'}）" value="${esc(o.receiptName||'')}" maxlength="100" style="flex:1;min-width:180px">`;
@@ -11549,7 +11551,7 @@ window.printReceipt=async (id,inputId)=>{
     ${copyLabel?`<div class="r-copyLabel">（${esc(copyLabel)}）</div>`:''}
     <h1>領収書</h1>
     <div class="r-meta"><span>領収書番号：${esc(o.number)}</span><span>発行日：${esc(issueDate)}</span></div>
-    <p class="r-name">${esc(receiptNameDisplay(o))} 様</p>
+    <p class="r-name">${esc(receiptNameDisplay(o))}</p>
     <p class="r-amount">${yen(grandTotal)} <span class="r-taxin">（税込）</span></p>
     <p>但し、お品代として（注文番号：${esc(o.number)}）<br>上記正に領収いたしました。</p>
     <table>
@@ -12338,7 +12340,7 @@ function renderAdminSettings(){
   $('#sName').value=s.shopName; renderShopIconAdmin(); $('#sHeaderDisplay').value=['logo','logoName','name'].includes(s.headerDisplay)?s.headerDisplay:'logo'; $('#sAddress').value=s.address; $('#sHours').value=s.hours;
   $('#sPhone').value=s.phone||''; $('#sInvoice').value=s.invoiceNumber||'';
   $('#sLegal').value=s.legal; $('#sThankYou').value=s.thankYouMessage||''; $('#sPackingNotice').value=s.packingNotice||''; $('#sDeliveryNotice').value=s.deliveryNotice||''; $('#sDeliveryNoticeUntil').value=s.deliveryNoticeUntil||''; $('#sShipFrom').value=s.shipFrom;
-  $('#sReceiptStoreCopy').checked=s.receiptStoreCopyEnabled!==false; $('#sRegisterReceiptStoreCopy').checked=s.registerReceiptStoreCopyEnabled===true; $('#sRegisterReceiptShopName').checked=s.registerReceiptShopNameEnabled!==false; $('#sRankingEnabled').checked=s.rankingEnabled!==false; $('#sDeliveryTimeSlotEnabled').checked=s.deliveryTimeSlotEnabled!==false;
+  $('#sReceiptStoreCopy').checked=s.receiptStoreCopyEnabled!==false; $('#sRegisterReceiptStoreCopy').checked=s.registerReceiptStoreCopyEnabled===true; $('#sRegisterReceiptDisplay').value=['logo','logoName','none'].includes(s.registerReceiptDisplay)?s.registerReceiptDisplay:'logo'; $('#sRankingEnabled').checked=s.rankingEnabled!==false; $('#sDeliveryTimeSlotEnabled').checked=s.deliveryTimeSlotEnabled!==false;
   $('#sOrigin').innerHTML=adminData.prefectures.map(p=>`<option ${p===s.originPrefecture?'selected':''}>${p}</option>`).join('');
   $('#sFreeTh').value=s.freeShippingThreshold; $('#sSmallTotalTh').value=Number(s.smallDeliveryTotalQtyThreshold||0); $('#sSizeUpEnabled').checked=s.sizeUpEnabled!==false; $('#sUnpaidExpiryHours').value=Number(s.unpaidOrderExpiryHours||48); $('#sStripeFeeRate').value=(s.stripeFeeRatePercent!=null?s.stripeFeeRatePercent:3.6);
   $('#sTaxMode').value=s.taxMode==='excl'?'excl':'incl';
@@ -12546,7 +12548,7 @@ $('#sIconDel').onclick=async()=>{
 };
 $('#sSave').onclick=async()=>{
   try{
-    await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value.trim(),headerDisplay:$('#sHeaderDisplay').value,address:$('#sAddress').value,hours:$('#sHours').value,phone:$('#sPhone').value.trim(),invoiceNumber:$('#sInvoice').value.trim(),legal:$('#sLegal').value,thankYouMessage:$('#sThankYou').value,packingNotice:$('#sPackingNotice').value,deliveryNotice:$('#sDeliveryNotice').value,deliveryNoticeUntil:$('#sDeliveryNoticeUntil').value,receiptStoreCopyEnabled:$('#sReceiptStoreCopy').checked,registerReceiptStoreCopyEnabled:$('#sRegisterReceiptStoreCopy').checked,registerReceiptShopNameEnabled:$('#sRegisterReceiptShopName').checked,rankingEnabled:$('#sRankingEnabled').checked,deliveryTimeSlotEnabled:$('#sDeliveryTimeSlotEnabled').checked,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0),smallDeliveryTotalQtyThreshold:Number($('#sSmallTotalTh').value||0),sizeUpEnabled:$('#sSizeUpEnabled').checked,unpaidOrderExpiryHours:Number($('#sUnpaidExpiryHours').value||48),stripeFeeRatePercent:Number($('#sStripeFeeRate').value||0),taxMode:$('#sTaxMode').value,pointsEnabled:$('#sPointsEnabled').checked,pointEarnAmount:Number($('#sPointEarnAmount').value||0),pointEarnPoints:Number($('#sPointEarnPoints').value||0),onlinePointsEarnEnabled:$('#sOnlinePointsEarn').checked,onlinePointsRedeemEnabled:$('#sOnlinePointsRedeem').checked,pointRedeemMin:Number($('#sPointRedeemMin').value||0),pointRedeemMaxPercent:Number($('#sPointRedeemMaxPercent').value||0)})});
+    await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value.trim(),headerDisplay:$('#sHeaderDisplay').value,address:$('#sAddress').value,hours:$('#sHours').value,phone:$('#sPhone').value.trim(),invoiceNumber:$('#sInvoice').value.trim(),legal:$('#sLegal').value,thankYouMessage:$('#sThankYou').value,packingNotice:$('#sPackingNotice').value,deliveryNotice:$('#sDeliveryNotice').value,deliveryNoticeUntil:$('#sDeliveryNoticeUntil').value,receiptStoreCopyEnabled:$('#sReceiptStoreCopy').checked,registerReceiptStoreCopyEnabled:$('#sRegisterReceiptStoreCopy').checked,registerReceiptDisplay:$('#sRegisterReceiptDisplay').value,rankingEnabled:$('#sRankingEnabled').checked,deliveryTimeSlotEnabled:$('#sDeliveryTimeSlotEnabled').checked,shipFrom:$('#sShipFrom').value,originPrefecture:$('#sOrigin').value,freeShippingThreshold:Number($('#sFreeTh').value||0),smallDeliveryTotalQtyThreshold:Number($('#sSmallTotalTh').value||0),sizeUpEnabled:$('#sSizeUpEnabled').checked,unpaidOrderExpiryHours:Number($('#sUnpaidExpiryHours').value||48),stripeFeeRatePercent:Number($('#sStripeFeeRate').value||0),taxMode:$('#sTaxMode').value,pointsEnabled:$('#sPointsEnabled').checked,pointEarnAmount:Number($('#sPointEarnAmount').value||0),pointEarnPoints:Number($('#sPointEarnPoints').value||0),onlinePointsEarnEnabled:$('#sOnlinePointsEarn').checked,onlinePointsRedeemEnabled:$('#sOnlinePointsRedeem').checked,pointRedeemMin:Number($('#sPointRedeemMin').value||0),pointRedeemMaxPercent:Number($('#sPointRedeemMaxPercent').value||0)})});
     msg('設定を保存しました',1); reloadAdminKeepingPlace(); loadPublic();
   }catch(e){msg(e.message);}
 };
