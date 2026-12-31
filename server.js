@@ -933,7 +933,9 @@ function defaultDB() {
     inventoryRecords: [], // §195 棚卸し記録（年ごとの期首・期末在庫額・仕入合計・内訳。オーナーのみ・公開APIに出さない）
     tradeSales: [], // §196 取引先販売記録（横流し先の店名・許可番号・品目・数量・金額。オーナーのみ・公開APIに出さない）
     tradeShops: [], // §196改良 取引先の店の登録（店名・許可番号・備考。オーナーのみ・公開APIに出さない）
-    shelves: [], // §198 保管場所の登録（棚・ケースとそのバーコード。管理のみ・公開APIに出さない）
+    shelves: [], // §198 保管場所の登録（棚・ケースとそのバーコード＋専用区分category・メモnote。管理のみ・公開APIに出さない）
+    payroll: { rates: {}, shifts: [], paidMonths: {}, roles: [], staffRoles: {}, holidays: { added: [], removed: [] }, nightPremium: { enabled: false, percent: 25 }, payday: { closingDay: 0, payDay: 25, payMonthOffset: 1 }, bankAccounts: {}, bonuses: [] }, // スタッフ給料管理＋打刻（役職×平日/土日/祝日時給・深夜割増。オーナーのみ。公開API・overviewに出さない）
+    shiftSchedule: [], // シフト予定（ログイン済み全員が閲覧可・給料額は含めない。公開APIに出さない）
     coupons: [], couponUsages: [], // クーポン（バーコードK…）と使用履歴（§163。公開APIには出さない）
     lotteryCampaigns: [], lotteryDraws: [], lotteryTickets: [], // 店頭抽選キャンペーン・応募履歴・ランダム発行番号（§164・§165）
     labelHistory: [], // ラベル印刷記録の変更履歴（「一つ戻る」用・直近20件。店舗管理のみ）
@@ -1913,6 +1915,8 @@ function staffForbidden(method,path,actor){
   if(method==='DELETE') return true;
   if(/^\/api\/admin\/(owner-barcode|staff-barcode\/settings)$/.test(path)) return true; /* §204 発行・設定はオーナーのみ（切替だけ全員可） */ /* 削除系はすべてオーナーのみ */
   if(/^\/api\/admin\/(staff|change-password|transfer-reset|duplicate-reset|clone-reset|selective-delete|maintenance|security|inventory|trade-sales|sales-copy|tax-summary)(\/|$)/.test(path)) return true; /* §195 棚卸し・§196 取引先販売・§200 売上コピー・§206 確定申告用まとめはオーナーのみ */
+  /* 給料管理はオーナーのみ（本人にも見せない）。打刻・その場取消だけはログイン済みスタッフも可 */
+  if(/^\/api\/admin\/payroll(\/|$)/.test(path)) return !/^\/api\/admin\/payroll\/punch(\/undo)?$/.test(path);
   if(/^\/(api\/admin)\/(settings|rank-tiers|shop-icon)(\/|$)/.test(path)&&method!=='GET') return true;
   if(/^\/api\/admin\/(email|link|stripe|square|payment|cloudprnt|cash-register)(\/|$)/.test(path)){
     /* 日常業務（印刷・レジ開く・金種記録・連携在庫の公開切替）は可、設定・キーは不可 */
@@ -5871,7 +5875,7 @@ function linkAdminView() {
   };
 }
 const LINK_MEMBER_TYPES = ['activity', 'points', 'profile', 'withdrawn', 'member-upsert'];
-const LINK_INVENTORY_TYPES = ['inventory-in', 'inventory-reversal', 'inventory-reduce', 'stock-update'];
+const LINK_INVENTORY_TYPES = ['inventory-in', 'inventory-reversal', 'inventory-reduce', 'stock-update', 'inventory-shelf'];
 function linkTypeEnabled(type) {
   const L = linkSettings();
   if (LINK_MEMBER_TYPES.includes(type)) return L.memberEnabled;
@@ -6626,6 +6630,16 @@ function linkPushStock(prod) {
 function handleLinkInventoryEvent(type, payload) {
   if (type === 'stock-update') throw new Error('販売サイトは在庫状況の受信に対応していません');
   const linkKey = String(payload.linkKey || '').slice(0, 200);
+  if (type === 'inventory-shelf') {
+    /* 買取側で棚（保管場所）を決めた／変えた通知。商品の保管場所を shelfName にし、
+       同名の棚登録が無ければ専用区分つきで新規作成してバーコードも発行する。
+       shelfName が空なら保管場所を外す。商品が無ければエラーにせず applied:false */
+    if (!linkKey) throw new Error('在庫連携データが不正です');
+    const prod0 = db.products.find((p) => p.linkKey === linkKey);
+    if (!prod0) return { applied: false, reason: '連携商品が見つかりません' };
+    applyLinkedShelf(prod0, payload.shelfName, payload.shelfCategory);
+    return { applied: true, productId: prod0.id, storageLocation: prod0.storageLocation || '', storageShelfId: prod0.storageShelfId || '' };
+  }
   const qty = Number(payload.qty);
   if (!linkKey || !Number.isInteger(qty) || qty < 1 || qty > 9999) throw new Error('在庫連携データが不正です');
   let prod = db.products.find((p) => p.linkKey === linkKey);
@@ -6689,6 +6703,9 @@ function handleLinkInventoryEvent(type, payload) {
     if (!prod.priceSet) prod.suggestedPrice = Math.round((prod.costPrice || 0) * linkSettings().markupPercent / 100);
     // 画像・価格・公開状態は上書きしない
   }
+  /* 買取側で決めた棚（保管場所）があれば反映する（新規・既存への在庫追加とも）。
+     shelfName 未指定のときは今の保管場所を壊さない */
+  if (payload.shelfName !== undefined) applyLinkedShelf(prod, payload.shelfName, payload.shelfCategory);
   linkPushStock(prod);
   return { applied: true, productId: prod.id, stock: prod.stock, draft: !!prod.linkDraft, priceSet: !!prod.priceSet };
 }
@@ -9517,6 +9534,1011 @@ route('DELETE', '/api/admin/staff/:id', async (req, res, p) => {
   saveDB();
   send(res, 200, { ok: true, deleted: { id: st.id, name: st.name } });
 });
+/* ---- スタッフ給料管理＋打刻＋シフト管理 ----
+   給料はオーナーのみ閲覧・変更（本人にも見せない）。打刻は専用画面で
+   店員バーコードを読み取り、状態（未出勤／出勤中／休憩中）に応じた大きな
+   選択肢を押して確定する2段階。レジ等での店員バーコードは従来どおり
+   担当確認・切替（§204/§218）だけで、打刻にはならない。
+   税金・社会保険・手取りの計算はしない（基本給＋手当−控除まで）。
+   シフト予定はログイン済み全員が見られるが、給料額・時給は含めない。
+   予定の作成・編集・削除はオーナーのみ。スタッフは自分の希望休と
+   メモだけ追加・編集・削除できる */
+function ensurePayroll() {
+  if (!db.payroll || typeof db.payroll !== 'object' || Array.isArray(db.payroll)) db.payroll = { rates: {}, shifts: [], paidMonths: {} };
+  if (!db.payroll.rates || typeof db.payroll.rates !== 'object' || Array.isArray(db.payroll.rates)) db.payroll.rates = {};
+  if (!Array.isArray(db.payroll.shifts)) db.payroll.shifts = [];
+  if (!db.payroll.paidMonths || typeof db.payroll.paidMonths !== 'object' || Array.isArray(db.payroll.paidMonths)) db.payroll.paidMonths = {};
+  if (!Array.isArray(db.payroll.roles)) db.payroll.roles = [];
+  if (!db.payroll.staffRoles || typeof db.payroll.staffRoles !== 'object' || Array.isArray(db.payroll.staffRoles)) db.payroll.staffRoles = {};
+  if (!db.payroll.holidays || typeof db.payroll.holidays !== 'object') db.payroll.holidays = { added: [], removed: [] };
+  if (!Array.isArray(db.payroll.holidays.added)) db.payroll.holidays.added = [];
+  if (!Array.isArray(db.payroll.holidays.removed)) db.payroll.holidays.removed = [];
+  if (!db.payroll.nightPremium || typeof db.payroll.nightPremium !== 'object') db.payroll.nightPremium = { enabled: false, percent: 25 };
+  if (typeof db.payroll.nightPremium.enabled !== 'boolean') db.payroll.nightPremium.enabled = false;
+  if (!Number.isFinite(Number(db.payroll.nightPremium.percent))) db.payroll.nightPremium.percent = 25;
+  if (!db.payroll.payday || typeof db.payroll.payday !== 'object') db.payroll.payday = { closingDay: 0, payDay: 25, payMonthOffset: 1 };
+  if (!Number.isInteger(db.payroll.payday.closingDay) || db.payroll.payday.closingDay < 0 || db.payroll.payday.closingDay > 28) db.payroll.payday.closingDay = 0;
+  if (!Number.isInteger(db.payroll.payday.payDay) || db.payroll.payday.payDay < 0 || db.payroll.payday.payDay > 28) db.payroll.payday.payDay = 25;
+  if (![0, 1].includes(db.payroll.payday.payMonthOffset)) db.payroll.payday.payMonthOffset = 1;
+  if (!db.payroll.bankAccounts || typeof db.payroll.bankAccounts !== 'object' || Array.isArray(db.payroll.bankAccounts)) db.payroll.bankAccounts = {};
+  if (!Array.isArray(db.payroll.bonuses)) db.payroll.bonuses = [];
+  /* 役職の初期候補：初めて開いたときだけ時給0円で並べる。
+     一度全部消したら勝手に復活しない（rolesInitialized で覚える） */
+  if (db.payroll.roles.length > 0) db.payroll.rolesInitialized = true;
+  else if (!db.payroll.rolesInitialized) {
+    db.payroll.roles = ['店長', '副店長', '社員', 'アルバイト', 'パート', '研修中']
+      .map((name) => ({ id: uid(), name, weekday: 0, weekend: 0, holiday: 0 }));
+    db.payroll.rolesInitialized = true;
+  }
+  return db.payroll;
+}
+function ensureShiftSchedule() {
+  if (!Array.isArray(db.shiftSchedule)) db.shiftSchedule = [];
+  return db.shiftSchedule;
+}
+function payrollPeople() {
+  return [{ id: 'owner', name: ownerDisplayName(), surname: ownerSurname() || 'オーナー', givenName: ownerGivenName(), enabled: true, role: 'owner' },
+    ...ensureStaffAccounts().map((s) => ({ id: s.id, name: s.name, surname: staffSurnameOf(s) || s.name, givenName: staffGivenNameOf(s), enabled: s.enabled !== false, role: 'staff' }))];
+}
+function payrollPersonName(staffId, fallback) {
+  const p = payrollPeople().find((x) => x.id === staffId);
+  return p ? p.name : String(fallback || '');
+}
+function payrollMonthOf(raw) {
+  const m = String(raw || '').trim();
+  if (/^\d{4}-(0[1-9]|1[0-2])$/.test(m)) return m;
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit' }).format(new Date());
+}
+function payrollTimeToMinutes(t) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(t || '').trim());
+  if (!m) return null;
+  const h = Number(m[1]), min = Number(m[2]);
+  if (h > 23 || min > 59) return null;
+  return h * 60 + min;
+}
+function payrollValidTime(t) { return payrollTimeToMinutes(t) !== null; }
+function payrollValidDate(d) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(d || ''))) return false;
+  const dt = new Date(String(d) + 'T00:00:00Z');
+  return !Number.isNaN(dt.getTime()) && dt.toISOString().slice(0, 10) === d;
+}
+/* ---- 日本の祝日判定（年ごとに計算） ----
+   固定祝日・ハッピーマンデー・春分/秋分（近似式）・振替休日・国民の休日。
+   手動追加（holidays.added）と除外（holidays.removed）で上書きできる */
+function jpHolidayMap(year) {
+  const map = new Map();
+  const pad = (n) => String(n).padStart(2, '0');
+  const key = (m, d) => year + '-' + pad(m) + '-' + pad(d);
+  const fixed = [[1,1,'元日'],[2,11,'建国記念の日'],[2,23,'天皇誕生日'],[4,29,'昭和の日'],
+    [5,3,'憲法記念日'],[5,4,'みどりの日'],[5,5,'こどもの日'],[8,11,'山の日'],
+    [11,3,'文化の日'],[11,23,'勤労感謝の日']];
+  for (const [m, d, name] of fixed) map.set(key(m, d), name);
+  const nthMonday = (month, n, name) => {
+    const first = new Date(Date.UTC(year, month - 1, 1));
+    const offset = (8 - first.getUTCDay()) % 7; /* 月曜=1 までの日数 */
+    map.set(key(month, 1 + offset + (n - 1) * 7), name);
+  };
+  nthMonday(1, 2, '成人の日'); nthMonday(7, 3, '海の日');
+  nthMonday(9, 3, '敬老の日'); nthMonday(10, 2, 'スポーツの日');
+  const y = year - 1980;
+  const springDay = Math.floor(20.8431 + 0.242194 * y - Math.floor(y / 4));
+  const autumnDay = Math.floor(23.2488 + 0.242194 * y - Math.floor(y / 4));
+  map.set(key(3, springDay), '春分の日');
+  map.set(key(9, autumnDay), '秋分の日');
+  const toDate = (k) => new Date(k + 'T00:00:00Z');
+  const fmt = (dt) => dt.toISOString().slice(0, 10);
+  /* 振替休日：祝日が日曜なら、その後の最初の平日（祝日でない日） */
+  for (const k of [...map.keys()].sort()) {
+    if (toDate(k).getUTCDay() !== 0) continue;
+    const dt = toDate(k);
+    do { dt.setUTCDate(dt.getUTCDate() + 1); } while (map.has(fmt(dt)));
+    if (fmt(dt).slice(0, 4) === String(year)) map.set(fmt(dt), '振替休日');
+  }
+  /* 国民の休日：祝日に挟まれた平日（月〜金） */
+  const jan1 = new Date(Date.UTC(year, 0, 1));
+  for (let i = 0; i < 366; i++) {
+    const dt = new Date(jan1.getTime() + i * 86400000);
+    if (dt.getUTCFullYear() !== year) break;
+    const k = fmt(dt), dow = dt.getUTCDay();
+    if (map.has(k) || dow === 0 || dow === 6) continue;
+    const prev = fmt(new Date(dt.getTime() - 86400000));
+    const next = fmt(new Date(dt.getTime() + 86400000));
+    if (map.has(prev) && map.has(next)) map.set(k, '国民の休日');
+  }
+  return map;
+}
+function payrollHolidayName(date) {
+  const payroll = ensurePayroll();
+  if (payroll.holidays.removed.includes(date)) return '';
+  const year = Number(String(date).slice(0, 4));
+  const name = Number.isInteger(year) ? (jpHolidayMap(year).get(date) || '') : '';
+  if (name) return name;
+  if (payroll.holidays.added.includes(date)) return '追加した祝日';
+  return '';
+}
+/* 日付区分：祝日 ＞ 土日（休日） ＞ 平日。祝日が土日でも祝日単価 */
+function payrollDayType(date) {
+  if (payrollHolidayName(date)) return 'holiday';
+  const dow = new Date(String(date) + 'T00:00:00Z').getUTCDay();
+  return (dow === 0 || dow === 6) ? 'weekend' : 'weekday';
+}
+const PAYROLL_DAY_TYPE_LABELS = { weekday: '平日', weekend: '土日', holiday: '祝日' };
+function payrollNormalizeRate(rate) {
+  if (!rate || typeof rate !== 'object') return null;
+  if (rate.type === 'monthly') return { type: 'monthly', amount: Math.max(0, Math.floor(Number(rate.amount) || 0)) };
+  if (rate.type === 'hourly') {
+    const base = Math.max(0, Math.floor(Number(rate.amount) || 0)); /* 旧 {type:'hourly',amount} は全区分同額 */
+    const pick = (v) => (v === undefined || v === null ? base : Math.max(0, Math.floor(Number(v) || 0)));
+    return { type: 'hourly', weekday: pick(rate.weekday), weekend: pick(rate.weekend), holiday: pick(rate.holiday), amount: pick(rate.weekday) };
+  }
+  return null;
+}
+/* 時給の決定順：個人上書き（hourly）＞ 役職の時給表 ＞ 未設定（null） */
+function payrollHourlyRate(staffId, dayType) {
+  const payroll = ensurePayroll();
+  const personal = payrollNormalizeRate(payroll.rates[staffId]);
+  if (personal && personal.type === 'hourly') return personal[dayType];
+  const role = payroll.roles.find((r) => r.id === payroll.staffRoles[staffId]);
+  if (role) return Math.max(0, Math.floor(Number(role[dayType]) || 0));
+  return null;
+}
+/* 深夜（22:00〜翌5:00）に重なる勤務分。休憩の記録時刻があればその分を引き、
+   休憩分だけ手入力の場合は深夜分から休憩分を引く近似（マイナスにしない） */
+function payrollNightMinutes(shift) {
+  if (!shift || !shift.end) return 0;
+  const start = payrollTimeToMinutes(shift.start), end0 = payrollTimeToMinutes(shift.end);
+  if (start === null || end0 === null) return 0;
+  let end = end0; if (end < start) end += 1440;
+  const nightOverlap = (a, b) => {
+    let total = 0;
+    for (const k of [-1, 0, 1]) {
+      const ws = k * 1440 + 1320, we = k * 1440 + 1740; /* 22:00〜翌5:00 */
+      total += Math.max(0, Math.min(b, we) - Math.max(a, ws));
+    }
+    return total;
+  };
+  let night = nightOverlap(start, end);
+  let recordedBreak = 0;
+  if (Array.isArray(shift.breaks)) {
+    for (const br of shift.breaks) {
+      if (!br.start || !br.end) continue;
+      let bs = payrollTimeToMinutes(br.start), be = payrollTimeToMinutes(br.end);
+      if (bs === null || be === null) continue;
+      if (bs < start) bs += 1440;
+      if (be <= bs) be += 1440;
+      recordedBreak += be - bs;
+      night -= nightOverlap(bs, be);
+    }
+  }
+  const breakMinutes = Math.max(0, Math.floor(Number(shift.breakMinutes) || 0));
+  const unrecorded = Math.max(0, breakMinutes - recordedBreak);
+  night -= Math.min(unrecorded, Math.max(0, night));
+  return Math.max(0, Math.min(night, payrollWorkMinutes(shift)));
+}
+/* 勤務分：終了−開始−休憩分。終了<開始は翌日扱い。勤務中（end=''）は0分 */
+function payrollWorkMinutes(shift) {
+  if (!shift || !shift.end) return 0;
+  const start = payrollTimeToMinutes(shift.start), end0 = payrollTimeToMinutes(shift.end);
+  if (start === null || end0 === null) return 0;
+  let end = end0;
+  if (end < start) end += 1440;
+  return Math.max(0, end - start - Math.max(0, Math.floor(Number(shift.breakMinutes) || 0)));
+}
+function payrollShiftView(shift) {
+  const payroll = ensurePayroll();
+  const workMinutes = payrollWorkMinutes(shift);
+  const working = !shift.end;
+  const onBreak = working && Array.isArray(shift.breaks) && shift.breaks.length > 0 && !shift.breaks[shift.breaks.length - 1].end;
+  const dayType = payrollDayType(shift.date);
+  const personal = payrollNormalizeRate(payroll.rates[shift.staffId]);
+  const isMonthly = !!(personal && personal.type === 'monthly');
+  const hourlyRate = isMonthly ? null : payrollHourlyRate(shift.staffId, dayType);
+  const night = payroll.nightPremium;
+  const nightMinutes = (!isMonthly && night.enabled) ? payrollNightMinutes(shift) : 0;
+  const basePay = (!isMonthly && hourlyRate !== null) ? Math.round(hourlyRate * workMinutes / 60) : 0;
+  const nightPremiumPay = (!isMonthly && night.enabled && hourlyRate !== null)
+    ? Math.round(hourlyRate * nightMinutes / 60 * (Number(night.percent) || 0) / 100) : 0;
+  return {
+    id: shift.id, staffId: shift.staffId, staffName: shift.staffName || payrollPersonName(shift.staffId),
+    date: shift.date, start: shift.start || '', end: shift.end || '',
+    breakMinutes: Math.max(0, Math.floor(Number(shift.breakMinutes) || 0)),
+    breaks: Array.isArray(shift.breaks) ? shift.breaks.map((b) => ({ start: b.start || '', end: b.end || '' })) : [],
+    allowance: Math.floor(Number(shift.allowance) || 0), allowanceNote: shift.allowanceNote || '',
+    deduction: Math.floor(Number(shift.deduction) || 0), deductionNote: shift.deductionNote || '',
+    note: shift.note || '', source: shift.source === 'punch' ? 'punch' : 'manual',
+    workMinutes, working, onBreak, basePay, nightMinutes, nightPremiumPay,
+    dayType, dayTypeLabel: PAYROLL_DAY_TYPE_LABELS[dayType],
+    holidayName: dayType === 'holiday' ? payrollHolidayName(shift.date) : '',
+    hourlyRate, hourlyUnset: !isMonthly && (hourlyRate === null || hourlyRate === 0),
+    lastPunchAt: shift.lastPunchAt || null, createdAt: shift.createdAt || null, updatedAt: shift.updatedAt || null,
+  };
+}
+function payrollMonthData(month) {
+  const payroll = ensurePayroll();
+  const people = payrollPeople();
+  const shifts = payroll.shifts.filter((s) => String(s.date || '').slice(0, 7) === month)
+    .slice().sort((a, b) => String(a.date).localeCompare(String(b.date))
+      || String(a.start || '').localeCompare(String(b.start || ''))
+      || String(a.staffName || '').localeCompare(String(b.staffName || ''), 'ja'));
+  /* 削除済みスタッフ等、現在の名簿に無い人の記録も集計から落とさない */
+  const ids = [...new Set([...people.map((p) => p.id), ...shifts.map((s) => s.staffId), ...Object.keys(payroll.rates), ...payroll.bonuses.filter((bn) => bn.month === month).map((bn) => bn.staffId)])];
+  const summaries = ids.map((staffId) => {
+    const person = people.find((p) => p.id === staffId);
+    const mine = shifts.filter((s) => s.staffId === staffId);
+    const rate = payrollNormalizeRate(payroll.rates[staffId]);
+    const views = mine.map((s) => payrollShiftView(s));
+    let basePay = 0;
+    if (rate && rate.type === 'monthly') { if (mine.length > 0) basePay = rate.amount; }
+    else basePay = views.reduce((a, v) => a + v.basePay, 0);
+    const nightPremiumTotal = views.reduce((a, v) => a + v.nightPremiumPay, 0);
+    const bonusTotal = payroll.bonuses.filter((bn) => bn.staffId === staffId && bn.month === month)
+      .reduce((a, bn) => a + Math.floor(Number(bn.amount) || 0), 0);
+    const allowanceTotal = views.reduce((a, v) => a + v.allowance, 0);
+    const deductionTotal = views.reduce((a, v) => a + v.deduction, 0);
+    const byDayType = {};
+    for (const t of ['weekday', 'weekend', 'holiday']) {
+      const tv = views.filter((v) => v.dayType === t);
+      byDayType[t] = { days: new Set(tv.map((v) => v.date)).size,
+        workMinutes: tv.reduce((a, v) => a + v.workMinutes, 0),
+        basePay: tv.reduce((a, v) => a + v.basePay, 0) };
+    }
+    const role = payroll.roles.find((r) => r.id === payroll.staffRoles[staffId]) || null;
+    return {
+      staffId, staffName: person ? person.name : (mine[0] ? (mine[0].staffName || '') : ''),
+      surname: person ? person.surname : '', enabled: person ? person.enabled : false,
+      rate, roleId: role ? role.id : '', roleName: role ? role.name : '',
+      hourlyUnset: !(rate && rate.type === 'monthly') && views.some((v) => v.hourlyUnset),
+      days: new Set(mine.map((s) => s.date)).size, shiftCount: mine.length,
+      workMinutes: views.reduce((a, v) => a + v.workMinutes, 0),
+      workingCount: views.filter((v) => v.working).length,
+      byDayType, nightMinutes: views.reduce((a, v) => a + v.nightMinutes, 0), nightPremiumTotal,
+      basePay, allowanceTotal, deductionTotal, bonusTotal,
+      total: basePay + nightPremiumTotal + allowanceTotal + bonusTotal - deductionTotal,
+      paid: payroll.paidMonths[staffId + ':' + month] === true,
+    };
+  }).filter((x) => people.some((p) => p.id === x.staffId) || x.shiftCount > 0 || x.rate || x.bonusTotal);
+  const year = Number(month.slice(0, 4));
+  const monthHolidays = [...jpHolidayMap(year).entries()]
+    .filter(([date]) => date.slice(0, 7) === month)
+    .map(([date, name]) => ({ date, name, removed: payroll.holidays.removed.includes(date), added: false }));
+  for (const date of payroll.holidays.added) {
+    if (date.slice(0, 7) === month && !monthHolidays.some((h) => h.date === date)) {
+      monthHolidays.push({ date, name: '追加した祝日', removed: payroll.holidays.removed.includes(date), added: true });
+    }
+  }
+  monthHolidays.sort((a, b) => a.date.localeCompare(b.date));
+  return {
+    month, staff: people,
+    rates: Object.fromEntries(Object.entries(payroll.rates).map(([k, v]) => [k, payrollNormalizeRate(v)])),
+    roles: payroll.roles.map((r) => ({ id: r.id, name: r.name,
+      weekday: Math.max(0, Math.floor(Number(r.weekday) || 0)),
+      weekend: Math.max(0, Math.floor(Number(r.weekend) || 0)),
+      holiday: Math.max(0, Math.floor(Number(r.holiday) || 0)) })),
+    staffRoles: { ...payroll.staffRoles },
+    holidays: { added: [...payroll.holidays.added], removed: [...payroll.holidays.removed], monthHolidays },
+    nightPremium: { enabled: payroll.nightPremium.enabled === true, percent: Number(payroll.nightPremium.percent) || 0 },
+    payday: { ...payroll.payday },
+    bankAccounts: Object.fromEntries(Object.entries(payroll.bankAccounts).map(([k, v]) => [k, {
+      bank: (v && v.bank) || '', branch: (v && v.branch) || '',
+      type: v && v.type === '当座' ? '当座' : '普通',
+      number: (v && v.number) || '', holder: (v && v.holder) || '' }])),
+    banner: payrollBannerData(payrollNowJst().date),
+    bonuses: payroll.bonuses.filter((bn) => bn.month === month)
+      .map((bn) => ({ id: bn.id, staffId: bn.staffId, staffName: bn.staffName || payrollPersonName(bn.staffId),
+        month: bn.month, amount: Math.floor(Number(bn.amount) || 0), note: bn.note || '',
+        createdAt: bn.createdAt || null, updatedAt: bn.updatedAt || null })),
+    shifts: shifts.map((s) => payrollShiftView(s)),
+    summaries,
+    grandTotal: summaries.reduce((a, x) => a + x.total, 0),
+  };
+}
+function payrollCopyText(month) {
+  const data = payrollMonthData(month);
+  const yenF = (v) => yen(v).toLocaleString('ja-JP') + '円';
+  const hm = (mins) => Math.floor(mins / 60) + '時間' + String(mins % 60).padStart(2, '0') + '分';
+  const lines = [month + ' スタッフ給料一覧', '※税金・社会保険・手取りの計算は含まれていません（基本給＋手当−控除）。'];
+  for (const sum of data.summaries) {
+    const rateLabel = sum.rate && sum.rate.type === 'monthly' ? '月給' + yenF(sum.rate.amount)
+      : sum.rate && sum.rate.type === 'hourly' ? '時給（個人）平日' + yenF(sum.rate.weekday) + '／土日' + yenF(sum.rate.weekend) + '／祝日' + yenF(sum.rate.holiday)
+      : sum.roleName ? '役職「' + sum.roleName + '」の時給表' : '時給未設定';
+    lines.push('', '■ ' + sum.staffName + '（' + rateLabel + '）' + (sum.paid ? '【支払い済み】' : ''),
+      '勤務 ' + sum.days + '日・' + hm(sum.workMinutes) + '／基本給 ' + yenF(sum.basePay)
+      + '／手当 ' + yenF(sum.allowanceTotal) + '／控除 ' + yenF(sum.deductionTotal)
+      + (sum.nightPremiumTotal ? '／深夜割増 ' + yenF(sum.nightPremiumTotal) : '')
+      + (sum.bonusTotal ? '／ボーナス ' + yenF(sum.bonusTotal) : '')
+      + '／合計 ' + yenF(sum.total));
+    const bank = (data.bankAccounts || {})[sum.staffId];
+    lines.push('　振込口座：' + (bank && bank.number
+      ? [bank.bank, bank.branch, bank.type, bank.number, bank.holder].filter(Boolean).join(' ')
+      : '口座未登録'));
+    lines.push('　区分別：' + ['weekday', 'weekend', 'holiday'].map((t) =>
+      PAYROLL_DAY_TYPE_LABELS[t] + ' ' + sum.byDayType[t].days + '日・' + hm(sum.byDayType[t].workMinutes) + '・' + yenF(sum.byDayType[t].basePay)).join('／')
+      + (sum.hourlyUnset ? '　※時給未設定の勤務があります（0円で計算）' : ''));
+    for (const bn of (data.bonuses || []).filter((x) => x.staffId === sum.staffId)) {
+      lines.push('　ボーナス ' + yenF(bn.amount) + (bn.note ? '（' + bn.note + '）' : ''));
+    }
+    const mine = data.shifts.filter((s) => s.staffId === sum.staffId);
+    if (!mine.length) lines.push('　勤務記録なし');
+    for (const s of mine) {
+      lines.push('　' + s.date + ' ' + s.start + '〜' + (s.end || '勤務中')
+        + ' 休憩' + s.breakMinutes + '分 勤務' + hm(s.workMinutes)
+        + ' ' + s.dayTypeLabel + (s.holidayName ? '（' + s.holidayName + '）' : '')
+        + (!(sum.rate && sum.rate.type === 'monthly') ? ' 時給' + (s.hourlyRate === null ? '未設定' : yenF(s.hourlyRate)) + ' 基本給' + yenF(s.basePay) : '')
+        + (s.nightPremiumPay ? ' 深夜割増' + yenF(s.nightPremiumPay) + '（深夜' + s.nightMinutes + '分）' : '')
+        + (s.allowance ? ' 手当' + yenF(s.allowance) + (s.allowanceNote ? '（' + s.allowanceNote + '）' : '') : '')
+        + (s.deduction ? ' 控除' + yenF(s.deduction) + (s.deductionNote ? '（' + s.deductionNote + '）' : '') : '')
+        + (s.note ? ' メモ：' + s.note : ''));
+    }
+  }
+  lines.push('', '全員合計：' + yenF(data.grandTotal));
+  return lines.join('\n');
+}
+/* 給料日バナー（オーナーのみ）：給料日の7日前から当日まで管理画面トップに出す。
+   締め日（0=月末）・支払日（0=月末）・当月/翌月払いを設定できる */
+function payrollDateAddDays(date, days) {
+  const dt = new Date(date + 'T00:00:00Z');
+  dt.setUTCDate(dt.getUTCDate() + days);
+  return dt.toISOString().slice(0, 10);
+}
+function payrollMonthDay(year, month1, day) { /* month1=1..12、day=0は月末 */
+  const last = new Date(Date.UTC(year, month1, 0)).getUTCDate();
+  const d = day === 0 ? last : Math.min(day, last);
+  return year + '-' + String(month1).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+}
+function payrollBannerData(today) {
+  const payroll = ensurePayroll();
+  const { closingDay, payDay, payMonthOffset } = payroll.payday;
+  const baseYear = Number(today.slice(0, 4)), baseMonth = Number(today.slice(5, 7));
+  let best = null;
+  for (let i = -2; i <= 4; i++) {
+    const mIdx = (baseYear * 12 + (baseMonth - 1)) + i;
+    const cy = Math.floor(mIdx / 12), cm = (mIdx % 12) + 1;
+    const closing = payrollMonthDay(cy, cm, closingDay);
+    const pIdx = mIdx + payMonthOffset;
+    const payday = payrollMonthDay(Math.floor(pIdx / 12), (pIdx % 12) + 1, payDay);
+    if (payday < today) continue;
+    if (!best || payday < best.payday) {
+      const prevIdx = mIdx - 1;
+      const prevClosing = payrollMonthDay(Math.floor(prevIdx / 12), (prevIdx % 12) + 1, closingDay);
+      best = { payday, closing, closingMonth: cy + '-' + String(cm).padStart(2, '0'),
+        periodStart: payrollDateAddDays(prevClosing, 1), periodEnd: closing };
+    }
+  }
+  const daysUntil = Math.round((Date.parse(best.payday + 'T00:00:00Z') - Date.parse(today + 'T00:00:00Z')) / 86400000);
+  const shifts = payroll.shifts.filter((sh) => sh.date >= best.periodStart && sh.date <= best.periodEnd);
+  const byStaff = new Map();
+  for (const sh of shifts) {
+    if (!byStaff.has(sh.staffId)) byStaff.set(sh.staffId, []);
+    byStaff.get(sh.staffId).push(sh);
+  }
+  let total = 0, unpaidCount = 0;
+  for (const [staffId, mine] of byStaff) {
+    const rate = payrollNormalizeRate(payroll.rates[staffId]);
+    let sum = 0;
+    if (rate && rate.type === 'monthly') sum += rate.amount; /* 期間内に勤務があれば月給を1回 */
+    for (const sh of mine) {
+      const v = payrollShiftView(sh);
+      if (!(rate && rate.type === 'monthly')) sum += v.basePay + v.nightPremiumPay;
+      sum += v.allowance - v.deduction;
+    }
+    total += sum;
+    if (payroll.paidMonths[staffId + ':' + best.closingMonth] !== true) unpaidCount++;
+  }
+  /* 給料日が属する月のボーナスを合計に含める（実績・予想とも） */
+  const paydayMonth = best.payday.slice(0, 7);
+  const bonusTotal = payroll.bonuses.filter((bn) => bn.month === paydayMonth)
+    .reduce((a, bn) => a + Math.floor(Number(bn.amount) || 0), 0);
+  total += bonusTotal;
+  /* 予想金額：実績合計＋対象期間の残りのシフト予定分。
+     予定は「今日以降で、まだ実績が無い日」だけ数える（過去の未出勤予定や
+     実績がある日は二重に数えない）。月給は実績が無くても予定があれば1回。
+     手当・控除は実績分のみ。給料日当日は確定（予想ではない） */
+  const isForecast = daysUntil > 0;
+  let forecastTotal = total, futureScheduleCount = 0;
+  if (isForecast) {
+    const actualKeys = new Set(shifts.map((sh) => sh.staffId + ':' + sh.date));
+    const monthlyCounted = new Set([...byStaff.keys()].filter((id) => {
+      const r = payrollNormalizeRate(payroll.rates[id]); return r && r.type === 'monthly';
+    }));
+    const future = ensureShiftSchedule().filter((e) => e.type === 'work'
+      && e.date >= best.periodStart && e.date <= best.periodEnd && e.date >= today
+      && !actualKeys.has(e.staffId + ':' + e.date));
+    futureScheduleCount = future.length;
+    for (const e of future) {
+      const rate = payrollNormalizeRate(payroll.rates[e.staffId]);
+      if (rate && rate.type === 'monthly') {
+        if (!monthlyCounted.has(e.staffId)) { forecastTotal += rate.amount; monthlyCounted.add(e.staffId); }
+        continue;
+      }
+      const dayType = payrollDayType(e.date);
+      const hourly = payrollHourlyRate(e.staffId, dayType);
+      if (hourly === null) continue;
+      const like = { start: e.start, end: e.end, breakMinutes: e.breakMinutes, breaks: [] };
+      forecastTotal += Math.round(hourly * payrollWorkMinutes(like) / 60);
+      if (payroll.nightPremium.enabled) {
+        forecastTotal += Math.round(hourly * payrollNightMinutes(like) / 60 * (Number(payroll.nightPremium.percent) || 0) / 100);
+      }
+    }
+  }
+  return { today, payday: best.payday, daysUntil, show: daysUntil >= 0 && daysUntil <= 7,
+    periodStart: best.periodStart, periodEnd: best.periodEnd, closingMonth: best.closingMonth,
+    total, actualTotal: total, forecastTotal, isForecast, futureScheduleCount, bonusTotal,
+    hasFutureSchedule: futureScheduleCount > 0,
+    unpaidCount, staffCount: byStaff.size, paydaySettings: { ...payroll.payday } };
+}
+route('GET', '/api/admin/payroll/banner', async (req, res) => {
+  if (!needOwner(req, res)) return;
+  send(res, 200, { ok: true, banner: payrollBannerData(payrollNowJst().date) });
+});
+route('GET', '/api/admin/payroll', async (req, res) => {
+  if (!needOwner(req, res)) return;
+  const month = payrollMonthOf(new URL(req.url, 'http://localhost').searchParams.get('month'));
+  send(res, 200, { ok: true, ...payrollMonthData(month) });
+});
+route('GET', '/api/admin/payroll/copy', async (req, res) => {
+  if (!needOwner(req, res)) return;
+  const month = payrollMonthOf(new URL(req.url, 'http://localhost').searchParams.get('month'));
+  send(res, 200, { ok: true, month, text: payrollCopyText(month) });
+});
+route('POST', '/api/admin/payroll/rate', async (req, res) => {
+  if (!needOwner(req, res)) return;
+  const b = await readBody(req);
+  const staffId = String(b.staffId || '');
+  if (!payrollPeople().some((p) => p.id === staffId)) return send(res, 404, { ok: false, error: 'スタッフが見つかりません' });
+  const payroll = ensurePayroll();
+  if (b.type === 'none') {
+    delete payroll.rates[staffId];
+  } else if (b.type === 'monthly') {
+    const amount = Number(b.amount);
+    if (!Number.isInteger(amount) || amount < 0 || amount > 100000000) return send(res, 400, { ok: false, error: '月給は0円以上の整数で入力してください' });
+    payroll.rates[staffId] = { type: 'monthly', amount };
+  } else if (b.type === 'hourly') {
+    /* 個人上書き時給（平日・土日・祝日）。amount だけなら全区分同額 */
+    const pick = (v) => (v === undefined || v === null || v === '' ? Number(b.amount) : Number(v));
+    const weekday = pick(b.weekday), weekend = pick(b.weekend), holiday = pick(b.holiday);
+    for (const [label, v] of [['平日時給', weekday], ['土日時給', weekend], ['祝日時給', holiday]]) {
+      if (!Number.isInteger(v) || v < 0 || v > 100000000) return send(res, 400, { ok: false, error: label + 'は0円以上の整数で入力してください' });
+    }
+    payroll.rates[staffId] = { type: 'hourly', weekday, weekend, holiday };
+  } else {
+    return send(res, 400, { ok: false, error: '時給か月給を選んでください' });
+  }
+  saveDB();
+  req.adminLogNote = '給料設定「' + payrollPersonName(staffId) + '」を変更';
+  send(res, 200, { ok: true, rates: Object.fromEntries(Object.entries(payroll.rates).map(([k, v]) => [k, payrollNormalizeRate(v)])) });
+});
+route('POST', '/api/admin/payroll/roles', async (req, res) => {
+  if (!needOwner(req, res)) return;
+  const b = await readBody(req);
+  const payroll = ensurePayroll();
+  const amountOk = (v) => Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= 100000000;
+  if (b.roles !== undefined) {
+    if (!Array.isArray(b.roles) || b.roles.length > 50) return send(res, 400, { ok: false, error: '役職の一覧が不正です' });
+    const next = [];
+    for (const r of b.roles) {
+      const name = String((r && r.name) || '').trim().slice(0, 30);
+      if (!name) return send(res, 400, { ok: false, error: '役職名を入れてください' });
+      for (const k of ['weekday', 'weekend', 'holiday']) {
+        if (!amountOk(r[k] === undefined ? 0 : r[k])) return send(res, 400, { ok: false, error: '役職「' + name + '」の時給は0円以上の整数で入力してください' });
+      }
+      next.push({ id: (r.id && payroll.roles.some((x) => x.id === r.id)) ? r.id : uid(), name,
+        weekday: Math.floor(Number(r.weekday) || 0), weekend: Math.floor(Number(r.weekend) || 0),
+        holiday: Math.floor(Number(r.holiday) || 0) });
+    }
+    payroll.roles = next;
+    payroll.rolesInitialized = true; /* 全部消しても初期候補は復活しない */
+    /* 消えた役職が付いていたスタッフは未設定に戻す */
+    for (const [staffId, roleId] of Object.entries(payroll.staffRoles)) {
+      if (!next.some((r) => r.id === roleId)) delete payroll.staffRoles[staffId];
+    }
+  }
+  if (b.deleteRoleId) {
+    payroll.roles = payroll.roles.filter((r) => r.id !== b.deleteRoleId);
+    payroll.rolesInitialized = true;
+    for (const [staffId, roleId] of Object.entries(payroll.staffRoles)) {
+      if (roleId === b.deleteRoleId) delete payroll.staffRoles[staffId];
+    }
+  }
+  if (b.staffRoles !== undefined) {
+    if (!b.staffRoles || typeof b.staffRoles !== 'object' || Array.isArray(b.staffRoles)) {
+      return send(res, 400, { ok: false, error: '役職の割当が不正です' });
+    }
+    const next = {};
+    for (const [staffId, roleId] of Object.entries(b.staffRoles)) {
+      if (!roleId) continue;
+      if (!payroll.roles.some((r) => r.id === roleId)) return send(res, 400, { ok: false, error: '役職が見つかりません' });
+      next[String(staffId).slice(0, 100)] = roleId;
+    }
+    payroll.staffRoles = next;
+  }
+  if (b.nightPremium !== undefined) {
+    const percent = Number(b.nightPremium && b.nightPremium.percent);
+    if (!Number.isFinite(percent) || percent < 0 || percent > 200) {
+      return send(res, 400, { ok: false, error: '深夜割増の%は0〜200で入力してください' });
+    }
+    payroll.nightPremium = { enabled: !!(b.nightPremium && b.nightPremium.enabled === true), percent };
+  }
+  if (b.holidays !== undefined) {
+    const clean = (arr) => [...new Set((Array.isArray(arr) ? arr : []).filter((d) => payrollValidDate(d)))].sort();
+    payroll.holidays = { added: clean(b.holidays && b.holidays.added), removed: clean(b.holidays && b.holidays.removed) };
+  }
+  if (b.payday !== undefined) {
+    const closingDay = Number(b.payday && b.payday.closingDay);
+    const payDay = Number(b.payday && b.payday.payDay);
+    const payMonthOffset = Number(b.payday && b.payday.payMonthOffset);
+    if (!Number.isInteger(closingDay) || closingDay < 0 || closingDay > 28
+      || !Number.isInteger(payDay) || payDay < 0 || payDay > 28
+      || ![0, 1].includes(payMonthOffset)) {
+      return send(res, 400, { ok: false, error: '締め日・支払日は月末（0）か1〜28日、支払いは当月か翌月で指定してください' });
+    }
+    payroll.payday = { closingDay, payDay, payMonthOffset };
+  }
+  saveDB();
+  req.adminLogNote = '役職・時給表・祝日・深夜割増・給料日の設定を変更';
+  send(res, 200, { ok: true, roles: payroll.roles, staffRoles: payroll.staffRoles,
+    holidays: payroll.holidays, nightPremium: payroll.nightPremium, payday: payroll.payday });
+});
+route('POST', '/api/admin/payroll/shift', async (req, res) => {
+  if (!needOwner(req, res)) return;
+  const b = await readBody(req);
+  const payroll = ensurePayroll();
+  let shift = b.id ? payroll.shifts.find((s) => s.id === b.id) : null;
+  if (b.id && !shift) return send(res, 404, { ok: false, error: '勤務記録が見つかりません' });
+  const staffId = String(b.staffId || (shift && shift.staffId) || '');
+  const person = payrollPeople().find((p) => p.id === staffId);
+  if (!person && !shift) return send(res, 400, { ok: false, error: 'スタッフを選んでください' });
+  const date = String(b.date || (shift && shift.date) || '');
+  if (!payrollValidDate(date)) return send(res, 400, { ok: false, error: '日付を入れてください' });
+  const start = String(b.start !== undefined ? b.start : (shift ? shift.start : '') || '').trim();
+  const end = String(b.end !== undefined ? b.end : (shift ? shift.end : '') || '').trim();
+  if (!payrollValidTime(start)) return send(res, 400, { ok: false, error: '開始時刻を入れてください' });
+  if (end && !payrollValidTime(end)) return send(res, 400, { ok: false, error: '終了時刻が不正です（勤務中のままなら空にしてください）' });
+  const intField = (v, label, max) => {
+    const n = v === '' || v === null || v === undefined ? 0 : Number(v);
+    if (!Number.isInteger(n) || n < 0 || n > max) throw new Error(label + 'は0以上の整数で入力してください');
+    return n;
+  };
+  let breakMinutes, allowance, deduction;
+  try {
+    breakMinutes = intField(b.breakMinutes !== undefined ? b.breakMinutes : (shift && shift.breakMinutes), '休憩分', 1440);
+    allowance = intField(b.allowance !== undefined ? b.allowance : (shift && shift.allowance), '手当', 100000000);
+    deduction = intField(b.deduction !== undefined ? b.deduction : (shift && shift.deduction), '控除', 100000000);
+  } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+  const now = new Date().toISOString();
+  if (!shift) {
+    shift = { id: uid(), staffId, staffName: person.name, date, start, end, breakMinutes, breaks: [],
+      allowance, allowanceNote: '', deduction, deductionNote: '', note: '', source: 'manual',
+      lastPunchAt: null, createdAt: now, updatedAt: now };
+    payroll.shifts.push(shift);
+  }
+  shift.staffId = staffId;
+  if (person) shift.staffName = person.name;
+  shift.date = date; shift.start = start; shift.end = end; shift.breakMinutes = breakMinutes;
+  shift.allowance = allowance; shift.deduction = deduction;
+  if (b.allowanceNote !== undefined) shift.allowanceNote = String(b.allowanceNote || '').trim().slice(0, 100);
+  if (b.deductionNote !== undefined) shift.deductionNote = String(b.deductionNote || '').trim().slice(0, 100);
+  if (b.note !== undefined) shift.note = String(b.note || '').trim().slice(0, 200);
+  if (!Array.isArray(shift.breaks)) shift.breaks = [];
+  shift.updatedAt = now;
+  saveDB();
+  req.adminLogNote = '勤務記録' + (b.id ? 'を修正' : 'を追加') + '「' + shift.staffName + '」' + date;
+  send(res, 200, { ok: true, shift: payrollShiftView(shift, payroll.rates[staffId]) });
+});
+route('POST', '/api/admin/payroll/shift/delete', async (req, res) => {
+  if (!needOwner(req, res)) return;
+  const b = await readBody(req);
+  const payroll = ensurePayroll();
+  const idx = payroll.shifts.findIndex((s) => s.id === b.id);
+  if (idx < 0) return send(res, 404, { ok: false, error: '勤務記録が見つかりません' });
+  const [removed] = payroll.shifts.splice(idx, 1);
+  saveDB();
+  req.adminLogNote = '勤務記録を削除「' + (removed.staffName || '') + '」' + removed.date;
+  send(res, 200, { ok: true, deleted: { id: removed.id } });
+});
+route('POST', '/api/admin/payroll/paid', async (req, res) => {
+  if (!needOwner(req, res)) return;
+  const b = await readBody(req);
+  const staffId = String(b.staffId || '');
+  const month = String(b.month || '');
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return send(res, 400, { ok: false, error: '月を指定してください' });
+  if (!staffId) return send(res, 400, { ok: false, error: 'スタッフを指定してください' });
+  const payroll = ensurePayroll();
+  if (b.paid === true) payroll.paidMonths[staffId + ':' + month] = true;
+  else delete payroll.paidMonths[staffId + ':' + month];
+  saveDB();
+  req.adminLogNote = '給料の支払い済み' + (b.paid === true ? 'にチェック' : 'チェックを外す') + '「' + payrollPersonName(staffId) + '」' + month;
+  send(res, 200, { ok: true, staffId, month, paid: b.paid === true });
+});
+route('POST', '/api/admin/payroll/bonus', async (req, res) => {
+  if (!needOwner(req, res)) return;
+  const b = await readBody(req);
+  const payroll = ensurePayroll();
+  let bonus = b.id ? payroll.bonuses.find((x) => x.id === b.id) : null;
+  if (b.id && !bonus) return send(res, 404, { ok: false, error: 'ボーナスが見つかりません' });
+  const staffId = String(b.staffId || (bonus && bonus.staffId) || '');
+  const person = payrollPeople().find((p) => p.id === staffId);
+  if (!person && !bonus) return send(res, 400, { ok: false, error: 'スタッフを選んでください' });
+  const month = String(b.month || (bonus && bonus.month) || '');
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return send(res, 400, { ok: false, error: '支給月を指定してください' });
+  const amount = Number(b.amount !== undefined ? b.amount : (bonus && bonus.amount));
+  if (!Number.isInteger(amount) || amount < 0 || amount > 100000000) {
+    return send(res, 400, { ok: false, error: 'ボーナス金額は0円以上の整数で入力してください' });
+  }
+  const now = new Date().toISOString();
+  if (!bonus) {
+    bonus = { id: uid(), staffId, staffName: person.name, month, amount, note: '', createdAt: now, updatedAt: now };
+    payroll.bonuses.push(bonus);
+  }
+  bonus.staffId = staffId;
+  if (person) bonus.staffName = person.name;
+  bonus.month = month; bonus.amount = amount;
+  if (b.note !== undefined) bonus.note = String(b.note || '').trim().slice(0, 200);
+  bonus.updatedAt = now;
+  saveDB();
+  req.adminLogNote = 'ボーナス' + (b.id ? 'を修正' : 'を登録') + '「' + bonus.staffName + '」' + month;
+  send(res, 200, { ok: true, bonus });
+});
+route('POST', '/api/admin/payroll/bonus/delete', async (req, res) => {
+  if (!needOwner(req, res)) return;
+  const b = await readBody(req);
+  const payroll = ensurePayroll();
+  const idx = payroll.bonuses.findIndex((x) => x.id === b.id);
+  if (idx < 0) return send(res, 404, { ok: false, error: 'ボーナスが見つかりません' });
+  const [removed] = payroll.bonuses.splice(idx, 1);
+  saveDB();
+  req.adminLogNote = 'ボーナスを削除「' + (removed.staffName || '') + '」' + removed.month;
+  send(res, 200, { ok: true, deleted: { id: removed.id } });
+});
+route('POST', '/api/admin/payroll/bank-account', async (req, res) => {
+  if (!needOwner(req, res)) return;
+  const b = await readBody(req);
+  const staffId = String(b.staffId || '');
+  if (!payrollPeople().some((p) => p.id === staffId)) return send(res, 404, { ok: false, error: 'スタッフが見つかりません' });
+  const bank = String(b.bank || '').trim().slice(0, 50);
+  const branch = String(b.branch || '').trim().slice(0, 50);
+  const type = b.type === '当座' ? '当座' : '普通';
+  const number = String(b.number || '').trim().slice(0, 20);
+  const holder = String(b.holder || '').trim().slice(0, 50);
+  if (number && !/^[0-9-]+$/.test(number)) return send(res, 400, { ok: false, error: '口座番号は数字とハイフンで入力してください' });
+  const payroll = ensurePayroll();
+  if (!bank && !branch && !number && !holder) delete payroll.bankAccounts[staffId];
+  else payroll.bankAccounts[staffId] = { bank, branch, type, number, holder };
+  saveDB();
+  req.adminLogNote = '振込口座を保存「' + payrollPersonName(staffId) + '」'; /* 口座番号はログに残さない */
+  send(res, 200, { ok: true, staffId, bankAccount: payroll.bankAccounts[staffId] || null });
+});
+/* ---- 打刻（専用画面のみ） ---- */
+function payrollNowJst() {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date());
+  const get = (t) => (parts.find((x) => x.type === t) || {}).value || '';
+  return { date: get('year') + '-' + get('month') + '-' + get('day'), time: get('hour') + ':' + get('minute') };
+}
+function payrollOpenShift(staffId) {
+  const open = ensurePayroll().shifts.filter((s) => s.staffId === staffId && !s.end)
+    .sort((a, b) => String(a.date + ' ' + a.start).localeCompare(String(b.date + ' ' + b.start)));
+  return open.length ? open[open.length - 1] : null;
+}
+function payrollPunchState(staffId) {
+  const shift = payrollOpenShift(staffId);
+  if (!shift) return { state: 'off', shift: null, onBreak: false };
+  const onBreak = Array.isArray(shift.breaks) && shift.breaks.length > 0 && !shift.breaks[shift.breaks.length - 1].end;
+  return { state: onBreak ? 'on-break' : 'working', shift, onBreak };
+}
+const PAYROLL_ACTIONS = {
+  'clock-in': '出勤する', 'clock-out': '退勤する', 'break-start': '休憩に入る', 'break-end': '休憩から戻る',
+};
+const PAYROLL_DONE_LABELS = {
+  'clock-in': '出勤しました', 'clock-out': '退勤しました', 'break-start': '休憩に入りました', 'break-end': '休憩から戻りました',
+};
+function payrollAvailableActions(state) {
+  if (state === 'off') return ['clock-in'];
+  if (state === 'on-break') return ['break-end', 'clock-out'];
+  return ['break-start', 'clock-out'];
+}
+function payrollStateLabel(state) {
+  return state === 'off' ? '未出勤' : state === 'on-break' ? '休憩中' : '出勤中';
+}
+/* 直近の打刻が何だったか（60秒以内の同じ操作の二重実行判定用） */
+function payrollLastPunchAction(staffId) {
+  const shifts = ensurePayroll().shifts.filter((s) => s.staffId === staffId && s.lastPunchAt)
+    .sort((a, b) => String(a.lastPunchAt).localeCompare(String(b.lastPunchAt)));
+  const shift = shifts[shifts.length - 1];
+  if (!shift) return null;
+  const at = Date.parse(shift.lastPunchAt);
+  if (!Number.isFinite(at)) return null;
+  let action = null;
+  if (!shift.end) {
+    const onBreak = Array.isArray(shift.breaks) && shift.breaks.length > 0 && !shift.breaks[shift.breaks.length - 1].end;
+    if (onBreak) action = 'break-start';
+    else if (Array.isArray(shift.breaks) && shift.breaks.length > 0) action = 'break-end';
+    else action = 'clock-in';
+  } else action = 'clock-out';
+  return { action, at, shift };
+}
+const payrollUndoByShift = new Map(); /* shiftId -> {action, at, staffId, surname, prev}。2分以内のその場取消用（メモリのみ） */
+function payrollPunchResponse(target, extra) {
+  const st = payrollPunchState(target.id);
+  const now = payrollNowJst();
+  const last = payrollLastPunchAction(target.id);
+  return {
+    ok: true, surname: target.surname || target.name, name: target.name,
+    state: st.state, stateLabel: payrollStateLabel(st.state),
+    actions: payrollAvailableActions(st.state).map((a) => ({ action: a, label: PAYROLL_ACTIONS[a] })),
+    shiftId: st.shift ? st.shift.id : null,
+    shiftStart: st.shift ? st.shift.start : '', shiftDate: st.shift ? st.shift.date : '',
+    breakStart: st.onBreak ? st.shift.breaks[st.shift.breaks.length - 1].start : '',
+    date: now.date, time: now.time,
+    undoable: !!(last && Date.now() - last.at <= 2 * 60 * 1000 && payrollUndoByShift.has(last.shift.id)),
+    undoShiftId: last ? last.shift.id : null,
+    ...(extra || {}),
+  };
+}
+route('POST', '/api/admin/payroll/punch', async (req, res) => {
+  const current = adminActorOf(req);
+  if (!current) {
+    logAdminOperation(null, 'POST', '/api/admin/payroll/punch', 401, '打刻を拒否（管理ログインなし）');
+    return send(res, 401, { ok: false, code: 'admin-login-required', error: '店員バーコードだけでは打刻できません。先に管理ログインしてください' });
+  }
+  req.adminActor = current;
+  const b = await readBody(req);
+  const identifier = 'punch:' + current.id;
+  if (authRateLimited(req, res, 'payroll-punch', identifier)) return;
+  const code = normalizeStaffBarcode(b.code);
+  const target = code ? findStaffBarcodeTarget(code) : null;
+  if (!target || (target.role === 'staff' && target.staff.enabled === false)) {
+    authFailRecord(req, 'payroll-punch', identifier);
+    req.adminLogNote = '打刻を拒否（使えないバーコード）';
+    return send(res, 403, { ok: false, code: 'staff-barcode-unusable', error: 'この店員バーコードは使えません（無効化・再発行・削除済みの可能性があります）' });
+  }
+  if (maintenanceState().enabled && target.role === 'staff') {
+    req.adminLogNote = '打刻を拒否（メンテナンス中）';
+    return send(res, 503, { ok: false, error: 'メンテナンス停止中は打刻できません。解除はオーナーが行います' });
+  }
+  authFailClear(req, 'payroll-punch', identifier);
+  /* action なし＝本人特定＋状態＋選べる操作だけ返す（まだ打刻しない） */
+  if (!b.action) return send(res, 200, payrollPunchResponse(target, { lookup: true }));
+  const action = String(b.action);
+  if (!PAYROLL_ACTIONS[action]) return send(res, 400, { ok: false, error: '打刻の種類が不正です' });
+  const st = payrollPunchState(target.id);
+  const available = payrollAvailableActions(st.state);
+  if (!available.includes(action)) {
+    /* 60秒以内の同じ操作の再実行は二重打刻にせず「打刻済みです」を返す */
+    const last = payrollLastPunchAction(target.id);
+    if (last && last.action === action && Date.now() - last.at <= 60 * 1000) {
+      req.adminLogNote = '打刻の重複を防止「' + target.name + '」' + PAYROLL_DONE_LABELS[action];
+      return send(res, 200, payrollPunchResponse(target, {
+        duplicate: true, doneAction: action, message: '打刻済みです（' + PAYROLL_DONE_LABELS[action] + '）',
+        shiftId: last.shift.id,
+      }));
+    }
+    req.adminLogNote = '打刻を拒否（状態に合わない操作「' + target.name + '」' + action + '）';
+    return send(res, 400, { ok: false, error: '今は「' + payrollStateLabel(st.state) + '」のため「' + PAYROLL_ACTIONS[action] + '」はできません。もう一度バーコードを読み取ってください' });
+  }
+  const payroll = ensurePayroll();
+  const now = payrollNowJst();
+  const nowIso = new Date().toISOString();
+  let shift = st.shift;
+  const prev = shift ? { end: shift.end || '', breakMinutes: shift.breakMinutes || 0,
+    breaks: JSON.parse(JSON.stringify(shift.breaks || [])), lastPunchAt: shift.lastPunchAt || null } : null;
+  const closeBreak = (sh) => {
+    if (!Array.isArray(sh.breaks) || !sh.breaks.length) return;
+    const lastBreak = sh.breaks[sh.breaks.length - 1];
+    if (lastBreak.end) return;
+    lastBreak.end = now.time;
+    const bs = payrollTimeToMinutes(lastBreak.start), be0 = payrollTimeToMinutes(lastBreak.end);
+    if (bs !== null && be0 !== null) {
+      let be = be0; if (be < bs) be += 1440;
+      sh.breakMinutes = Math.max(0, Math.floor(Number(sh.breakMinutes) || 0)) + (be - bs);
+    }
+  };
+  if (action === 'clock-in') {
+    shift = { id: uid(), staffId: target.id, staffName: target.name, date: now.date, start: now.time, end: '',
+      breakMinutes: 0, breaks: [], allowance: 0, allowanceNote: '', deduction: 0, deductionNote: '',
+      note: '', source: 'punch', lastPunchAt: nowIso, createdAt: nowIso, updatedAt: nowIso };
+    payroll.shifts.push(shift);
+  } else if (action === 'break-start') {
+    if (!Array.isArray(shift.breaks)) shift.breaks = [];
+    shift.breaks.push({ start: now.time, end: '' });
+  } else if (action === 'break-end') {
+    closeBreak(shift);
+  } else if (action === 'clock-out') {
+    closeBreak(shift); /* 休憩中なら休憩も終了してから退勤 */
+    shift.end = now.time;
+  }
+  shift.lastPunchAt = nowIso;
+  shift.updatedAt = nowIso;
+  payrollUndoByShift.set(shift.id, { action, at: Date.now(), staffId: target.id, surname: target.surname || target.name, name: target.name, prev });
+  for (const [k, v] of payrollUndoByShift) if (Date.now() - v.at > 10 * 60 * 1000) payrollUndoByShift.delete(k);
+  saveDB();
+  req.adminLogNote = '打刻「' + target.name + '」' + PAYROLL_DONE_LABELS[action] + ' ' + now.time;
+  send(res, 200, payrollPunchResponse(target, {
+    doneAction: action, message: PAYROLL_DONE_LABELS[action], shiftId: shift.id, undoable: true, undoShiftId: shift.id,
+  }));
+});
+route('POST', '/api/admin/payroll/punch/undo', async (req, res) => {
+  const current = adminActorOf(req);
+  if (!current) return send(res, 401, { ok: false, code: 'admin-login-required', error: '管理ログインが必要です' });
+  req.adminActor = current;
+  const b = await readBody(req);
+  const shiftId = String(b.shiftId || '');
+  const undo = payrollUndoByShift.get(shiftId);
+  if (!undo || Date.now() - undo.at > 2 * 60 * 1000) {
+    payrollUndoByShift.delete(shiftId);
+    return send(res, 400, { ok: false, error: '取り消せるのは打刻から2分以内だけです。過ぎた場合はオーナーが勤務記録を手で直してください' });
+  }
+  const payroll = ensurePayroll();
+  const idx = payroll.shifts.findIndex((s) => s.id === shiftId);
+  if (idx < 0) { payrollUndoByShift.delete(shiftId); return send(res, 404, { ok: false, error: '勤務記録が見つかりません' }); }
+  if (undo.action === 'clock-in') {
+    payroll.shifts.splice(idx, 1); /* 出勤取消＝勤務記録を消す */
+  } else {
+    const shift = payroll.shifts[idx];
+    shift.end = undo.prev.end;
+    shift.breakMinutes = undo.prev.breakMinutes;
+    shift.breaks = undo.prev.breaks;
+    shift.lastPunchAt = undo.prev.lastPunchAt;
+    shift.updatedAt = new Date().toISOString();
+  }
+  payrollUndoByShift.delete(shiftId);
+  saveDB();
+  req.adminLogNote = '打刻を取り消し「' + undo.name + '」' + PAYROLL_DONE_LABELS[undo.action];
+  const target = { id: undo.staffId, name: undo.name, surname: undo.surname };
+  send(res, 200, payrollPunchResponse(target, { undone: true, message: '取り消しました', undoable: false }));
+});
+/* ---- シフト管理（予定） ---- */
+function shiftScheduleView(e) {
+  return { id: e.id, staffId: e.staffId, staffName: e.staffName || payrollPersonName(e.staffId),
+    date: e.date, start: e.start || '', end: e.end || '',
+    breakMinutes: Math.max(0, Math.floor(Number(e.breakMinutes) || 0)),
+    type: e.type === 'off' ? 'off' : 'work', note: e.note || '',
+    createdAt: e.createdAt || null, updatedAt: e.updatedAt || null };
+}
+/* 予定と打刻実績の差。実績は時刻だけ（給料額・時給は含めない） */
+function shiftScheduleMonthData(month) {
+  const entries = ensureShiftSchedule().filter((e) => String(e.date || '').slice(0, 7) === month)
+    .map(shiftScheduleView)
+    .sort((a, b) => String(a.date).localeCompare(String(b.date))
+      || String(a.start || '99:99').localeCompare(String(b.start || '99:99'))
+      || String(a.staffName).localeCompare(String(b.staffName), 'ja'));
+  const actuals = ensurePayroll().shifts.filter((s) => String(s.date || '').slice(0, 7) === month)
+    .map((s) => ({ id: s.id, staffId: s.staffId, staffName: s.staffName || payrollPersonName(s.staffId),
+      date: s.date, start: s.start || '', end: s.end || '',
+      breakMinutes: Math.max(0, Math.floor(Number(s.breakMinutes) || 0)),
+      working: !s.end,
+      onBreak: !s.end && Array.isArray(s.breaks) && s.breaks.length > 0 && !s.breaks[s.breaks.length - 1].end }))
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.start).localeCompare(String(b.start)));
+  const comparisons = entries.filter((e) => e.type === 'work').map((e) => {
+    const mine = actuals.filter((a) => a.staffId === e.staffId && a.date === e.date);
+    if (!mine.length) return { entryId: e.id, staffId: e.staffId, date: e.date, status: 'no-actual',
+      actualStart: '', actualEnd: '', lateMinutes: null, endDiffMinutes: null };
+    const actualStart = mine.map((a) => a.start).filter(Boolean).sort()[0] || '';
+    const working = mine.some((a) => a.working);
+    const actualEnd = working ? '' : (mine.map((a) => a.end).filter(Boolean).sort().slice(-1)[0] || '');
+    const schedStart = payrollTimeToMinutes(e.start), actStart = payrollTimeToMinutes(actualStart);
+    let lateMinutes = (schedStart !== null && actStart !== null) ? actStart - schedStart : null;
+    if (lateMinutes !== null && lateMinutes < -720) lateMinutes += 1440;
+    if (lateMinutes !== null && lateMinutes > 720) lateMinutes -= 1440;
+    let endDiffMinutes = null;
+    const schedEnd0 = payrollTimeToMinutes(e.end), actEnd0 = payrollTimeToMinutes(actualEnd);
+    if (schedEnd0 !== null && actEnd0 !== null) {
+      let schedEnd = schedEnd0; if (schedStart !== null && schedEnd < schedStart) schedEnd += 1440;
+      let actEnd = actEnd0; if (actStart !== null && actEnd < actStart) actEnd += 1440;
+      endDiffMinutes = actEnd - schedEnd; /* 正＝残業、負＝早上がり */
+    }
+    return { entryId: e.id, staffId: e.staffId, date: e.date,
+      status: working ? 'working' : (lateMinutes !== null && lateMinutes > 0 ? 'late' : 'ok'),
+      actualStart, actualEnd, lateMinutes, endDiffMinutes };
+  });
+  const unscheduledActuals = actuals.filter((a) => !entries.some((e) => e.type === 'work' && e.staffId === a.staffId && e.date === a.date));
+  return { month, staff: payrollPeople(), entries, actuals, comparisons, unscheduledActuals };
+}
+function shiftScheduleCopyText(month) {
+  const data = shiftScheduleMonthData(month);
+  const lines = [month + ' シフト表（予定と打刻実績）'];
+  const dates = [...new Set([...data.entries.map((e) => e.date), ...data.actuals.map((a) => a.date)])].sort();
+  if (!dates.length) lines.push('予定も実績もありません');
+  for (const date of dates) {
+    const wd = '日月火水木金土'[new Date(date + 'T00:00:00Z').getUTCDay()];
+    lines.push('', date + '（' + wd + '）');
+    for (const e of data.entries.filter((x) => x.date === date)) {
+      if (e.type === 'off') { lines.push('　' + e.staffName + ' 希望休' + (e.note ? '（' + e.note + '）' : '')); continue; }
+      const cmp = data.comparisons.find((c) => c.entryId === e.id);
+      let diff = '';
+      if (cmp) {
+        if (cmp.status === 'no-actual') diff = '／実績なし（欠勤・未打刻）';
+        else {
+          diff = '／実績 ' + cmp.actualStart + '〜' + (cmp.actualEnd || '勤務中');
+          if (cmp.lateMinutes !== null && cmp.lateMinutes > 0) diff += ' 遅刻' + cmp.lateMinutes + '分';
+          if (cmp.endDiffMinutes !== null && cmp.endDiffMinutes > 0) diff += ' 残業' + cmp.endDiffMinutes + '分';
+          if (cmp.endDiffMinutes !== null && cmp.endDiffMinutes < 0) diff += ' 早上がり' + (-cmp.endDiffMinutes) + '分';
+        }
+      }
+      lines.push('　' + e.staffName + ' ' + e.start + '〜' + e.end + ' 休憩' + e.breakMinutes + '分'
+        + (e.note ? '（' + e.note + '）' : '') + diff);
+    }
+    for (const a of data.unscheduledActuals.filter((x) => x.date === date)) {
+      lines.push('　' + a.staffName + ' 予定なし出勤 ' + a.start + '〜' + (a.end || '勤務中') + ' 休憩' + a.breakMinutes + '分');
+    }
+  }
+  return lines.join('\n');
+}
+route('GET', '/api/admin/shift-schedule', async (req, res) => {
+  if (!needAdmin(req, res)) return; /* ログイン済み全員可（給料額・時給は含めない） */
+  const month = payrollMonthOf(new URL(req.url, 'http://localhost').searchParams.get('month'));
+  send(res, 200, { ok: true, ...shiftScheduleMonthData(month) });
+});
+route('GET', '/api/admin/shift-schedule/copy', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const month = payrollMonthOf(new URL(req.url, 'http://localhost').searchParams.get('month'));
+  send(res, 200, { ok: true, month, text: shiftScheduleCopyText(month) });
+});
+route('POST', '/api/admin/shift-schedule', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const actor = req.adminActor;
+  const b = await readBody(req);
+  const list = ensureShiftSchedule();
+  let entry = b.id ? list.find((e) => e.id === b.id) : null;
+  if (b.id && !entry) return send(res, 404, { ok: false, error: 'シフト予定が見つかりません' });
+  const staffId = String(b.staffId || (entry && entry.staffId) || '');
+  const type = b.type === 'off' ? 'off' : 'work';
+  /* スタッフは自分の希望休とメモだけ。他人の分・勤務予定は403 */
+  if (actor.role !== 'owner') {
+    if (staffId !== actor.id || type !== 'off' || (entry && (entry.staffId !== actor.id || entry.type !== 'off'))) {
+      return send(res, 403, { ok: false, error: 'スタッフが入れられるのは自分の希望休だけです（勤務予定はオーナーが入れます）' });
+    }
+  }
+  const person = payrollPeople().find((p) => p.id === staffId);
+  if (!person && !entry) return send(res, 400, { ok: false, error: 'スタッフを選んでください' });
+  const date = String(b.date || (entry && entry.date) || '');
+  if (!payrollValidDate(date)) return send(res, 400, { ok: false, error: '日付を入れてください' });
+  const start = String(b.start !== undefined ? b.start : (entry ? entry.start : '') || '').trim();
+  const end = String(b.end !== undefined ? b.end : (entry ? entry.end : '') || '').trim();
+  if (type === 'work' && (!payrollValidTime(start) || !payrollValidTime(end))) {
+    return send(res, 400, { ok: false, error: '勤務予定は開始・終了時刻を入れてください' });
+  }
+  if ((start && !payrollValidTime(start)) || (end && !payrollValidTime(end))) {
+    return send(res, 400, { ok: false, error: '時刻が不正です' });
+  }
+  const breakMinutes = b.breakMinutes === '' || b.breakMinutes === null || b.breakMinutes === undefined
+    ? (entry ? Math.max(0, Math.floor(Number(entry.breakMinutes) || 0)) : 0) : Number(b.breakMinutes);
+  if (!Number.isInteger(breakMinutes) || breakMinutes < 0 || breakMinutes > 1440) {
+    return send(res, 400, { ok: false, error: '休憩分は0以上の整数で入力してください' });
+  }
+  const now = new Date().toISOString();
+  if (!entry) {
+    entry = { id: uid(), staffId, staffName: person.name, date, start: '', end: '', breakMinutes: 0,
+      type, note: '', createdAt: now, updatedAt: now };
+    list.push(entry);
+  }
+  entry.staffId = staffId;
+  if (person) entry.staffName = person.name;
+  entry.date = date; entry.type = type;
+  entry.start = type === 'off' ? start : start;
+  entry.end = type === 'off' ? end : end;
+  entry.breakMinutes = breakMinutes;
+  if (b.note !== undefined) entry.note = String(b.note || '').trim().slice(0, 200);
+  entry.updatedAt = now;
+  saveDB();
+  req.adminLogNote = 'シフト予定' + (b.id ? 'を修正' : 'を追加') + '「' + entry.staffName + '」' + date + (type === 'off' ? ' 希望休' : ' ' + start + '〜' + end);
+  send(res, 200, { ok: true, entry: shiftScheduleView(entry) });
+});
+route('POST', '/api/admin/shift-schedule/delete', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const actor = req.adminActor;
+  const b = await readBody(req);
+  const list = ensureShiftSchedule();
+  const idx = list.findIndex((e) => e.id === b.id);
+  if (idx < 0) return send(res, 404, { ok: false, error: 'シフト予定が見つかりません' });
+  const entry = list[idx];
+  if (actor.role !== 'owner' && (entry.staffId !== actor.id || entry.type !== 'off')) {
+    return send(res, 403, { ok: false, error: 'スタッフが消せるのは自分の希望休だけです' });
+  }
+  list.splice(idx, 1);
+  saveDB();
+  req.adminLogNote = 'シフト予定を削除「' + (entry.staffName || '') + '」' + entry.date;
+  send(res, 200, { ok: true, deleted: { id: entry.id } });
+});
+
 /* パスワード変更：管理ログイン＋現在のパスワード再確認が必須 */
 route('POST', '/api/admin/change-password', async (req, res) => {
   if (!needAdmin(req, res)) return;
@@ -9600,7 +10622,8 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.markdownHistory = []; // 一括値下げの取り消し用履歴も次の所有者に残さない
   db.settings.label72295 = { offsetX: 0, offsetY: 0, start: 1 }; // ラベル調整も初期値に戻す
   for (const p of (db.products||[])) { p.storageLocation=''; p.storageCase=''; p.storageShelfId=''; p.storageCaseId=''; } /* §197・§198 譲渡リセットで保管場所も消す */
-  db.shelves=[]; if(db.settings){db.settings.shelfBarcodeSeq=0;db.settings.caseBarcodeSeq=0;} /* §198 棚・ケース登録も消す */
+  db.shelves=[]; if(db.settings){db.settings.shelfBarcodeSeq=0;db.settings.caseBarcodeSeq=0;} /* §198 棚・ケース登録（専用区分・メモ含む）も消す */
+  db.payroll={rates:{},shifts:[],paidMonths:{}}; db.shiftSchedule=[]; /* 給料管理・シフト予定はデータ保持モードでも必ず消す */
   db.tradeShops=[]; /* §196改良 譲渡リセットで取引先の店の登録も消す */
   for (const r of (db.inventoryRecords||[])) delete r.checkState; /* §197 棚卸しチェック状態も消す */
   if (wipe) {
@@ -9716,7 +10739,7 @@ route('POST', '/api/admin/clone-reset', async (req, res) => {
   s.pointEarnRate300Migrated = true; // 残したポイント付与レートを移行で上書きしない
   db.rankTiers = keptRankTiers;
   /* --- 個人・店舗データの消去 --- */
-  db.products = []; db.orders = []; db.purchaseReceipts = []; db.inventoryRecords = []; db.tradeSales = []; db.tradeShops = []; db.shelves = []; /* §195・§196・§198 譲渡リセットで棚卸し・取引先販売・店登録・棚登録も消す */ db.inquiries = [];
+  db.products = []; db.orders = []; db.purchaseReceipts = []; db.inventoryRecords = []; db.tradeSales = []; db.tradeShops = []; db.shelves = []; /* §195・§196・§198 譲渡リセットで棚卸し・取引先販売・店登録・棚登録も消す */ db.payroll = { rates: {}, shifts: [], paidMonths: {} }; db.shiftSchedule = []; /* 給料管理・シフト予定も消す */ db.inquiries = [];
   db.lotteries = []; db.auctions = []; db.notices = []; db.additionalCharges = [];
   db.coupons = []; db.couponUsages = []; // クーポンは店舗固有のため複製先に引き継がない（§163）
   db.printJobs = []; db.labelHistory = []; db.markdownHistory = [];
@@ -14226,7 +15249,9 @@ function inventoryShelves(items){
   const by={};
   for(const i of items){
     const loc=storageLabelOf(i);
-    if(!by[loc]) by[loc]={location:loc,shelf:(i.storageLocation||'').trim(),storageCase:(i.storageCase||'').trim(),count:0,stock:0,amount:0};
+    if(!by[loc]){const reg=ensureShelves().find(e=>e.kind==='shelf'&&e.name===(i.storageLocation||'').trim());
+      by[loc]={location:loc,shelf:(i.storageLocation||'').trim(),storageCase:(i.storageCase||'').trim(),
+        category:reg?(reg.category||''):'',note:reg?(reg.note||''):'',count:0,stock:0,amount:0};}
     by[loc].count++; by[loc].stock+=i.stock; by[loc].amount+=i.amount;
   }
   return Object.values(by).sort((a,b)=>
@@ -14640,7 +15665,31 @@ route('POST', '/api/admin/inventory/check-confirm', async (req, res) => {
    削除は商品が指している場合に警告（409）を返して、確認後だけ消す（商品側の
    名前は残る）。棚一覧の閲覧・追加・名前変更は在庫（商品）権限、削除はオーナーのみ。
    棚卸し確定は従来どおりオーナーのみ。公開API・お客様画面には出さない */
-function ensureShelves(){ if(!Array.isArray(db.shelves)) db.shelves=[]; return db.shelves; }
+function ensureShelves(){ if(!Array.isArray(db.shelves)) db.shelves=[];
+  for(const e of db.shelves){ if(e&&typeof e==='object'){
+    if(typeof e.category!=='string') e.category=''; /* 専用区分（PSA／素体／パック等） */
+    if(typeof e.note!=='string') e.note=''; } }
+  return db.shelves; }
+/* 連携（買取側）で決めた棚を商品へ反映する。shelfName が空なら保管場所を外す。
+   同名の棚登録があれば結び付け（区分が送られてきたら更新）、無ければ
+   専用区分つきで新規作成してバーコードも発行する。ケースは触らない */
+function applyLinkedShelf(prod,shelfNameRaw,shelfCategoryRaw){
+  const name=String(shelfNameRaw==null?'':shelfNameRaw).trim().slice(0,60);
+  const category=shelfCategoryRaw===undefined?undefined:String(shelfCategoryRaw||'').trim().slice(0,30);
+  if(!name){ prod.storageLocation=''; prod.storageShelfId=''; return null; }
+  const list=ensureShelves();
+  let entry=list.find(e=>e.kind==='shelf'&&e.name===name)||null;
+  const now=new Date().toISOString();
+  if(!entry){
+    entry={id:uid(),kind:'shelf',name,barcode:nextShelfBarcode('shelf'),parentShelfId:'',
+      category:category||'',note:'',createdAt:now,updatedAt:now};
+    list.push(entry);
+  }else if(category!==undefined&&category!==''&&entry.category!==category){
+    entry.category=category; entry.updatedAt=now;
+  }
+  prod.storageLocation=entry.name; prod.storageShelfId=entry.id;
+  return entry;
+}
 function formatShelfBarcode(code){
   const c=normalizeScanCode(code);
   const m=c.match(/^(SHELF|CASE)(\d+)$/);
@@ -14668,6 +15717,7 @@ function shelfNameOf(id){
 function shelfView(e){
   const refs=shelfProductRefs(e);
   return {id:e.id,kind:e.kind,name:e.name,barcode:e.barcode,parentShelfId:e.parentShelfId||'',
+    category:e.category||'',note:e.note||'', /* 専用区分・メモ（管理のみ） */
     parentName:e.parentShelfId?shelfNameOf(e.parentShelfId):'',
     productCount:refs.length,stockTotal:refs.reduce((a,p)=>a+productStockTotal(p),0),
     caseCount:e.kind==='shelf'?ensureShelves().filter(x=>x.kind==='case'&&x.parentShelfId===e.id).length:0,
@@ -14687,13 +15737,13 @@ function shelfRegistryView(){
     if(shelf&&!list.some(e=>e.kind==='shelf'&&e.name===shelf)&&!seen.has('shelf:'+shelf)){
       seen.add('shelf:'+shelf);
       const refs=(db.products||[]).filter(x=>(x.storageLocation||'').trim()===shelf);
-      unregistered.push({id:'',kind:'shelf',name:shelf,barcode:'',parentShelfId:'',parentName:'',
+      unregistered.push({id:'',kind:'shelf',name:shelf,barcode:'',parentShelfId:'',parentName:'',category:'',note:'',
         productCount:refs.length,stockTotal:refs.reduce((a,x)=>a+productStockTotal(x),0),caseCount:0,unregistered:true});
     }
     if(cs&&!list.some(e=>e.kind==='case'&&e.name===cs&&(!shelf||shelfNameOf(e.parentShelfId)===shelf))&&!seen.has('case:'+shelf+'|'+cs)){
       seen.add('case:'+shelf+'|'+cs);
       const refs=(db.products||[]).filter(x=>(x.storageCase||'').trim()===cs&&(!shelf||(x.storageLocation||'').trim()===shelf));
-      unregistered.push({id:'',kind:'case',name:cs,barcode:'',parentShelfId:'',parentName:shelf,
+      unregistered.push({id:'',kind:'case',name:cs,barcode:'',parentShelfId:'',parentName:shelf,category:'',note:'',
         productCount:refs.length,stockTotal:refs.reduce((a,x)=>a+productStockTotal(x),0),caseCount:0,unregistered:true});
     }
   }
@@ -14744,9 +15794,12 @@ route('POST', '/api/admin/shelves', async (req, res) => {
     &&(kind==='shelf'||(e.parentShelfId||'')===(parent?parent.id:(entry?entry.parentShelfId||'':''))));
   if(dup) return send(res,400,{ok:false,error:'同じ名前の'+(kind==='case'?'ケース':'棚')+'が既にあります（'+dup.barcode+'）'});
   const now=new Date().toISOString();
+  /* 専用区分（30文字まで）・メモ（200文字まで）。未指定のときは既存値を壊さない */
+  const category=b.category===undefined?undefined:String(b.category||'').trim().slice(0,30);
+  const note=b.note===undefined?undefined:String(b.note||'').trim().slice(0,200);
   if(!entry){
     entry={id:uid(),kind,name,barcode:nextShelfBarcode(kind),
-      parentShelfId:parent?parent.id:'',createdAt:now,updatedAt:now};
+      parentShelfId:parent?parent.id:'',category:category||'',note:note||'',createdAt:now,updatedAt:now};
     list.push(entry);
     /* 自由入力で既に使われている商品に登録IDを結び付ける */
     for(const p of (db.products||[])){
@@ -14760,6 +15813,8 @@ route('POST', '/api/admin/shelves', async (req, res) => {
   }else{
     const oldName=entry.name;
     entry.name=name; entry.updatedAt=now;
+    if(category!==undefined) entry.category=category;
+    if(note!==undefined) entry.note=note;
     if(kind==='case'&&(b.parentShelfId!==undefined||b.parentName!==undefined))
       entry.parentShelfId=parent?parent.id:'';
     /* 名前変更・親変更は商品側にも反映する */
