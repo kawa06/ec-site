@@ -11998,7 +11998,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
     orders: canSeeOrdersMembers ? [...db.orders].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((o) => orderAdminView(o, adminActor)) : [],
     members: canSeeOrdersMembers ? db.members.map(adminMemberView) : [],
     settings: {
-      shopName: s.shopName, shopIcon: imageUrlOrEmpty(s.shopIcon), headerDisplay: headerDisplay(), taxMode: taxModeOf(s.taxMode), address: s.address, hours: s.hours, phone: s.phone || '', invoiceNumber: s.invoiceNumber || '', legal: s.legal, shipFrom: s.shipFrom,
+      shopName: s.shopName, shopIcon: imageUrlOrEmpty(s.shopIcon), shopIconSquare: imageUrlOrEmpty(s.shopIconSquare), shopIconSquareAdmin: imageUrlOrEmpty(s.shopIconSquareAdmin), headerDisplay: headerDisplay(), taxMode: taxModeOf(s.taxMode), address: s.address, hours: s.hours, phone: s.phone || '', invoiceNumber: s.invoiceNumber || '', legal: s.legal, shipFrom: s.shipFrom,
       originPrefecture: s.originPrefecture || '兵庫県',
       freeShippingThreshold: yen(s.freeShippingThreshold),
       smallDeliveryTotalQtyThreshold: Number.isInteger(s.smallDeliveryTotalQtyThreshold) ? s.smallDeliveryTotalQtyThreshold : 0,
@@ -13815,6 +13815,27 @@ route('POST', '/api/admin/shop-icon', async (req, res) => {
   }
   saveDB();
   send(res, 200, { ok: true, url: db.settings.shopIcon });
+});
+/* §270 既存ロゴから正方形版・管理用正方形版（前のアイコン）だけを作り直す。
+   ロゴ本体は変えない。管理画面を開いたときに不足していれば自動で呼ばれる */
+route('POST', '/api/admin/shop-icon-square', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  if (!db.settings.shopIcon) return send(res, 400, { ok: false, error: '店舗アイコンが未設定です' });
+  const b = await readBody(req);
+  const square = parseImageData(b.squareData, 5 * 1024 * 1024, false);
+  const squareAdmin = parseImageData(b.squareAdminData, 5 * 1024 * 1024, false);
+  if (!square || square.ext !== 'png' || !squareAdmin || squareAdmin.ext !== 'png')
+    return send(res, 400, { ok: false, error: '正方形アイコン画像が必要です' });
+  const sfname = `shop-icon-square-${Date.now()}-${crypto.randomBytes(8).toString('hex')}.png`;
+  fs.writeFileSync(path.join(UPLOAD_DIR, sfname), square.buf);
+  deleteUploadFile(db.settings.shopIconSquare);
+  db.settings.shopIconSquare = '/uploads/' + sfname;
+  const afname = `shop-icon-square-admin-${Date.now()}-${crypto.randomBytes(8).toString('hex')}.png`;
+  fs.writeFileSync(path.join(UPLOAD_DIR, afname), squareAdmin.buf);
+  deleteUploadFile(db.settings.shopIconSquareAdmin);
+  db.settings.shopIconSquareAdmin = '/uploads/' + afname;
+  saveDB();
+  send(res, 200, { ok: true, shopIconSquare: db.settings.shopIconSquare, shopIconSquareAdmin: db.settings.shopIconSquareAdmin });
 });
 route('DELETE', '/api/admin/shop-icon', async (req, res) => {
   if (!needAdmin(req, res)) return;
@@ -17070,9 +17091,9 @@ let indexCache = null;
 function adminIndexBody(body) {
   return Buffer.from(body.toString('utf8')
     .replace('window.__SHOP_ADMIN__=false', 'window.__SHOP_ADMIN__=true')
-    .replace('href="/icon-512.png?v=267"', 'href="/icon-admin-512.png?v=267"')
-    .replace('href="/apple-touch-icon.png?v=267"', 'href="/apple-touch-icon-admin.png?v=267"')
-    .replace('href="/manifest.json?v=267"', 'href="/manifest-admin.json?v=267"')
+    .replace('href="/icon-512.png?v=270"', 'href="/shop-admin/icon-512.png?v=270"')
+    .replace('href="/apple-touch-icon.png?v=270"', 'href="/shop-admin/apple-touch-icon.png?v=270"')
+    .replace('href="/manifest.json?v=270"', 'href="/shop-admin/manifest.webmanifest?v=270"')
     .replace('content="トレカ販売" id="appleTitleMeta"', 'content="トレカ販売管理" id="appleTitleMeta"')
     .replace('<title>トレカ販売</title>', '<title>トレカ販売管理</title>')
     .replace('<meta name="theme-color" content="#c8102e">', '<meta name="theme-color" content="#222222">'), 'utf8');
@@ -17152,10 +17173,10 @@ const HOME_ICON_FALLBACK_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAgAAAAIACAIA
 const HOME_ICON_PATHS = new Set(['/apple-touch-icon.png', '/apple-touch-icon-precomposed.png', '/favicon.ico', '/icon-192.png', '/icon-512.png']);
 /* 管理画面用（#shop-admin からホーム画面に追加したとき用）：ロゴ＋「管理」帯の正方形版 */
 const HOME_ICON_ADMIN_FALLBACK_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAgAAAAIACAIAAAB7GkOtAAAc70lEQVR42u3daXxU9aHw8XNmkpmELCQgm1hFiha3WsXiQl2wKFqrVm9rr6LUyqKtvbbiyrWt/Vw3rlp62/pordvH1q1WW663CFaRirhWXFoIm6CyI2v2SSZz5nlBVUjCHiDL9/sKTiaT5P+fOb+zzJkJXy/5YgBAxxMzBAACAIAAACAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAACAIAAACAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAACAIAAACAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAAIAIAAACAAAAgAAAIAQPuSYwhoAdmsMdgDwtAYIADsiXV+umHDej/MS8RyEwZk94tSddl0QxAEQSwW5sQNCALALt/qzNano1Sq02H9Y/nJqKq299jvdT33NAOz+y255f+t/b/nY/l5DWvWp97/MFZQEMYd1GV7ns2vl3zRKLDNm/3ZdPn6wkMPLvjyYfvfcUNO1xJD0hpUvT1r+S8eWD/llfrlH+eUFBsQBICWfaQEUU0qlpfc96ario45ovDLHjatzrq/vFj9Xtmin/4ilp8MEwknZhAAWmbDP1Ndu//4G4oHHVVw5KHGozWrfP2d1Y/+7/J7fh8vLAycJGaLnANgK6Lq2iAM+oy7rtd/XGw0Wr+iY44oPOqwTG3q44eeChM5sbykMUEA2IH9wzCqquk85CudTzp676tGGo82M285Of3uHxdLJmrK5ldMfyteVOBwEM0/VBwCYnNr/0xFVY/R53/+7psMRhvVsK583rAfrX/+5XhRoQbQlBeN0byoqqbn94b1/eVPDUUb3sEv7XzAw3eWfHVQVJsyGggA2yQbRdkoKjruyDA312i0abndunY6rH9UX28PgKbiI/N6GAU23fiPorq6/W6+uudlwwxGO1By6vH1S5dXvfFuLOmCbQSArdn3v8b0vnq0cWg3upw5JL1iTfW7s8KYnX4+4yQwm8pmw1hs4Np3jUQ7U/fRshl9j48XFxoKPmVzgE1kalIHPPI/jhe3P7k999rv9uszFVWGAgGgua3/KEruu3fBoV/wPsPt8KmeTBQcfnBu19JsFBkNBIBNhWFDxbr9br0msW8vg9EulQwZ1O2iczIVlYYCAWATUaqudMjggiMOMRTtWNdzT+t08IH/+hQBBMAQsEG2rr7omCPzD+hjKNqxokED8vbfJ5vJGAoEgI0CEGWjqmrj0O5lqmud5EcA2HjtHyV6dO30xf6Got0rPv7LsbykBiAAfBKA+nThUYd1/+43DUW7t+9/jcnpUiIACAAbNaDBceGOM9nW/ggAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAgAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAgAAAIAIAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAALBlOYaAjmPF3b+vfPMfsWTu5m4Q1aS6DTu75LQTjRUCAG1YVFcfBMEH/3Fj1YyZYTI3CILU/A8b1pYH8c3v+GYy5S+/mdi7exAEUXWq+4Xn9LziO2EYhImE8UQAoLVLf7wmvWpN3aJl8y74YSyZyNSkgkxmw5fCnJx4ceGWv71hbXnDqrUb/r341ruW3nlvmEgcNPHBMBZL7r9PvKCTEUYAoPVt8tfWrfnT5I8f/MP6F1+L5efFEokoVRfGY1va5G+i0e2juvqgrv4fR38jSqV6jPz3klOO3+u8Mww1AgCtyJJx99T8Y86qx/8cLyjKKe0cZLMb1uc7e79hGARBLC8Zy89b9ciEjx/8Y/nfXi869ojuF51rzBEA2MNWPTJhxb2PVb8zK6qvzyktDbLBJ2v/FpXNxvKSQV5y5W8eXfunySvve2L/O28oHHi48UcAYA+ofm/27K+PiFJ1mcqqWF4yntspyO7yHxrvXJSpTVW9+d7ss0fm7tXl0L89kdO11FzQFrkOgDYp9cHidROnlg0dnimvyKbTsfy8Dcdqdo8wFovl50W1dbXvfzRr6HfWTZzasL7CpCAAsOvX/gsXzTvvB7O+/p0oVRfE47tz1b9pB8JYXrJ23sJZXx/+/qjro5qUqUEAYBdKL18191uXV783O7e0yx5b9W9cgXg8t7Tr2gl/nfvvPzA7CADsElFdfdmZI/5x3L/VzH4/Vpi/S8707phsNl5YsP6FV2b0PeGDK2/KRpHJQgCgxTSUV8w77/L1k6el16yNJRNBtvU9l5KJ9Kq1y3/98Edjb89mNIA2wKuAaAMyldULRo5dO3FqvKigNf+eYU48Xly47Of3B2HYZ9x1Jg57ALBTsg2ZeRdduebPz231XRxax6+bjRcXLrvjtx9cdYu5QwBgp8w559J1E6fGiwta0UH/rTagqGD5Lx/68NrbTB8CADuofvnHNTPnxvKTQbZN/d5hGObkVL89K1NRZRIRANhuqQWLZp9xSf2K1WE83vaeWvnJ8pfeeP+SazPllaYSAYDtUDtnwbzzr6iZOS+W31bfiz9eVLBmwnPzL7k2U+46YQQAtn3zf+Hiir+/HSvs1MYO/mwsm40XF62d8NdMZbUJRQBgm1S/W/b+Jdfkdi5pMyd+t9CAwk6zhn4nvWqNaUUAYOtmnzUqqq5tDe/00BJPsljt/A/nXzTGtCIAsBWrHpkQ1aa262O8WvvTLJlILVxc/sIrJhcBgC1Zed/jmYqqdrL5HwRBEIQ58dr5C9dNnGpyEQDYrKW3/7bqrX/G8pPt7O/K6Vy88qEn1z03zRQjANCM9Op11e+WRemG9rT5/8leQJipqqn6+3tRrY8NQACgiYrpf1/1+J/ihfnt8q+LFxcu+sn49EovB0IAYFP1yz5e/uuH4wVFQbad/oXZbLywYNFP7sw2NJhuBAA+E1VWl7/4apjIbcd/YxiPrX3mhSD0vEMAYKOt49TCRbH8vDZ/5ddWG5BMpN7/0IQjAPDJ5n99eu4FV8Ta9eZ/EARBGEbVtXMvuMKMIwDwyQMxmYjlJTrIHxvPzzPjCAD8y/ujx0bVqXb46s+m+wC5OTVl85fefq9JRwAgCIKg+u2Z2UymQ/ypYZipqK6ds8CkIwAQBEEQtvuj/5s87cIwN8ekIwAQBEEQxjvSQzGbDXNzTToCAMHyux6unbMwzOkoG8Wx/Lx1f5mybvLfTD0CQEdXPWNmw7ryIBZ2kL83jMdTHy1JLVxk6hEAOrowkRvEOtZDMYzFO84eDwIAgAAAIAAACAAAAgCAAAAgAAAIAAACQDsQ1aY6yluBbhCG2SidrU+begSAjm6v885Ifm7vIBN1kL83W19fdNQRRcceaeoRADq60q9/Nfm5Xh1nJyCqqy885kuFAw4z9QgABB3uEJDjPwgA/GujuKY2yGY7TO2iKFVn0hEACIIg6HbhOWGyY3wofCZK9OpW+rWTTDoCAEEQBL2vHh1LJjrCTkA2k8nrs89e3z7TpCMAEARBENXVd6BPSYzHzTgCAJ88EJOJgyc+GNXVt/ft/2y8qODgiQ+acQQAPhPG41EqFYTt/IMhM9U1PhEeAYBN5Pbq3mPk+VFtqj3vADRk9rn++2GOQ0AIAGwkp0vnLmcNybbro0DZhky3C88JnQNAAKCR0qEn9LxsWKa8sh3+bWHQsL68710/S+zT00QjANBkJZnILRz4pdzuXbNRe3tfoGw6k99v//yD+oVxTzoEAJrT/eJ/63TwAdl2d6Fspqqq6zlDiwcdZYoRANis/cZdl1PauT1dFJatTxceeWj3S75lchEA2JLCgYfndt+rPZ0Njurq8/r1ye//eZOLAMBWHDLl0fxDDmwnbxGaiUq/dtIX/nCXaUUAYOtyu3Xpc/v1DZXlbf66sDDMVFUf8ODt5hQBgG2Vf1C/bt88K1NZ1ba3/iuqel93WaxTvgmlFcoxBLROiV7d+z3w31EqVT7l1Tb6TtFRbWrvK0fse9NVLv3FHgBsn3hxYf8Jv83t0S3b0PZOBkTVtSVDvtLnjrHW/ggA7IgwHu9yzqlRTW0bOxkQZYN4rOS0E8wgrZlDQLR2+4//cZjIXXbnffHiwrZycUCUSvW9++YeI84zfQgA7JT9brkmyGaX/fz+eGGn1r4rEGWjVF3f39zS47su+0IAYKeF8dh+t12brU8vv+vhMB6P5ee1zt8zU10TxuP73/Uza38EAFquAbHY/r/4SZgTr36nrPylN+JFBa3tcFBUmyoZekKX00/qOep884UAQAvrc8d/RjWpecPHrJ3w11Z0SiAMMxWVvceM3O/2seaINsSrgGhrD9lOef3uH9flzCGZ8sqgFbxrdDYTZdZX9L7m0v3+29ofAYBdvd9aUnzgI+MHfPBy4nO9opraPXWVQLY+nams7nzS0QM+nL7vzVcFoZlBAGA3PHALOiX33fvQvz1RfPzARK9uDevLd9/hoDDINmQa1lfkf6Fv12+cetAz9yf33dunPNImt6UMAW1X7l5dDnnhkYqX3ljzp8kfP/x0prJ6N5wYaFhXnt+vT+nXztv7ykuSffYxCwgA7DHFJx5dfOLRJaeeUPX2zMU//UWsqFMYjwfZbEteMZDNBmGYTTdkM5l+vx3X6dADi4490sgjANAqlJ4xuPSMwV3PPW3puLvXPPNCLJmIqmuDIAhzc3a4BNkoChoyQRjECgqimpre//m9vc45Pf8gn+uCAEDr0+mQA/o9/PPPpxvqPlgyb9gPw2Ru7ZwFmYqqIBYLgiCWl9zKwfowzNbVR+l0EARBJkr06p74XK9YIvegiQ+GOTmxvKQRRgCg9QpjsTCZyO/f9/AZ/xcEwbI776sumxfLzQ2CYN1z0+o+WhzGNvuwj6L6oqOOLDzykCAIotq6LmcN6frN0w0pAgBt0t5Xj/r03+tfmF47d2GYu9mHfbYu3XnwsZ0OPdC4IQDQrpQM+UrJkK8YB9jAdQAAAgCAAAAgAAAIAAACAIAAACAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAgAAAIAgAAAIAAAAgCAAAAgAAAIAAACAIAAACAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAgAAAIAgAAAIAAAAmAIAAQAAAEAQAAAEAAABAAAAQBAAAAQAAAEAAABAEAAABAAAAQAAAEAQAAAEAAABAAAAQBAAAAQAAAEgK0LQ2MAAkDHexwkExUv/33pbfcYinZv/kVj0qvWBDHPfQSATzb/o9pUw9r1RqLdq1+xKpuJjAMCwKaPhvw8g9AB9vZyDQICQOO1/5o/P1f5xruGoh1b/Ye/VL87O8zNMRQIAJ8JE7nVM8tq5ywIslmj0S5lo6hy+lt1S1eE8bjRIAiC8PWSLxoFPltHNGSOmPnX5H57G4r2Z+1fXpx77qWxgk6GAnsANCeK1v7vX50kbH8y5ZXlL0z34h/sAbCFXYBskImOrpxpJNqZ1ILFM/p9Jae01CE+7AGwuU2CMAjD90dfbyTaVdYbGhZcen1OUbG1PxuLj8zrYRTYtAFB1Zvv1S9Z3nnwcbGElwy2eQ1ry2d//ZLKV2aEyYTRwB4AW9kJiBcWrLjvsdVPP2sw2oFFP76jfNqbsU75hgIBYNv2DfM7rf3TXxvWlhuKNq1m1rzKN/8Rd4kfAsB27AbkJdc9O3Xued+P6uqNRhuVWvDR3PN+UPPPOWHCwR+ae5p7FRBbENXVJ3p263zycZ//zS1hjquH2s7E1abKzrgk9cHi9MrVsbxE4NQvze7oOwnMljYQcuKZqpqqt95r+HhN5yFf0YA2Ib1q7ZxzL62c/lY2nY7lOo2PALDDDYjFYnnJyldnZNZVpFetKfjSwcakNVtxzyPLf/HA+hdeiRd2Cl32xZaf3Q4BsW2PlDCqqg7i8b2+dUaXs4Z0/ebphqS1WXbnfZVvvrv6j8/G8vNieUkv+UcAaFHZbKayOtGre26PvQ589JfJ/fcJstlYXtLA7JnZiKJsuiEIgvXPT1/0n3fULVmWqayJF3qrHwSAXbneCRoysYL8MBbLVNf0Hvu9vc6xQ7AHLLn1rjXPvBDPz8umG6JUXZib43M9EQB2095AEARBGGbTDdlMxnjsgWdvbk4YjwfZrPU+O8bnQrDDq5/ws9WQDxhpBRMB28uLBAAEAAABAEAAABAAAAQAAAEAQAAAEAAABAAAAQBAAAAQAAAEAAABAEAAABAAAAQAAAEAQAAAEAAABAAAAQBAAAAEAAABAEAAABAAAAQAAAEAQAAAEAAABAAAAQBAAAAQAAAEAAABAEAAABAAAAQAAAEAQAAAEAAABAAAAQBAAAAEwBAACAAAAgCAAAAgAAAIAAACAIAAACAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAgAAAIAgAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAgAAAIAgAAAIAAACAAAu1PYt29fowBgDwAAAQBAAAAQAAAEAAABAEAAYBNhGLbk4zXmEQstJl5aWmoU2EV69Ojx0ksvDRgwoKioaN26dZWVlTtzbyUlJS+//PKJJ564zz77BEGwevXqTCZjkGGH5RgCdp2RI0eWlJQMGTJkyJAhQRC8//77L7300rRp09544410Or299zZs2LDS0tJjjjnmmGOOCYKgvr7+nXfeeeONN5555pkPPvjAaMN276C7EphdZMMGe6dOnRotr6mpOf7449evX79d91ZQUDB16tSuXbs2/dIZZ5wxZ84cAw72AGgtRowY0XTtHwTBY489tr1r/yAIfvCDHzS79p86dWorWfvn5+cPGzZsV/+UsrKyV1991aMLAaD16tu378iRI5sur6+vf+CBB7b33vr06fPd73632S/dc889O//b3nfffSeffPLOfPu4ceMKCgrGjh27qwf2d7/7nQAgALReYRjecsstiUSi6ZcSicRrr722jfdz9NFHr169OplM/vKXv8zNzW32Nk8++eQO/IZPP/30tddea6bo4Lyojpb37W9/e+DAgS11bzfffPOhhx5qVEEAaO369Olz/fXXt9S9DR8+/NxzzzWqIAC0dgUFBffee29RUVGL3NvAgQNvuOEGowoCQGsXhuH48eP79evXUnc4bty4nBynqWBX8eyixVx33XUbLvhqwf2Jtj4mK1asGDRoUKOFY8aMufzyyzdeUlFRccQRRzS62VNPPdV0IQgArc7YsWObfd1nEAQzZ84cPXr0T3/609NOO63Rl+rq6s4+++x169ZtvHDw4ME33XTT5l72M3Xq1LFjx2az2SAIksnkH//4xx49ejS92Y9+9KMtvNwolUpt/N9rrrkmmUw2us2tt9560kknNVo4bdq0pmc4ampqPAAQADqiMAxvvPHGiy66qNmv1tbWXnnllStXrvzVr341dOjQRu8Nl0wmzznnnNtvv/3TJUVFRcOHD9/c2v+jjz4aM2ZMRUXFp0tuuummu+66q+ktr7jiiueee66+vn5b/oRmL0yrra1turCurm7lypUmnfbBOQB2VpcuXQ488MDNffXmm29euHBhEARz58594YUXmt5g+PDhXbp0+fS/lZWVZ5999tVXX7106dJGt6yoqLj00ks3XvsHQTBp0qRp06Y1vdu+ffuOHj3a7IAAsAutWbPmggsuuOGGG5oeCXn++eefeOKJT//b7KZ6fn7+BRdcsPGS++67b9iwYeXl5RsvTKVSo0aNmj9/ftN7uPHGG5vd0h89erQ3u4UtcAiIlvHEE0+88sorv/71rw877LANS2bPnj1mzJiNbzNz5swZM2YMGDBg44VRFPXv33/jJYcccki3bt0a3f/vf//7t956q9kfvWjRoscee+ziiy9utLygoOAb3/jGQw89tAeHpWfPngsWLNjqzYqLi7flZiAAtFKLFy/+1re+9eMf//jCCy9cuXLliBEjmu4TPP744xsCkEqlpk+f/vzzz0+ZMqXRSeBmbflo/t13333++edvOJFbV1f3+uuvT5kyZcqUKStWrDAvIADsDul0+sYbb5w9e/Z7773X7MnS5557buDAgVOmTJk+fXqjl+LsjDVr1jz00ENdu3adMmXKK6+84mU5IADsGRsf92+kpqZmF71l5h133GHkQQDYM6655prLLrtsF9355Zdf3ujiqR02ePDgRYsWmS/wKiAAewBAS/v444/PPPPMRgsvu+yyRp9vU1VV9dWvfrXRzR588MFDDjnEGCIA0CZFUbR69epGC5ueo272Ztt4GTMIAOy43r17N3s5cVOnnHJKoxfs33bbbffff78xRACgsbVr1254K4jdr3v37vvuu68pAAFgz5g2bdpVV121R370+eeff/PNN5sC2ByvAgKwBwC70vXXXz9q1Kjd8IPq6uoOPvjgVvJXey8g7AEAIAAAtA4OAUGwbNmyT9/F+lPjx48/5ZRTGi188cUXf/jDH268xKv1EQAIJk6cOG/evEYLFy9evKd+n9dee63RBxJs0PSSq2w22/TirIaGhqbfm8lkvNUoAgCNlZWVlZWVbde3LF26dMKECTv8E0855ZQtfBrlhx9++OGHH5oXEABaoyVLlowfP36Hv713795bCMBuVlNT85vf/GarN+vVq9fZZ5/ddPn8+fOnTJmy1W9/5513PGwQAGhdampqtuUzCQYMGNBsAGbNmuUjDdjNvAoIwB4A7HZHH320C6DAHgAAAgDArucQELSM4cOHf//739/qzXJzc5tdfvrppw8aNGhbftCIESNmzZplwBEAaC3y8/O7deu2w9+eTCa38ds3lxAQANqSRYsWPfrooy17n5lMZnc8c3Jyjj322KFDhw4ePPikk05Kp9NmEwGA7bB8+fK29XmKyWTy1FNPHTp06Mknn1xcXLxh4QEHHLC9l0CDAEAbc8IJJ5xwwgmNFvbv318AaIu8Cgh21kEHHWQQsAcA22c3XAi2YMGCU089dbu+5YADDhg0aFDTN4jenNbzAWQgALDdevXqddxxxx133HGDBg3a3hfz9O/fPwiCe++99957793qjQcMGPDkk082XT5hwoSrrrrKRCAAsPsMGjToZz/7Wd++fXf4HkpKSnr27LlixQqDiQBAW1JbW7sza/85c+Y8++yzPiUGAYC2Z+bMmel0enuvrpo7d+6zzz777LPPLly40BgiALDdVq9ePX369Ja6txNPPLG0tHR7v6u+vr6srOzwww/flhvPmzdv4sSJkyZN8iamCADslAULFrTgmc+nnnpqBwIQBME777yz5QDMmzdvw/a+9T4CAO3K22+/ffHFFzddXlZWNnny5EmTJm3uOM+MGTPy8/O362fFYs1ffHPWWWedfvrp234/P/nJT55++mlzhwDATnn33Xc3/u8///nPSZMmTZo0adGiRVv+xkQikUwmW+R3iMVi23VX8XjcxCEAtGGt5BPBli5dunLlyiVLlkyePHny5MnLli0zNQgAdBRDhgzxUk46Gu8FBEEQBNb+CAAAAgBAu+YcAHvS+vXr33777Za6t6OOOurTD2nZPbb9HUNBAGATc+fOHTVqVEvd21NPPXXEEUcYVRAAWpfXX3+96af1Ll68uAV/xKOPPvr88883WlheXm7woVnhzrwPIgBtl5PAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAgAAAIAgAAAIAAAtLz/D8xVoBxtQ/geAAAAAElFTkSuQmCC', 'base64');
-const HOME_ICON_ADMIN_PATHS = new Set(['/apple-touch-icon-admin.png', '/apple-touch-icon-admin-precomposed.png', '/favicon-admin.ico', '/icon-admin-192.png', '/icon-admin-512.png']);
+const HOME_ICON_ADMIN_PATHS = new Set(['/apple-touch-icon-admin.png', '/apple-touch-icon-admin-precomposed.png', '/favicon-admin.ico', '/icon-admin-192.png', '/icon-admin-512.png', '/shop-admin/apple-touch-icon.png', '/shop-admin/apple-touch-icon-precomposed.png', '/shop-admin/favicon.ico', '/shop-admin/icon-192.png', '/shop-admin/icon-512.png']);
 function serveHomeIcon(req, res, admin) {
   /* §267 正方形版だけを返す。横長ロゴ(shopIcon)を返すとmanifestのsizesと実寸が違い、iOSがホーム画面追加に使えないことがある。正方形が無い店舗は組み込み正方形を返す */
-  for (const key of (admin ? ['shopIconSquareAdmin', 'shopIconSquare'] : ['shopIconSquare'])) {
+  for (const key of (admin ? ['shopIconSquareAdmin', 'shopIconSquare', 'shopIcon'] : ['shopIconSquare', 'shopIcon'])) { /* §270 前と同じ店舗ロゴを返す（正方形版は管理画面で自動生成） */
     const url = db.settings && db.settings[key];
     if (typeof url !== 'string' || !/^\/uploads\/[A-Za-z0-9._-]+$/.test(url)) continue;
     const file = path.join(UPLOAD_DIR, path.basename(url));
@@ -17182,16 +17203,16 @@ function serveManifest(req, res, admin) {
   const body = Buffer.from(JSON.stringify({
     /* §251 id/scopeも分ける。scopeが両方 '/' だとiOSが同じアプリとして扱い、
        お客様用のstart_urlで開いてしまうことがある */
-    id: admin ? '/shop-admin/' : '/', name, short_name: name,
-    start_url: admin ? '/shop-admin/' : '/', scope: admin ? '/shop-admin/' : '/', display: 'standalone',
+    id: admin ? 'shop-admin' : 'shop', name, short_name: name,
+    start_url: admin ? '/shop-admin/?home=admin' : '/', scope: admin ? '/shop-admin/' : '/', display: 'standalone',
     background_color: '#ffffff', theme_color: admin ? '#222222' : '#c8102e',
     icons: admin ? [
-      { src: '/icon-admin-512.png?v=267', sizes: '512x512', type: 'image/png', purpose: 'any' },
+      { src: '/shop-admin/icon-512.png?v=270', sizes: '512x512', type: 'image/png', purpose: 'any' },
     ] : [
-      { src: '/icon-512.png?v=267', sizes: '512x512', type: 'image/png', purpose: 'any' },
+      { src: '/icon-512.png?v=270', sizes: '512x512', type: 'image/png', purpose: 'any' },
     ],
   }), 'utf8');
-  res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8', 'Cache-Control': 'no-cache', 'Content-Length': body.length });
+  res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': body.length });
   res.end(req.method === 'HEAD' ? undefined : body);
 }
 /* HOME-ICON-END */
@@ -17212,7 +17233,7 @@ const server = http.createServer(async (req, res) => {
     if ((req.method === 'GET' || req.method === 'HEAD') && HOME_ICON_PATHS.has(pathname)) return serveHomeIcon(req, res, false);
     if ((req.method === 'GET' || req.method === 'HEAD') && HOME_ICON_ADMIN_PATHS.has(pathname)) return serveHomeIcon(req, res, true);
     if ((req.method === 'GET' || req.method === 'HEAD') && (pathname === '/manifest.json' || pathname === '/manifest.webmanifest')) return serveManifest(req, res, false);
-    if ((req.method === 'GET' || req.method === 'HEAD') && (pathname === '/manifest-admin.json' || pathname === '/manifest-admin.webmanifest')) return serveManifest(req, res, true);
+    if ((req.method === 'GET' || req.method === 'HEAD') && (pathname === '/manifest-admin.json' || pathname === '/manifest-admin.webmanifest' || pathname === '/shop-admin/manifest.json' || pathname === '/shop-admin/manifest.webmanifest')) return serveManifest(req, res, true);
     /* 管理画面パス：iOSホーム画面アイコンは #shop-admin を落とすため /shop-admin でも開ける */
     if ((req.method === 'GET' || req.method === 'HEAD') && (pathname === '/shop-admin' || pathname === '/shop-admin/')) return serveIndex(req, res, true);
     for (const r of routes) {
