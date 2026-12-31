@@ -776,6 +776,8 @@ tr.memberExact td{background:var(--acc-soft)}
     <button data-t="aSecReceipts">レシート保管</button>
     <button data-t="aSecAnalytics">売上集計</button>
     <button data-t="aSecRegister">店頭レジ</button>
+    <button data-t="aSecPunch">出勤・退勤（打刻）</button>
+    <button data-t="aSecShift">シフト</button>
     <button data-t="aSecAuctions">オークション</button>
     <button data-t="aSecLotteries">抽選</button>
     <button data-t="aSecNotices">お知らせ</button>
@@ -1202,6 +1204,7 @@ tr.memberExact td{background:var(--acc-soft)}
       <div class="card hidden" id="adminDeviceAlertBanner" style="border:2px solid #d90429;background:#fff5f5"></div>
       <div class="card hidden" id="adminActorBanner" style="border:2px solid #222;display:flex;align-items:center;gap:10px;flex-wrap:wrap"></div>
       <div class="card hidden" id="adminInventoryBanner" style="border:3px solid #e8a100;background:#fff8e1"></div>
+      <div class="card hidden" id="adminPaydayBanner" style="border:3px solid #137333;background:#e6f4ea"></div>
       <!-- 統一スキャン欄：商品バーコード（P…）を読むと店頭レジ（支払い画面）へ自動で移って明細に追加され、
            会員証（M…）を読むと会員詳細・ポイントが開く（会計中は会員を紐付けて支払い画面に留まる） -->
       <div class="scanCard hidden" id="aScanCard">
@@ -1238,6 +1241,48 @@ tr.memberExact td{background:var(--acc-soft)}
               <div id="regLastSale"></div>
             </div>
           </div>
+        </div>
+      </div>
+      <div id="aSecPunch" class="hidden">
+        <h3>出勤・退勤（打刻）</h3>
+        <div class="card" style="text-align:center;padding:20px 14px">
+          <p style="font-size:20px;font-weight:800;margin:4px 0">店員バーコードを読み取ってください</p>
+          <p class="mut" style="margin:4px 0">読み取ると名前と今の状態が出ます。出てきた大きなボタンを押すと打刻が確定します。<br>レジ画面での店員バーコードは担当確認だけで、打刻にはなりません。</p>
+          <input id="punchScanInput" placeholder="店員バーコード STF-…" autocomplete="off" style="font-size:18px;height:56px;text-align:center;max-width:480px;margin:10px auto">
+          <div id="punchResult" style="margin-top:12px"></div>
+        </div>
+      </div>
+      <div id="aSecShift" class="hidden">
+        <h3>シフト</h3>
+        <div class="card" style="margin-bottom:8px">
+          <div class="row" style="align-items:end;flex-wrap:wrap;gap:8px">
+            <label style="margin:0">月<input type="month" id="shiftMonth" style="margin:0"></label>
+            <button type="button" class="btn" id="shiftPrevMonth">← 前の月</button>
+            <button type="button" class="btn" id="shiftNextMonth">次の月 →</button>
+            <button type="button" class="btn" id="shiftCopyBtn">コピー</button>
+            <button type="button" class="btn" id="shiftPrintBtn">印刷</button>
+          </div>
+          <p class="mut" style="margin:6px 0 0">予定と打刻実績が並びます。遅刻・早上がり・残業・実績なし・予定なし出勤が分かります。給料額はここには出ません。日付を押すと予定を入れられます（勤務予定はオーナーのみ。スタッフは自分の希望休だけ入れられます）。</p>
+          <div id="shiftLegend" style="margin-top:6px"></div>
+        </div>
+        <div id="shiftCalendar"></div>
+        <div class="card" id="shiftEditCard" style="margin-top:10px">
+          <h4 style="margin:4px 0" id="shiftEditTitle">予定を入れる</h4>
+          <div class="row" style="flex-wrap:wrap;gap:8px;align-items:end">
+            <label style="margin:0">日付<input type="date" id="shiftDate" style="margin:0"></label>
+            <label style="margin:0">スタッフ<select id="shiftStaff" style="margin:0"></select></label>
+            <label style="margin:0">種類<select id="shiftType" style="margin:0"><option value="work">勤務</option><option value="off">希望休</option></select></label>
+            <label style="margin:0">開始<input type="time" id="shiftStart" value="10:00" style="margin:0"></label>
+            <label style="margin:0">終了<input type="time" id="shiftEnd" value="19:00" style="margin:0"></label>
+            <label style="margin:0">休憩（分）<input type="number" id="shiftBreak" min="0" step="1" value="60" style="width:90px;margin:0"></label>
+            <label style="margin:0;flex:1;min-width:160px">メモ<input id="shiftNote" maxlength="200" placeholder="例：遅番" style="margin:0"></label>
+          </div>
+          <div class="row" style="flex-wrap:wrap;gap:8px;margin-top:10px">
+            <button type="button" class="btn primary" id="shiftSaveBtn" style="font-size:17px;padding:12px 20px">予定を保存</button>
+            <button type="button" class="btn hidden" id="shiftDeleteBtn">この予定を削除</button>
+            <button type="button" class="btn" id="shiftClearBtn">新規入力に戻す</button>
+          </div>
+          <p class="mut" id="shiftEditNote" style="margin:6px 0 0"></p>
         </div>
       </div>
       <div id="aSecProducts">
@@ -1507,14 +1552,20 @@ tr.memberExact td{background:var(--acc-soft)}
         </div>
         <div class="card" style="margin-bottom:8px">
           <h4 style="margin:4px 0">棚・ケースのバーコード</h4>
-          <p class="mut" style="margin-top:0">棚（例：A棚1段目）と、その中に入れているケース（例：ケース3）にバーコードを付けて貼れます。棚のバーコードを読むとその棚のケースと商品、ケースのバーコードを読むとそのケースの中身が開きます。棚卸しチェック中はその棚・ケースの未チェックが分かります。</p>
+          <p class="mut" style="margin-top:0">棚（例：A棚1段目）と、その中に入れているケース（例：ケース3）にバーコードを付けて貼れます。棚のバーコードを読むとその棚のケースと商品、ケースのバーコードを読むとそのケースの中身が開きます。棚卸しチェック中はその棚・ケースの未チェックが分かります。「何専用か」（PSA・素体・パックなど）も決められます。</p>
           <div class="row" style="align-items:end;flex-wrap:wrap;gap:8px">
             <label style="margin:0">棚名<input id="shelfNewName" maxlength="60" placeholder="例：A棚1段目" style="margin:0"></label>
+            <label style="margin:0">専用区分<select id="shelfNewCategory" style="margin:0"><option value="">未設定</option><option>PSA</option><option>素体</option><option>パック</option><option>BOX</option><option>未開封</option><option>その他</option></select></label>
+            <label style="margin:0">区分の自由入力<input id="shelfNewCategoryFree" maxlength="30" placeholder="例：オリパ用" style="margin:0"></label>
+            <label style="margin:0">メモ<input id="shelfNewNote" maxlength="200" placeholder="例：鍵付き" style="margin:0"></label>
             <button type="button" class="btn primary" id="shelfAddBtn">棚を追加してバーコード発行</button>
           </div>
           <div class="row" style="align-items:end;flex-wrap:wrap;gap:8px;margin-top:8px">
             <label style="margin:0">ケース名<input id="caseNewName" maxlength="60" placeholder="例：ケース3" style="margin:0"></label>
             <label style="margin:0">入れる棚（任意）<select id="caseParentSel" style="margin:0"><option value="">棚なし</option></select></label>
+            <label style="margin:0">専用区分<select id="caseNewCategory" style="margin:0"><option value="">未設定</option><option>PSA</option><option>素体</option><option>パック</option><option>BOX</option><option>未開封</option><option>その他</option></select></label>
+            <label style="margin:0">区分の自由入力<input id="caseNewCategoryFree" maxlength="30" placeholder="例：高額用" style="margin:0"></label>
+            <label style="margin:0">メモ<input id="caseNewNote" maxlength="200" style="margin:0"></label>
             <button type="button" class="btn primary" id="caseAddBtn">ケースを追加してバーコード発行</button>
             <button type="button" class="btn" id="shelfPrintAllBtn">棚・ケースのラベルを全部印刷</button>
           </div>
@@ -2310,6 +2361,10 @@ tr.memberExact td{background:var(--acc-soft)}
       <div class="card" id="maintenanceBox"><p class="mut">読み込み中…</p></div>
 <h3>スタッフ管理ログイン</h3>
         <div class="card" id="staffAdminBox"><p class="mut">読み込み中…</p></div>
+        <div id="payrollWrap" class="hidden">
+          <h3>給料管理（オーナーのみ）</h3>
+          <div class="card" id="payrollBox"><p class="mut">読み込み中…</p></div>
+        </div>
                 <h3>管理パスワードの変更</h3>
         <div class="card">
           <label>現在のパスワード</label><input id="pwCur" type="password">
@@ -6177,6 +6232,521 @@ window.toggleStaff=async(id,enabled)=>{try{await api('/api/admin/staff/'+id,{met
 window.resetStaffPw=async(id,name)=>{const pw=prompt(name+' の新しいパスワード（8文字以上）');if(!pw)return;try{await api('/api/admin/staff/'+id,{method:'POST',headers:aHead(),body:JSON.stringify({password:pw})});msg('パスワードを再設定しました',1);renderStaffAdmin();}catch(e){msg(e.message);}};
 window.deleteStaff=async(id,name)=>{if(!confirm('スタッフ「'+name+'」を削除しますか？\nログインできなくなり、ログイン中でも即切断されます。操作ログは消えずに残ります。元に戻せません。'))return;try{await api('/api/admin/staff/'+id,{method:'DELETE',headers:aHead()});msg('スタッフ「'+name+'」を削除しました（操作ログは残ります）',1);renderStaffAdmin();}catch(e){msg(e.message);}};
 window.staffLogMore=()=>{window._staffLogShow=(window._staffLogShow||30)+100;renderStaffAdmin();};
+/* ---- 給料管理・打刻・シフト・給料日バナー ----
+   給料・時給表・口座はオーナーのみ。打刻は専用画面（aSecPunch）で読み取った
+   ときだけ行い、レジ等では従来どおり担当確認・切替のみ。シフト表は
+   ログイン済み全員が見られるが給料額は含まない */
+function jstTodayStr(){return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());}
+function hmText(mins){mins=Math.max(0,Math.floor(Number(mins)||0));return Math.floor(mins/60)+'時間'+String(mins%60).padStart(2,'0')+'分';}
+function isOwnerActor(){return !!(adminData&&adminData.actor&&adminData.actor.role==='owner');}
+async function loadPaydayBanner(){
+  const el=document.getElementById('adminPaydayBanner'); if(!el)return;
+  if(!isOwnerActor()){el.classList.add('hidden');el.innerHTML='';return;}
+  try{
+    const r=await api('/api/admin/payroll/banner',{headers:aHead()});
+    const b=r.banner;
+    if(!b||!b.show){el.classList.add('hidden');el.innerHTML='';return;}
+    const md=d=>{const p=String(d).split('-');return Number(p[1])+'月'+Number(p[2])+'日';};
+    el.classList.remove('hidden');
+    el.innerHTML='<button type="button" style="all:unset;cursor:pointer;display:block;width:100%">'
+      +'<p style="font-size:24px;font-weight:900;margin:4px 0">💴 給料日まであと'+b.daysUntil+'日（'+md(b.payday)+'）</p>'
+      +'<p style="margin:4px 0;font-size:17px">対象期間 '+md(b.periodStart)+'〜'+md(b.periodEnd)+' の給料'
+      +(b.isForecast?'予想金額 <b>'+yen(b.forecastTotal)+'</b>（実績 '+yen(b.actualTotal)+(b.hasFutureSchedule?'＋残りのシフト予定分':'／シフト予定が無いため実績のみ')+'）'
+        :'確定金額 <b>'+yen(b.actualTotal)+'</b>')
+      +(b.unpaidCount?'／支払い済み未チェック '+b.unpaidCount+'人':'')+'</p>'
+      +'<p class="mut" style="margin:4px 0">押すと給料管理が開きます</p></button>';
+    el.querySelector('button').onclick=()=>{showAdminSec('aSecSecurity');const w=document.getElementById('payrollWrap');if(w)w.scrollIntoView({behavior:'smooth'});};
+  }catch(e){el.classList.add('hidden');}
+}
+/* ---- 打刻 ---- */
+let punchCode='',punchBusy=false;
+function punchResultHtml(html){const el=document.getElementById('punchResult');if(el)el.innerHTML=html;}
+function punchFocus(){const el=document.getElementById('punchScanInput');if(el&&currentAdminSec==='aSecPunch')el.focus();}
+async function lookupPunch(raw){
+  if(punchBusy)return false;
+  if(!adminToken){msg('店員バーコードだけでは打刻できません。先に管理ログインしてください');return false;}
+  punchBusy=true;
+  try{
+    const r=await api('/api/admin/payroll/punch',{method:'POST',headers:aHead(),body:JSON.stringify({code:raw})});
+    punchCode=raw;
+    const since=r.state==='on-break'&&r.breakStart?'休憩開始 '+esc(r.breakStart)
+      :r.state!=='off'&&r.shiftStart?'出勤 '+esc(r.shiftDate)+' '+esc(r.shiftStart):'';
+    punchResultHtml('<div style="border:3px solid #222;border-radius:14px;padding:18px">'
+      +'<div style="font-size:56px;font-weight:900;line-height:1.15">'+esc(r.surname)+'</div>'
+      +'<div style="font-size:28px;font-weight:800;margin:6px 0">今は「'+esc(r.stateLabel)+'」です</div>'
+      +(since?'<div class="mut" style="font-size:17px">'+since+'</div>':'')
+      +'<div class="row" style="justify-content:center;flex-wrap:wrap;gap:12px;margin-top:16px">'
+      +r.actions.map(a=>'<button type="button" class="btn '+(a.action==='clock-out'?'':'primary')+'" style="font-size:26px;font-weight:900;padding:22px 30px;min-width:200px" onclick="doPunchAction(\''+a.action+'\')">'+esc(a.label)+'</button>').join('')
+      +'</div><div style="margin-top:12px"><button type="button" class="btn" onclick="clearPunch()">やめる</button></div></div>');
+    return true;
+  }catch(e){
+    punchCode='';
+    punchResultHtml('<div style="border:3px solid #c8102e;background:#fdecea;border-radius:14px;padding:18px"><div style="font-size:26px;font-weight:900">'+esc(e.message)+'</div></div>');
+    msg(e.message);return false;
+  }finally{punchBusy=false;punchFocus();}
+}
+window.clearPunch=()=>{punchCode='';punchResultHtml('');punchFocus();};
+window.doPunchAction=async(action)=>{
+  if(punchBusy||!punchCode)return;
+  punchBusy=true;
+  try{
+    const r=await api('/api/admin/payroll/punch',{method:'POST',headers:aHead(),body:JSON.stringify({code:punchCode,action})});
+    punchResultHtml('<div style="border:3px solid #137333;background:#e6f4ea;border-radius:14px;padding:20px">'
+      +'<div style="font-size:56px;font-weight:900;line-height:1.15">'+esc(r.surname)+'</div>'
+      +'<div style="font-size:36px;font-weight:900;margin:8px 0">'+esc(r.message)+'</div>'
+      +'<div style="font-size:24px">'+esc(r.date)+' '+esc(r.time)+'</div>'
+      +(r.duplicate?'<div class="mut" style="font-size:17px;margin-top:6px">二重に打刻されていません</div>':'')
+      +(r.undoable&&r.undoShiftId?'<div style="margin-top:16px"><button type="button" class="btn danger" style="font-size:19px;padding:14px 22px" onclick="undoPunch(\''+r.undoShiftId+'\')">間違えたので取り消す（2分以内）</button></div>':'')
+      +'<div class="mut" style="margin-top:12px">次の人はバーコードを読み取ってください</div></div>');
+    msg(r.surname+'：'+r.message,1);
+  }catch(e){
+    punchResultHtml('<div style="border:3px solid #c8102e;background:#fdecea;border-radius:14px;padding:18px"><div style="font-size:26px;font-weight:900">'+esc(e.message)+'</div></div>');
+    msg(e.message);
+  }finally{punchBusy=false;const inp=document.getElementById('punchScanInput');if(inp)inp.value='';punchFocus();}
+};
+window.undoPunch=async(shiftId)=>{
+  try{
+    const r=await api('/api/admin/payroll/punch/undo',{method:'POST',headers:aHead(),body:JSON.stringify({shiftId})});
+    punchCode='';
+    punchResultHtml('<div style="border:3px solid #e8a100;background:#fff8e1;border-radius:14px;padding:20px">'
+      +'<div style="font-size:48px;font-weight:900">'+esc(r.surname)+'</div>'
+      +'<div style="font-size:32px;font-weight:900;margin:8px 0">取り消しました</div>'
+      +'<div class="mut">もう一度バーコードを読み取って、正しいボタンを押してください</div></div>');
+    msg('打刻を取り消しました',1);
+  }catch(e){msg(e.message);}
+  punchFocus();
+};
+/* ---- 給料管理（オーナーのみ） ---- */
+let payrollMonth=jstTodayStr().slice(0,7),payrollData=null,payrollEditShiftId=null,payrollRolesDraft=null,payrollEditBonusId=null;
+async function loadPayroll(){
+  const wrap=document.getElementById('payrollWrap'); if(!wrap)return;
+  if(!isOwnerActor()){wrap.classList.add('hidden');return;}
+  wrap.classList.remove('hidden');
+  try{
+    payrollData=await api('/api/admin/payroll?month='+encodeURIComponent(payrollMonth),{headers:aHead()});
+    payrollRolesDraft=null;
+    renderPayroll();
+  }catch(e){const box=document.getElementById('payrollBox');if(box)box.innerHTML='<p class="err">'+esc(e.message)+'</p>';}
+}
+function payrollDayOptions(sel,allowEnd){
+  let h=allowEnd?'<option value="0"'+(sel===0?' selected':'')+'>月末</option>':'';
+  for(let d=1;d<=28;d++)h+='<option value="'+d+'"'+(sel===d?' selected':'')+'>'+d+'日</option>';
+  return h;
+}
+function renderPayroll(){
+  const box=document.getElementById('payrollBox'); if(!box||!payrollData)return;
+  const d=payrollData;
+  if(!payrollRolesDraft)payrollRolesDraft=(d.roles||[]).map(r=>({...r}));
+  const b=d.banner||{};
+  const md=x=>{const p=String(x||'').split('-');return p.length===3?Number(p[1])+'月'+Number(p[2])+'日':'';};
+  const rolesHtml=payrollRolesDraft.map((r,i)=>'<div class="row" style="flex-wrap:wrap;gap:6px;align-items:end;margin-bottom:6px">'
+    +'<label style="margin:0">役職名<input data-role-name="'+i+'" maxlength="30" value="'+escAttr(r.name)+'" style="margin:0;width:120px"></label>'
+    +'<label style="margin:0">平日時給<input data-role-weekday="'+i+'" type="number" min="0" step="1" value="'+r.weekday+'" style="margin:0;width:100px"></label>'
+    +'<label style="margin:0">土日時給<input data-role-weekend="'+i+'" type="number" min="0" step="1" value="'+r.weekend+'" style="margin:0;width:100px"></label>'
+    +'<label style="margin:0">祝日時給<input data-role-holiday="'+i+'" type="number" min="0" step="1" value="'+r.holiday+'" style="margin:0;width:100px"></label>'
+    +'<button type="button" class="btn danger" onclick="deletePayrollRole('+i+')">削除</button></div>').join('')
+    ||'<p class="mut">役職はまだありません。「役職を追加」から作れます。</p>';
+  const staffRows=(d.summaries||[]).map(sum=>{
+    const rate=d.rates[sum.staffId]||null;
+    const bank=(d.bankAccounts||{})[sum.staffId]||null;
+    const rateLabel=rate&&rate.type==='monthly'?'月給 '+yen(rate.amount)
+      :rate&&rate.type==='hourly'?'個人時給 平日'+yen(rate.weekday)+'／土日'+yen(rate.weekend)+'／祝日'+yen(rate.holiday)
+      :sum.roleName?'役職「'+esc(sum.roleName)+'」の時給表':'時給未設定';
+    return '<div class="card" style="margin-bottom:8px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px">'
+      +'<div><b style="font-size:19px">'+esc(sum.staffName)+'</b>'+(sum.enabled?'':' <span class="miniBadge">無効</span>')
+      +' <span class="mut">'+rateLabel+'</span>'+(sum.hourlyUnset?' <span class="miniBadge danger">時給未設定（0円で計算）</span>':'')
+      +'<div>勤務 '+sum.days+'日・'+hmText(sum.workMinutes)+(sum.workingCount?'（勤務中 '+sum.workingCount+'件）':'')
+      +'／基本給 '+yen(sum.basePay)+(sum.nightPremiumTotal?'／深夜割増 '+yen(sum.nightPremiumTotal):'')
+      +'／手当 '+yen(sum.allowanceTotal)+(sum.bonusTotal?'／ボーナス '+yen(sum.bonusTotal):'')+'／控除 '+yen(sum.deductionTotal)
+      +'／<b style="font-size:20px">合計 '+yen(sum.total)+'</b></div>'
+      +'<div class="mut">区分別：平日 '+sum.byDayType.weekday.days+'日・'+hmText(sum.byDayType.weekday.workMinutes)+'・'+yen(sum.byDayType.weekday.basePay)
+      +'／土日 '+sum.byDayType.weekend.days+'日・'+hmText(sum.byDayType.weekend.workMinutes)+'・'+yen(sum.byDayType.weekend.basePay)
+      +'／祝日 '+sum.byDayType.holiday.days+'日・'+hmText(sum.byDayType.holiday.workMinutes)+'・'+yen(sum.byDayType.holiday.basePay)+'</div>'
+      +'<div>振込口座：'+(bank&&bank.number?'<b>'+esc([bank.bank,bank.branch,bank.type,bank.number,bank.holder].filter(Boolean).join(' '))+'</b>':'<span class="mut">口座未登録</span>')+'</div></div>'
+      +'<label style="margin:0;font-weight:800"><input type="checkbox" style="width:auto" '+(sum.paid?'checked':'')
+      +' onchange="setPayrollPaid(\''+sum.staffId+'\',this.checked)"> 支払い済み</label></div>'
+      +'<div class="row" style="flex-wrap:wrap;gap:8px;align-items:end;margin-top:6px">'
+      +'<label style="margin:0">役職<select id="payRole-'+sum.staffId+'" style="margin:0"><option value="">未設定</option>'
+      +payrollRolesDraft.map(r=>'<option value="'+escAttr(r.id||'')+'"'+(sum.roleId===r.id?' selected':'')+'>'+esc(r.name)+'</option>').join('')+'</select></label>'
+      +'<span class="mut">役職の割当は下の「役職・時給表・設定を保存」で保存されます</span></div>'
+      +'<details style="margin-top:6px"><summary style="cursor:pointer">個人上書き（時給・月給）と振込口座</summary>'
+      +'<div class="row" style="flex-wrap:wrap;gap:6px;align-items:end;margin-top:8px">'
+      +'<label style="margin:0">給料の種類<select id="payRateType-'+sum.staffId+'" style="margin:0">'
+      +'<option value="none"'+(!rate?' selected':'')+'>役職の時給表を使う</option>'
+      +'<option value="hourly"'+(rate&&rate.type==='hourly'?' selected':'')+'>個人時給（上書き）</option>'
+      +'<option value="monthly"'+(rate&&rate.type==='monthly'?' selected':'')+'>月給</option></select></label>'
+      +'<label style="margin:0">平日時給<input id="payRateWeekday-'+sum.staffId+'" type="number" min="0" step="1" value="'+(rate&&rate.type==='hourly'?rate.weekday:'')+'" style="margin:0;width:100px"></label>'
+      +'<label style="margin:0">土日時給<input id="payRateWeekend-'+sum.staffId+'" type="number" min="0" step="1" value="'+(rate&&rate.type==='hourly'?rate.weekend:'')+'" style="margin:0;width:100px"></label>'
+      +'<label style="margin:0">祝日時給<input id="payRateHoliday-'+sum.staffId+'" type="number" min="0" step="1" value="'+(rate&&rate.type==='hourly'?rate.holiday:'')+'" style="margin:0;width:100px"></label>'
+      +'<label style="margin:0">月給<input id="payRateMonthly-'+sum.staffId+'" type="number" min="0" step="1" value="'+(rate&&rate.type==='monthly'?rate.amount:'')+'" style="margin:0;width:120px"></label>'
+      +'<button type="button" class="btn primary" onclick="savePayrollRate(\''+sum.staffId+'\')">給料設定を保存</button></div>'
+      +'<div class="row" style="flex-wrap:wrap;gap:6px;align-items:end;margin-top:8px">'
+      +'<label style="margin:0">銀行名<input id="bankName-'+sum.staffId+'" maxlength="50" value="'+escAttr(bank?bank.bank:'')+'" style="margin:0;width:140px"></label>'
+      +'<label style="margin:0">支店名<input id="bankBranch-'+sum.staffId+'" maxlength="50" value="'+escAttr(bank?bank.branch:'')+'" style="margin:0;width:140px"></label>'
+      +'<label style="margin:0">種別<select id="bankType-'+sum.staffId+'" style="margin:0"><option'+(!bank||bank.type!=='当座'?' selected':'')+'>普通</option><option'+(bank&&bank.type==='当座'?' selected':'')+'>当座</option></select></label>'
+      +'<label style="margin:0">口座番号<input id="bankNumber-'+sum.staffId+'" maxlength="20" inputmode="numeric" value="'+escAttr(bank?bank.number:'')+'" style="margin:0;width:140px"></label>'
+      +'<label style="margin:0">名義<input id="bankHolder-'+sum.staffId+'" maxlength="50" value="'+escAttr(bank?bank.holder:'')+'" style="margin:0;width:160px"></label>'
+      +'<button type="button" class="btn primary" onclick="saveBankAccount(\''+sum.staffId+'\')">口座を保存</button></div>'
+      +'</details></div>';
+  }).join('');
+  const shiftRows=(d.shifts||[]).map(sh=>'<div class="row" style="flex-wrap:wrap;gap:6px;align-items:center;border-bottom:1px solid var(--line,#eee);padding:6px 0">'
+    +'<span><b>'+esc(sh.date)+'</b> '+esc(sh.staffName)+' '+esc(sh.start)+'〜'+(sh.end?esc(sh.end):'<b>勤務中</b>'+(sh.onBreak?'（休憩中）':''))
+    +' 休憩'+sh.breakMinutes+'分 勤務'+hmText(sh.workMinutes)+' '+esc(sh.dayTypeLabel)+(sh.holidayName?'（'+esc(sh.holidayName)+'）':'')
+    +(sh.hourlyRate!==null&&sh.hourlyRate!==undefined?' 時給'+yen(sh.hourlyRate):'')
+    +' 基本給'+yen(sh.basePay)+(sh.nightPremiumPay?' 深夜割増'+yen(sh.nightPremiumPay):'')
+    +(sh.allowance?' 手当'+yen(sh.allowance)+(sh.allowanceNote?'（'+esc(sh.allowanceNote)+'）':''):'')
+    +(sh.deduction?' 控除'+yen(sh.deduction)+(sh.deductionNote?'（'+esc(sh.deductionNote)+'）':''):'')
+    +(sh.note?' メモ：'+esc(sh.note):'')+' <span class="mut">'+(sh.source==='punch'?'打刻':'手入力')+'</span></span>'
+    +'<button type="button" class="btn" onclick="editPayrollShift(\''+sh.id+'\')">編集</button>'
+    +'<button type="button" class="btn danger" onclick="deletePayrollShift(\''+sh.id+'\')">削除</button></div>').join('')
+    ||'<p class="mut">この月の勤務記録はありません。</p>';
+  const holidaysHtml=((d.holidays&&d.holidays.monthHolidays)||[]).map(h=>'<span class="miniBadge" style="margin:2px">'
+    +esc(h.date)+' '+esc(h.name)+(h.removed?'（除外中）':'')
+    +' <button type="button" class="btn" style="padding:2px 8px" onclick="togglePayrollHoliday(\''+h.date+'\','+(h.removed?'false':'true')+')">'+(h.removed?'戻す':'除外')+'</button></span>').join('')
+    ||'<span class="mut">この月の祝日はありません</span>';
+  box.innerHTML=
+    '<p class="mut" style="margin-top:0">スタッフ本人にも見えません（オーナーのみ）。税金・社会保険・手取りの計算はしません（基本給＋深夜割増＋手当−控除まで）。休憩の打刻を忘れた場合は、下の勤務記録の休憩分を手入力で直せます。</p>'
+    +'<div class="row" style="flex-wrap:wrap;gap:8px;align-items:end">'
+    +'<label style="margin:0">月<input type="month" id="payrollMonthInput" value="'+escAttr(payrollMonth)+'" style="margin:0"></label>'
+    +'<button type="button" class="btn" id="payrollCopyBtn">月一覧をコピー</button>'
+    +'<button type="button" class="btn" id="payrollPrintBtn">印刷</button>'
+    +'<b style="font-size:20px">全員合計 '+yen(d.grandTotal)+'</b></div>'
+    +(b.payday?'<p style="font-size:17px;margin:10px 0">次の給料日 <b>'+md(b.payday)+'</b>（あと'+b.daysUntil+'日）／対象期間 '+md(b.periodStart)+'〜'+md(b.periodEnd)
+      +'／実績合計 <b>'+yen(b.actualTotal)+'</b>／'+(b.isForecast?'予想合計 <b>'+yen(b.forecastTotal)+'</b>'+(b.hasFutureSchedule?'（残りのシフト予定分込み）':'（シフト予定が無いため実績のみ）'):'確定合計 <b>'+yen(b.actualTotal)+'</b>')
+      +(b.unpaidCount?'／支払い済み未チェック '+b.unpaidCount+'人':'')+'</p>':'')
+    +'<h4>スタッフ別集計</h4>'+staffRows
+    +'<h4>ボーナス（'+esc(payrollMonth)+'支給分）</h4>'
+    +(((d.bonuses||[]).map(bn=>'<div class="row" style="flex-wrap:wrap;gap:6px;align-items:center;border-bottom:1px solid var(--line,#eee);padding:6px 0"><span><b>'+esc(bn.staffName)+'</b> ボーナス '+yen(bn.amount)+(bn.note?'（'+esc(bn.note)+'）':'')+'</span>'
+      +'<button type="button" class="btn" onclick="editPayrollBonus(\''+bn.id+'\')">編集</button>'
+      +'<button type="button" class="btn danger" onclick="deletePayrollBonus(\''+bn.id+'\')">削除</button></div>').join(''))
+      ||'<p class="mut">この月のボーナスはありません。</p>')
+    +'<div class="row" style="flex-wrap:wrap;gap:8px;align-items:end;margin-top:8px">'
+    +'<label style="margin:0">スタッフ<select id="payBonusStaff" style="margin:0">'
+    +(d.staff||[]).map(p=>'<option value="'+escAttr(p.id)+'">'+esc(p.name)+'</option>').join('')+'</select></label>'
+    +'<label style="margin:0">支給月<input type="month" id="payBonusMonth" value="'+escAttr(payrollMonth)+'" style="margin:0"></label>'
+    +'<label style="margin:0">金額（円）<input id="payBonusAmount" type="number" min="0" step="1" style="margin:0;width:140px"></label>'
+    +'<label style="margin:0">メモ<input id="payBonusNote" maxlength="200" placeholder="例：年末ボーナス" style="margin:0"></label>'
+    +'<button type="button" class="btn primary" onclick="savePayrollBonus()">'+(payrollEditBonusId?'ボーナスを保存':'ボーナスを追加')+'</button>'
+    +(payrollEditBonusId?'<button type="button" class="btn" onclick="clearPayrollBonusForm()">新規入力に戻す</button>':'')
+    +'</div>'
+    +'<h4>役職ごとの時給表</h4><p class="mut" style="margin:2px 0">平日・土日・祝日で時給を変えられます。祝日が土日でも祝日時給です。個人上書きがある人はそちらが優先されます。</p>'
+    +rolesHtml
+    +'<div class="row" style="flex-wrap:wrap;gap:8px;margin-top:6px"><button type="button" class="btn" onclick="addPayrollRole()">役職を追加</button></div>'
+    +'<h4>深夜割増・給料日</h4>'
+    +'<div class="row" style="flex-wrap:wrap;gap:8px;align-items:end">'
+    +'<label style="margin:0"><input type="checkbox" id="payNightEnabled" style="width:auto" '+(d.nightPremium&&d.nightPremium.enabled?'checked':'')+'> 深夜割増（22:00〜翌5:00）</label>'
+    +'<label style="margin:0">割増%<input id="payNightPercent" type="number" min="0" max="200" step="1" value="'+(d.nightPremium?d.nightPremium.percent:25)+'" style="margin:0;width:80px"></label>'
+    +'<label style="margin:0">締め日<select id="payClosingDay" style="margin:0">'+payrollDayOptions(d.payday?d.payday.closingDay:0,true)+'</select></label>'
+    +'<label style="margin:0">支払い<select id="payMonthOffset" style="margin:0"><option value="0"'+(d.payday&&d.payday.payMonthOffset===0?' selected':'')+'>当月</option><option value="1"'+(!d.payday||d.payday.payMonthOffset===1?' selected':'')+'>翌月</option></select></label>'
+    +'<label style="margin:0">支払日<select id="payPayDay" style="margin:0">'+payrollDayOptions(d.payday?d.payday.payDay:25,true)+'</select></label>'
+    +'</div>'
+    +'<div class="row" style="margin-top:10px"><button type="button" class="btn primary" style="font-size:17px;padding:12px 20px" onclick="savePayrollSettings()">役職・時給表・設定を保存</button></div>'
+    +'<h4>祝日（'+esc(payrollMonth)+'）</h4><div>'+holidaysHtml+'</div>'
+    +'<div class="row" style="flex-wrap:wrap;gap:8px;align-items:end;margin-top:8px">'
+    +'<label style="margin:0">祝日を追加<input type="date" id="payHolidayAdd" style="margin:0"></label>'
+    +'<button type="button" class="btn" onclick="addPayrollHoliday()">この日を祝日にする</button></div>'
+    +'<h4>勤務記録（'+esc(payrollMonth)+'）</h4>'+shiftRows
+    +'<h4 id="payrollShiftFormTitle">'+(payrollEditShiftId?'勤務記録を編集':'勤務記録を手入力で追加')+'</h4>'
+    +'<div class="row" style="flex-wrap:wrap;gap:8px;align-items:end">'
+    +'<label style="margin:0">スタッフ<select id="payShiftStaff" style="margin:0">'
+    +(d.staff||[]).map(p=>'<option value="'+escAttr(p.id)+'">'+esc(p.name)+'</option>').join('')+'</select></label>'
+    +'<label style="margin:0">日付<input type="date" id="payShiftDate" value="'+jstTodayStr()+'" style="margin:0"></label>'
+    +'<label style="margin:0">開始<input type="time" id="payShiftStart" value="10:00" style="margin:0"></label>'
+    +'<label style="margin:0">終了<input type="time" id="payShiftEnd" value="19:00" style="margin:0"></label>'
+    +'<label style="margin:0">休憩（分）<input id="payShiftBreak" type="number" min="0" step="1" value="60" style="margin:0;width:90px"></label>'
+    +'<label style="margin:0">手当・交通費（円）<input id="payShiftAllowance" type="number" min="0" step="1" value="0" style="margin:0;width:110px"></label>'
+    +'<label style="margin:0">手当メモ<input id="payShiftAllowanceNote" maxlength="100" placeholder="例：交通費" style="margin:0;width:120px"></label>'
+    +'<label style="margin:0">控除（円）<input id="payShiftDeduction" type="number" min="0" step="1" value="0" style="margin:0;width:110px"></label>'
+    +'<label style="margin:0">控除メモ<input id="payShiftDeductionNote" maxlength="100" style="margin:0;width:120px"></label>'
+    +'<label style="margin:0">メモ<input id="payShiftNote" maxlength="200" style="margin:0"></label>'
+    +'</div><p class="mut" style="margin:6px 0">終了を空にすると「勤務中」になります。終了が開始より早い場合は翌日扱いです。休憩打刻の忘れは休憩（分）を直してください。</p>'
+    +'<div class="row" style="flex-wrap:wrap;gap:8px"><button type="button" class="btn primary" onclick="savePayrollShift()">勤務記録を保存</button>'
+    +'<button type="button" class="btn" onclick="clearPayrollShiftForm()">新規入力に戻す</button></div>';
+  const monthInput=document.getElementById('payrollMonthInput');
+  if(monthInput)monthInput.onchange=()=>{payrollMonth=monthInput.value||payrollMonth;payrollEditShiftId=null;loadPayroll();};
+  const copyBtn=document.getElementById('payrollCopyBtn');
+  if(copyBtn)copyBtn.onclick=async()=>{try{
+    const r=await api('/api/admin/payroll/copy?month='+encodeURIComponent(payrollMonth),{headers:aHead()});
+    try{await navigator.clipboard.writeText(r.text);}catch(_){const ta=document.createElement('textarea');ta.value=r.text;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove();}
+    msg('給料一覧をコピーしました',1);}catch(e){msg(e.message);}};
+  const printBtn=document.getElementById('payrollPrintBtn');
+  if(printBtn)printBtn.onclick=()=>printRecordText('/api/admin/payroll/copy?month='+encodeURIComponent(payrollMonth),payrollMonth+' スタッフ給料一覧');
+}
+function collectPayrollRolesDraft(){
+  if(!payrollRolesDraft)return;
+  payrollRolesDraft=payrollRolesDraft.map((r,i)=>({...r,
+    name:(document.querySelector('[data-role-name="'+i+'"]')||{}).value??r.name,
+    weekday:Number((document.querySelector('[data-role-weekday="'+i+'"]')||{}).value??r.weekday)||0,
+    weekend:Number((document.querySelector('[data-role-weekend="'+i+'"]')||{}).value??r.weekend)||0,
+    holiday:Number((document.querySelector('[data-role-holiday="'+i+'"]')||{}).value??r.holiday)||0}));
+}
+window.addPayrollRole=()=>{collectPayrollRolesDraft();payrollRolesDraft.push({id:'',name:'新しい役職',weekday:0,weekend:0,holiday:0});renderPayroll();};
+window.deletePayrollRole=i=>{collectPayrollRolesDraft();const r=payrollRolesDraft[i];
+  if(r&&!confirm('役職「'+r.name+'」を削除しますか？この役職のスタッフは未設定に戻ります（保存ボタンを押すまで確定しません）。'))return;
+  payrollRolesDraft.splice(i,1);renderPayroll();};
+window.savePayrollSettings=async()=>{
+  collectPayrollRolesDraft();
+  const staffRoles={};
+  for(const sum of (payrollData.summaries||[])){
+    const sel=document.getElementById('payRole-'+sum.staffId);
+    if(sel&&sel.value)staffRoles[sum.staffId]=sel.value;
+  }
+  try{
+    await api('/api/admin/payroll/roles',{method:'POST',headers:aHead(),body:JSON.stringify({
+      roles:payrollRolesDraft,staffRoles,
+      nightPremium:{enabled:document.getElementById('payNightEnabled').checked,
+        percent:Number(document.getElementById('payNightPercent').value)||0},
+      payday:{closingDay:Number(document.getElementById('payClosingDay').value),
+        payDay:Number(document.getElementById('payPayDay').value),
+        payMonthOffset:Number(document.getElementById('payMonthOffset').value)},
+    })});
+    msg('役職・時給表・設定を保存しました',1);payrollRolesDraft=null;loadPayroll();loadPaydayBanner();
+  }catch(e){msg(e.message);}
+};
+window.savePayrollRate=async(staffId)=>{
+  const type=document.getElementById('payRateType-'+staffId).value;
+  const body={staffId,type};
+  if(type==='hourly'){body.weekday=Number(document.getElementById('payRateWeekday-'+staffId).value)||0;
+    body.weekend=Number(document.getElementById('payRateWeekend-'+staffId).value)||0;
+    body.holiday=Number(document.getElementById('payRateHoliday-'+staffId).value)||0;}
+  if(type==='monthly')body.amount=Number(document.getElementById('payRateMonthly-'+staffId).value)||0;
+  try{await api('/api/admin/payroll/rate',{method:'POST',headers:aHead(),body:JSON.stringify(body)});
+    msg('給料設定を保存しました',1);loadPayroll();}catch(e){msg(e.message);}
+};
+window.saveBankAccount=async(staffId)=>{
+  try{await api('/api/admin/payroll/bank-account',{method:'POST',headers:aHead(),body:JSON.stringify({
+    staffId,bank:document.getElementById('bankName-'+staffId).value,
+    branch:document.getElementById('bankBranch-'+staffId).value,
+    type:document.getElementById('bankType-'+staffId).value,
+    number:document.getElementById('bankNumber-'+staffId).value,
+    holder:document.getElementById('bankHolder-'+staffId).value})});
+    msg('振込口座を保存しました',1);loadPayroll();}catch(e){msg(e.message);}
+};
+window.setPayrollPaid=async(staffId,paid)=>{
+  try{await api('/api/admin/payroll/paid',{method:'POST',headers:aHead(),
+    body:JSON.stringify({staffId,month:payrollMonth,paid})});
+    msg(paid?'支払い済みにしました':'支払い済みを外しました',1);loadPayroll();loadPaydayBanner();}
+  catch(e){msg(e.message);loadPayroll();}
+};
+window.togglePayrollHoliday=async(date,remove)=>{
+  const holidays={added:[...payrollData.holidays.added],removed:[...payrollData.holidays.removed]};
+  if(remove){if(!holidays.removed.includes(date))holidays.removed.push(date);
+    holidays.added=holidays.added.filter(x=>x!==date);}
+  else holidays.removed=holidays.removed.filter(x=>x!==date);
+  try{await api('/api/admin/payroll/roles',{method:'POST',headers:aHead(),body:JSON.stringify({holidays})});
+    msg(remove?'祝日から除外しました':'祝日に戻しました',1);loadPayroll();}catch(e){msg(e.message);}
+};
+window.addPayrollHoliday=async()=>{
+  const date=document.getElementById('payHolidayAdd').value;
+  if(!date){msg('祝日にする日を選んでください');return;}
+  const holidays={added:[...new Set([...payrollData.holidays.added,date])],
+    removed:payrollData.holidays.removed.filter(x=>x!==date)};
+  try{await api('/api/admin/payroll/roles',{method:'POST',headers:aHead(),body:JSON.stringify({holidays})});
+    msg(date+'を祝日にしました',1);loadPayroll();}catch(e){msg(e.message);}
+};
+window.editPayrollShift=id=>{
+  const sh=(payrollData.shifts||[]).find(x=>x.id===id); if(!sh)return;
+  payrollEditShiftId=id;renderPayroll();
+  const set=(eid,v)=>{const el=document.getElementById(eid);if(el)el.value=v;};
+  set('payShiftStaff',sh.staffId);set('payShiftDate',sh.date);set('payShiftStart',sh.start);
+  set('payShiftEnd',sh.end);set('payShiftBreak',sh.breakMinutes);
+  set('payShiftAllowance',sh.allowance);set('payShiftAllowanceNote',sh.allowanceNote);
+  set('payShiftDeduction',sh.deduction);set('payShiftDeductionNote',sh.deductionNote);
+  set('payShiftNote',sh.note);
+  const t=document.getElementById('payrollShiftFormTitle');if(t)t.scrollIntoView({behavior:'smooth'});
+};
+window.clearPayrollShiftForm=()=>{payrollEditShiftId=null;renderPayroll();};
+window.savePayrollShift=async()=>{
+  const val=id=>document.getElementById(id).value;
+  try{await api('/api/admin/payroll/shift',{method:'POST',headers:aHead(),body:JSON.stringify({
+    id:payrollEditShiftId||undefined,staffId:val('payShiftStaff'),date:val('payShiftDate'),
+    start:val('payShiftStart'),end:val('payShiftEnd'),breakMinutes:Number(val('payShiftBreak'))||0,
+    allowance:Number(val('payShiftAllowance'))||0,allowanceNote:val('payShiftAllowanceNote'),
+    deduction:Number(val('payShiftDeduction'))||0,deductionNote:val('payShiftDeductionNote'),
+    note:val('payShiftNote')})});
+    msg('勤務記録を保存しました',1);payrollEditShiftId=null;loadPayroll();loadPaydayBanner();}
+  catch(e){msg(e.message);}
+};
+window.deletePayrollShift=async(id)=>{
+  const sh=(payrollData.shifts||[]).find(x=>x.id===id);
+  if(!confirm('勤務記録を削除しますか？'+(sh?'（'+sh.date+' '+sh.staffName+'）':'')))return;
+  try{await api('/api/admin/payroll/shift/delete',{method:'POST',headers:aHead(),body:JSON.stringify({id})});
+    msg('勤務記録を削除しました',1);if(payrollEditShiftId===id)payrollEditShiftId=null;loadPayroll();}
+  catch(e){msg(e.message);}
+};
+window.editPayrollBonus=id=>{
+  const bn=(payrollData.bonuses||[]).find(x=>x.id===id);if(!bn)return;
+  payrollEditBonusId=id;renderPayroll();
+  const set=(eid,v)=>{const el=document.getElementById(eid);if(el)el.value=v;};
+  set('payBonusStaff',bn.staffId);set('payBonusMonth',bn.month);
+  set('payBonusAmount',bn.amount);set('payBonusNote',bn.note||'');
+};
+window.clearPayrollBonusForm=()=>{payrollEditBonusId=null;renderPayroll();};
+window.savePayrollBonus=async()=>{
+  const val=id=>document.getElementById(id).value;
+  try{await api('/api/admin/payroll/bonus',{method:'POST',headers:aHead(),body:JSON.stringify({
+    id:payrollEditBonusId||undefined,staffId:val('payBonusStaff'),month:val('payBonusMonth'),
+    amount:Number(val('payBonusAmount'))||0,note:val('payBonusNote')})});
+    msg('ボーナスを保存しました',1);payrollEditBonusId=null;loadPayroll();loadPaydayBanner();}
+  catch(e){msg(e.message);}
+};
+window.deletePayrollBonus=async(id)=>{
+  const bn=(payrollData.bonuses||[]).find(x=>x.id===id);
+  if(!confirm('ボーナスを削除しますか？'+(bn?'（'+bn.staffName+' '+yen(bn.amount)+'）':'')))return;
+  try{await api('/api/admin/payroll/bonus/delete',{method:'POST',headers:aHead(),body:JSON.stringify({id})});
+    msg('ボーナスを削除しました',1);if(payrollEditBonusId===id)payrollEditBonusId=null;loadPayroll();loadPaydayBanner();}
+  catch(e){msg(e.message);}
+};
+/* ---- シフト管理 ---- */
+let shiftMonth=jstTodayStr().slice(0,7),shiftData=null,shiftEditId=null;
+const SHIFT_COLORS=['#c8102e','#1565c0','#137333','#e65100','#6a1b9a','#00838f','#ad1457','#4527a0','#2e7d32','#795548'];
+function shiftColor(staffId){
+  const list=(shiftData&&shiftData.staff)||[];
+  const i=list.findIndex(p=>p.id===staffId);
+  return SHIFT_COLORS[(i<0?0:i)%SHIFT_COLORS.length];
+}
+async function loadShiftSchedule(){
+  const monthInput=document.getElementById('shiftMonth');
+  if(monthInput&&!monthInput.value)monthInput.value=shiftMonth;
+  try{
+    shiftData=await api('/api/admin/shift-schedule?month='+encodeURIComponent(shiftMonth),{headers:aHead()});
+    renderShiftSchedule();
+  }catch(e){msg(e.message);}
+}
+function renderShiftSchedule(){
+  if(!shiftData)return;
+  const owner=isOwnerActor();
+  const legend=document.getElementById('shiftLegend');
+  if(legend)legend.innerHTML=(shiftData.staff||[]).map(p=>'<span class="miniBadge" style="margin:2px;border:2px solid '+shiftColor(p.id)+'">'+esc(p.surname||p.name)+'</span>').join('');
+  const staffSel=document.getElementById('shiftStaff');
+  if(staffSel){
+    const cur=staffSel.value;
+    staffSel.innerHTML=(shiftData.staff||[]).map(p=>'<option value="'+escAttr(p.id)+'">'+esc(p.name)+'</option>').join('');
+    if(cur)staffSel.value=cur;
+    if(!owner&&adminData&&adminData.actor){staffSel.value=adminData.actor.id;staffSel.disabled=true;}
+    else staffSel.disabled=false;
+  }
+  const typeSel=document.getElementById('shiftType');
+  if(typeSel&&!owner){typeSel.value='off';typeSel.disabled=true;}
+  else if(typeSel)typeSel.disabled=false;
+  const note=document.getElementById('shiftEditNote');
+  if(note)note.textContent=owner?'勤務予定・希望休を入れられます。予定を押すと編集できます。'
+    :'スタッフは自分の希望休だけ入れられます。勤務予定はオーナーが入れます。';
+  const [y,m]=shiftMonth.split('-').map(Number);
+  const firstDow=new Date(Date.UTC(y,m-1,1)).getUTCDay();
+  const days=new Date(Date.UTC(y,m,0)).getUTCDate();
+  const cmpByEntry={};for(const c of (shiftData.comparisons||[]))cmpByEntry[c.entryId]=c;
+  let cells='';
+  for(let i=0;i<firstDow;i++)cells+='<div></div>';
+  for(let day=1;day<=days;day++){
+    const date=shiftMonth+'-'+String(day).padStart(2,'0');
+    const dow=new Date(Date.UTC(y,m-1,day)).getUTCDay();
+    const entries=(shiftData.entries||[]).filter(e=>e.date===date);
+    const unsched=(shiftData.unscheduledActuals||[]).filter(a=>a.date===date);
+    const isToday=date===jstTodayStr();
+    cells+='<div class="card" style="margin:0;padding:6px;min-height:92px;cursor:pointer;'+(isToday?'border:3px solid #c8102e':'')+'" onclick="pickShiftDate(\''+date+'\')">'
+      +'<div style="font-weight:900;color:'+(dow===0?'#c8102e':dow===6?'#1565c0':'inherit')+'">'+day+(isToday?'（今日）':'')+'</div>'
+      +entries.map(e=>{
+        const person=(shiftData.staff||[]).find(p=>p.id===e.staffId);
+        const label=person?(person.surname||person.name):e.staffName;
+        if(e.type==='off')return '<div style="border-left:5px solid '+shiftColor(e.staffId)+';padding:2px 4px;margin:3px 0;background:#f1f1f1;cursor:pointer" onclick="event.stopPropagation();editShiftEntry(\''+e.id+'\')"><b>'+esc(label)+'</b> 希望休'+(e.note?'（'+esc(e.note)+'）':'')+'</div>';
+        const c=cmpByEntry[e.id];
+        let diff='';
+        if(c){
+          if(c.status==='no-actual')diff='<div style="color:#c8102e;font-weight:700">実績なし（欠勤・未打刻）</div>';
+          else{
+            diff='<div class="mut">実績 '+esc(c.actualStart)+'〜'+(c.actualEnd?esc(c.actualEnd):'勤務中')
+              +(c.lateMinutes>0?' <b style="color:#c8102e">遅刻'+c.lateMinutes+'分</b>':'')
+              +(c.endDiffMinutes>0?' 残業'+c.endDiffMinutes+'分':'')
+              +(c.endDiffMinutes<0?' 早上がり'+(-c.endDiffMinutes)+'分':'')+'</div>';
+          }
+        }
+        return '<div style="border-left:5px solid '+shiftColor(e.staffId)+';padding:2px 4px;margin:3px 0;cursor:pointer" onclick="event.stopPropagation();editShiftEntry(\''+e.id+'\')">'
+          +'<b>'+esc(label)+'</b> '+esc(e.start)+'〜'+esc(e.end)+(e.breakMinutes?' 休'+e.breakMinutes+'分':'')
+          +(e.note?'（'+esc(e.note)+'）':'')+diff+'</div>';
+      }).join('')
+      +unsched.map(a=>{
+        const person=(shiftData.staff||[]).find(p=>p.id===a.staffId);
+        const label=person?(person.surname||person.name):a.staffName;
+        return '<div style="border-left:5px solid '+shiftColor(a.staffId)+';padding:2px 4px;margin:3px 0;background:#fff8e1"><b>'+esc(label)+'</b> 予定なし出勤 '+esc(a.start)+'〜'+(a.end?esc(a.end):'勤務中')+'</div>';
+      }).join('')
+      +'</div>';
+  }
+  const cal=document.getElementById('shiftCalendar');
+  if(cal)cal.innerHTML='<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px;text-align:center;font-weight:800;margin-bottom:6px">'
+    +['日','月','火','水','木','金','土'].map((w,i)=>'<div style="color:'+(i===0?'#c8102e':i===6?'#1565c0':'inherit')+'">'+w+'</div>').join('')+'</div>'
+    +'<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px">'+cells+'</div>';
+}
+window.pickShiftDate=date=>{
+  shiftEditId=null;
+  const set=(id,v)=>{const el=document.getElementById(id);if(el)el.value=v;};
+  set('shiftDate',date);
+  document.getElementById('shiftEditTitle').textContent='予定を入れる（'+date+'）';
+  document.getElementById('shiftDeleteBtn').classList.add('hidden');
+  const card=document.getElementById('shiftEditCard');if(card)card.scrollIntoView({behavior:'smooth'});
+};
+window.editShiftEntry=id=>{
+  const e=(shiftData.entries||[]).find(x=>x.id===id);if(!e)return;
+  shiftEditId=id;
+  const set=(eid,v)=>{const el=document.getElementById(eid);if(el)el.value=v;};
+  set('shiftDate',e.date);set('shiftStaff',e.staffId);set('shiftType',e.type);
+  set('shiftStart',e.start||'10:00');set('shiftEnd',e.end||'19:00');
+  set('shiftBreak',e.breakMinutes);set('shiftNote',e.note||'');
+  document.getElementById('shiftEditTitle').textContent='予定を編集（'+e.date+' '+e.staffName+'）';
+  document.getElementById('shiftDeleteBtn').classList.remove('hidden');
+  const card=document.getElementById('shiftEditCard');if(card)card.scrollIntoView({behavior:'smooth'});
+};
+function clearShiftForm(){
+  shiftEditId=null;
+  const set=(id,v)=>{const el=document.getElementById(id);if(el)el.value=v;};
+  set('shiftNote','');
+  document.getElementById('shiftEditTitle').textContent='予定を入れる';
+  document.getElementById('shiftDeleteBtn').classList.add('hidden');
+}
+function bindShiftControls(){
+  const monthInput=document.getElementById('shiftMonth');
+  if(monthInput&&!monthInput._bound){monthInput._bound=true;
+    monthInput.onchange=()=>{shiftMonth=monthInput.value||shiftMonth;loadShiftSchedule();};}
+  const move=n=>{const [y,m]=shiftMonth.split('-').map(Number);
+    const dt=new Date(Date.UTC(y,m-1+n,1));
+    shiftMonth=dt.toISOString().slice(0,7);
+    if(monthInput)monthInput.value=shiftMonth;loadShiftSchedule();};
+  const prev=document.getElementById('shiftPrevMonth');if(prev&&!prev._bound){prev._bound=true;prev.onclick=()=>move(-1);}
+  const next=document.getElementById('shiftNextMonth');if(next&&!next._bound){next._bound=true;next.onclick=()=>move(1);}
+  const copy=document.getElementById('shiftCopyBtn');
+  if(copy&&!copy._bound){copy._bound=true;copy.onclick=async()=>{try{
+    const r=await api('/api/admin/shift-schedule/copy?month='+encodeURIComponent(shiftMonth),{headers:aHead()});
+    try{await navigator.clipboard.writeText(r.text);}catch(_){const ta=document.createElement('textarea');ta.value=r.text;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove();}
+    msg('シフト表をコピーしました',1);}catch(e){msg(e.message);}};}
+  const print=document.getElementById('shiftPrintBtn');
+  if(print&&!print._bound){print._bound=true;
+    print.onclick=()=>printRecordText('/api/admin/shift-schedule/copy?month='+encodeURIComponent(shiftMonth),shiftMonth+' シフト表');}
+  const save=document.getElementById('shiftSaveBtn');
+  if(save&&!save._bound){save._bound=true;save.onclick=async()=>{
+    const val=id=>document.getElementById(id).value;
+    try{await api('/api/admin/shift-schedule',{method:'POST',headers:aHead(),body:JSON.stringify({
+      id:shiftEditId||undefined,staffId:val('shiftStaff'),date:val('shiftDate'),type:val('shiftType'),
+      start:val('shiftType')==='off'?'':val('shiftStart'),end:val('shiftType')==='off'?'':val('shiftEnd'),
+      breakMinutes:Number(val('shiftBreak'))||0,note:val('shiftNote')})});
+      msg('シフト予定を保存しました',1);clearShiftForm();loadShiftSchedule();}
+    catch(e){msg(e.message);}};}
+  const del=document.getElementById('shiftDeleteBtn');
+  if(del&&!del._bound){del._bound=true;del.onclick=async()=>{
+    if(!shiftEditId||!confirm('このシフト予定を削除しますか？'))return;
+    try{await api('/api/admin/shift-schedule/delete',{method:'POST',headers:aHead(),body:JSON.stringify({id:shiftEditId})});
+      msg('シフト予定を削除しました',1);clearShiftForm();loadShiftSchedule();}
+    catch(e){msg(e.message);}};}
+  const clear=document.getElementById('shiftClearBtn');
+  if(clear&&!clear._bound){clear._bound=true;clear.onclick=clearShiftForm;}
+  const punchInput=document.getElementById('punchScanInput');
+  if(punchInput&&!punchInput._bound){punchInput._bound=true;
+    punchInput.addEventListener('keydown',e=>{
+      if(e.key!=='Enter')return;e.preventDefault();
+      const v=punchInput.value;punchInput.value='';lookupPunch(v);});}
+  const shiftDate=document.getElementById('shiftDate');
+  if(shiftDate&&!shiftDate.value)shiftDate.value=jstTodayStr();
+}
+
 async function initAdmin(){
   $('#adminBody').classList.add('hidden');
   $('#adminMenuBtn').classList.add('hidden');
@@ -6233,6 +6803,7 @@ async function loadAdmin(keepSec,focusScan){
   setAdminUnreadBadge(adminData.inquiryUnreadCount);
   loadAdminInquiries();
   loadInventoryBanner();
+  loadPaydayBanner(); bindShiftControls();
   let returnSec=null; try{returnSec=sessionStorage.getItem('krxAdminReturnSec'); if(returnSec)sessionStorage.removeItem('krxAdminReturnSec');}catch(e){}
   showAdminSec(keepSec||returnSec||'aSecProducts');
   if(focusScan)focusScanInput();
@@ -6280,7 +6851,9 @@ function showAdminSec(id){
   /* §168 クーポン等が開かない対策：読み込みでエラーが出ても画面自体は開いたままにし、理由を表示する */
   if(id==='aSecCoupons'&&adminToken){try{loadCoupons();}catch(e){msg('クーポンを読み込めませんでした：'+esc(e&&e.message||e));}}
   if(id==='aSecStoreLottery'&&adminToken)loadLotteryCampaigns();
-  if(id==='aSecSecurity'&&adminToken)loadSelectiveDeleteCounts();
+  if(id==='aSecSecurity'&&adminToken){loadSelectiveDeleteCounts();loadPayroll();}
+  if(id==='aSecPunch'){bindShiftControls();punchFocus();}
+  if(id==='aSecShift'&&adminToken){bindShiftControls();loadShiftSchedule();}
 }
 document.querySelectorAll('#adminNav button[data-t]').forEach(b=>b.onclick=()=>{closeAdminDrawer();try{showAdminSec(b.dataset.t);}catch(e){msg('画面を開けませんでした：'+esc(e&&e.message||e));}window.scrollTo(0,0);});
 $('#adminBack').onclick=()=>{closeAdminDrawer();show('list');};
@@ -6372,7 +6945,7 @@ function renderInventory(){
       +'）').join('、')+'</p>':'');
   $('#invSaveRecord').onclick=saveInventoryRecord;
   const shelfEl=$('#invShelfTotals');
-  if(shelfEl)shelfEl.textContent=(invData.shelves&&invData.shelves.length)?'棚ごと：'+invData.shelves.map(sh=>sh.location+' '+sh.stock+'点・'+yen(sh.amount)).join('／'):'';
+  if(shelfEl)shelfEl.textContent=(invData.shelves&&invData.shelves.length)?'棚ごと：'+invData.shelves.map(sh=>sh.location+(sh.category?'（'+sh.category+'専用）':'')+' '+sh.stock+'点・'+yen(sh.amount)).join('／'):'';
   renderInventoryCheck();
   $('#invList').innerHTML=invData.items.length?invData.items.map(i=>
     '<div class="card" style="margin-bottom:6px"><div class="row" style="align-items:center;flex-wrap:wrap;gap:8px">'
@@ -8596,9 +9169,24 @@ function fillShelfDatalists(){
       .map(e=>'<option value="'+escAttr(e.id)+'">'+esc(e.name)+'</option>').join('');
     sel.value=cur;}
 }
+const SHELF_CATEGORIES=['PSA','素体','パック','BOX','未開封','その他'];
+function shelfCategoryOptionsHtml(current){
+  const cur=current||'';
+  const known=SHELF_CATEGORIES.includes(cur);
+  return '<option value=""'+(!cur?' selected':'')+'>未設定</option>'
+    +SHELF_CATEGORIES.map(c=>'<option'+(c===cur?' selected':'')+'>'+c+'</option>').join('')
+    +(cur&&!known?'<option selected>'+esc(cur)+'</option>':'');
+}
+function shelfCategoryValue(sel,free){
+  const f=free?free.value.trim():'';
+  return f||(sel?sel.value:'');
+}
+function shelfCategoryLabel(e){return e&&e.category?e.category+'専用':'';}
+function shelfEntryByName(name){return shelfEntries().find(e=>e.kind==='shelf'&&e.name===name)||null;}
 function shelfLabelItem(e){
+  const cat=shelfCategoryLabel(e);
   return {key:'shelf:'+e.id,barcode:e.barcode,shelfLabel:true,
-    name:e.name,shelfSub:e.kind==='case'?('ケース'+(e.parentName?'（'+e.parentName+'）':'')):'棚（保管場所）'};
+    name:e.name,shelfSub:(e.kind==='case'?('ケース'+(e.parentName?'（'+e.parentName+'）':'')):'棚（保管場所）')+(cat?'・'+cat:'')};
 }
 function renderShelfSection(){
   const box=$('#shelfList'); if(!box)return;
@@ -8614,22 +9202,36 @@ function renderShelfSection(){
     const kindLabel=e.kind==='case'?'ケース':'棚';
     const where=e.kind==='case'&&e.parentName?'（'+esc(e.parentName)+'の中）':'';
     const counts='商品'+e.productCount+'件・在庫'+e.stockTotal+'点'+(e.kind==='shelf'&&e.caseCount?'・ケース'+e.caseCount+'件':'');
+    const catBadge=e.category?' <span class="miniBadge">'+esc(e.category)+'専用</span>':'';
+    const noteLine=e.note?'<div class="compactSub">メモ：'+esc(e.note)+'</div>':'';
     if(e.unregistered||!e.barcode){
-      return '<div class="card" style="margin-bottom:6px"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap">'
-        +'<div><b>'+esc(e.name)+'</b> <span class="miniBadge">'+kindLabel+where+'</span>'
-        +'<div class="compactSub">'+counts+'／バーコード未発行</div></div>'
-        +'<button type="button" class="btn primary" onclick="issueShelfBarcode(\''+e.kind+'\',\''+escAttr(e.name)+'\',\''+escAttr(e.parentName||'')+'\')">バーコード発行</button>'
-        +'</div></div>';
+      return '<div class="card shelfUnregCard" style="margin-bottom:6px"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap">'
+        +'<div><b>'+esc(e.name)+'</b> <span class="miniBadge">'+kindLabel+where+'</span>'+catBadge
+        +'<div class="compactSub">'+counts+'／バーコード未発行</div>'+noteLine+'</div>'
+        +'<div class="row" style="align-items:end;flex-wrap:wrap;gap:6px">'
+        +'<label style="margin:0">専用区分<select class="shelfUnregCategory" style="margin:0">'+shelfCategoryOptionsHtml(e.category)+'</select></label>'
+        +'<label style="margin:0">自由入力<input class="shelfUnregCategoryFree" maxlength="30" style="margin:0;width:110px"></label>'
+        +'<label style="margin:0">メモ<input class="shelfUnregNote" maxlength="200" value="'+escAttr(e.note||'')+'" style="margin:0;width:130px"></label>'
+        +'<button type="button" class="btn primary" onclick="issueShelfBarcode(this,\''+e.kind+'\',\''+escAttr(e.name)+'\',\''+escAttr(e.parentName||'')+'\')">バーコード発行</button>'
+        +'</div></div></div>';
     }
     return '<div class="card" style="margin-bottom:6px"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap">'
-      +'<div><b style="font-size:18px">'+esc(e.name)+'</b> <span class="miniBadge">'+kindLabel+where+'</span>'
-      +'<div class="compactSub">'+counts+'</div>'
+      +'<div><b style="font-size:18px">'+esc(e.name)+'</b> <span class="miniBadge">'+kindLabel+where+'</span>'+catBadge
+      +'<div class="compactSub">'+counts+'</div>'+noteLine
       +'<div>バーコード：<span class="productBarcode" data-barcode-zoom="'+escAttr(e.barcode)+'" data-barcode-label="'+escAttr(e.name)+'" role="button" tabindex="0" title="タップで大きく表示">'+esc(e.barcode)+'</span></div></div>'
       +'<div class="row" style="flex-wrap:wrap">'
       +'<button type="button" class="btn" onclick="openShelfFromList(\''+e.id+'\')">中身を見る</button>'
       +'<button type="button" class="btn primary" onclick="printShelfLabel(\''+e.id+'\')">ラベル印刷</button>'
+      +'<button type="button" class="btn" onclick="toggleShelfCategoryEdit(\''+e.id+'\')">区分・メモ</button>'
       +'<button type="button" class="btn" onclick="renameShelf(\''+e.id+'\')">名前変更</button>'
       +(owner?'<button type="button" class="btn danger" onclick="deleteShelf(\''+e.id+'\')">削除</button>':'')
+      +'</div></div>'
+      +'<div id="shelfCatEdit-'+e.id+'" class="hidden" style="margin-top:8px;border-top:1px solid var(--line,#ddd);padding-top:8px">'
+      +'<div class="row" style="align-items:end;flex-wrap:wrap;gap:8px">'
+      +'<label style="margin:0">専用区分<select id="shelfCatSel-'+e.id+'" style="margin:0">'+shelfCategoryOptionsHtml(e.category)+'</select></label>'
+      +'<label style="margin:0">区分の自由入力<input id="shelfCatFree-'+e.id+'" maxlength="30" placeholder="例：オリパ用" style="margin:0"></label>'
+      +'<label style="margin:0">メモ<input id="shelfNote-'+e.id+'" maxlength="200" value="'+escAttr(e.note||'')+'" style="margin:0"></label>'
+      +'<button type="button" class="btn primary" onclick="saveShelfCategory(\''+e.id+'\')">区分・メモを保存</button>'
       +'</div></div></div>';
   };
   const shelves=entries.filter(e=>e.kind==='shelf');
@@ -8646,8 +9248,22 @@ async function saveShelfEntry(body,okMsg){
     return r.shelf;
   }catch(e){msg(e.message);return null;}
 }
-window.issueShelfBarcode=(kind,name,parentName)=>
-  saveShelfEntry({kind,name,parentName:parentName||undefined},'バーコードを発行しました');
+window.issueShelfBarcode=(btn,kind,name,parentName)=>{
+  const card=btn&&btn.closest?btn.closest('.shelfUnregCard'):null;
+  const category=card?shelfCategoryValue(card.querySelector('.shelfUnregCategory'),card.querySelector('.shelfUnregCategoryFree')):'';
+  const note=card?(card.querySelector('.shelfUnregNote')||{}).value||'':'';
+  return saveShelfEntry({kind,name,parentName:parentName||undefined,category,note},'バーコードを発行しました');
+};
+window.toggleShelfCategoryEdit=id=>{
+  const el=document.getElementById('shelfCatEdit-'+id);
+  if(el)el.classList.toggle('hidden');
+};
+window.saveShelfCategory=async(id)=>{
+  const e=shelfEntries().find(x=>x.id===id); if(!e)return;
+  const category=shelfCategoryValue(document.getElementById('shelfCatSel-'+id),document.getElementById('shelfCatFree-'+id));
+  const note=(document.getElementById('shelfNote-'+id)||{}).value||'';
+  await saveShelfEntry({id,kind:e.kind,name:e.name,parentShelfId:e.parentShelfId||undefined,category,note},'区分・メモを保存しました');
+};
 window.renameShelf=async(id)=>{
   const e=shelfEntries().find(x=>x.id===id); if(!e)return;
   const name=prompt((e.kind==='case'?'ケース名':'棚名')+'を変更します（商品の保管場所にも反映されます）',e.name);
@@ -8685,7 +9301,7 @@ window.openShelfFromList=id=>{
 async function openShelfScan(r){
   const e=r.shelf||{};
   const isCase=r.type==='case';
-  const label=(isCase?'ケース「':'棚「')+e.name+'」'+(isCase&&e.parentName?'（'+e.parentName+'の中）':'');
+  const label=(isCase?'ケース「':'棚「')+e.name+'」'+(isCase&&e.parentName?'（'+e.parentName+'の中）':'')+(e.category?'（'+e.category+'専用）':'');
   const owner=adminData&&adminData.actor&&adminData.actor.role==='owner';
   if(owner&&typeof invCheckOpen!=='undefined'&&invCheckOpen){
     invCheckShelf=isCase?('case:'+(e.parentName||'')+'|'+e.name):('shelf:'+e.name);
@@ -8732,13 +9348,19 @@ function invItemInShelfFilter(i,filter){
 $('#shelfAddBtn').onclick=async()=>{
   const name=$('#shelfNewName').value.trim();
   if(!name){msg('棚名を入れてください');return;}
-  if(await saveShelfEntry({kind:'shelf',name},'棚を追加しました'))$('#shelfNewName').value='';
+  const category=shelfCategoryValue($('#shelfNewCategory'),$('#shelfNewCategoryFree'));
+  const note=$('#shelfNewNote').value;
+  if(await saveShelfEntry({kind:'shelf',name,category,note},'棚を追加しました')){
+    $('#shelfNewName').value='';$('#shelfNewCategoryFree').value='';$('#shelfNewNote').value='';}
 };
 $('#caseAddBtn').onclick=async()=>{
   const name=$('#caseNewName').value.trim();
   if(!name){msg('ケース名を入れてください');return;}
   const parentShelfId=$('#caseParentSel').value||undefined;
-  if(await saveShelfEntry({kind:'case',name,parentShelfId},'ケースを追加しました'))$('#caseNewName').value='';
+  const category=shelfCategoryValue($('#caseNewCategory'),$('#caseNewCategoryFree'));
+  const note=$('#caseNewNote').value;
+  if(await saveShelfEntry({kind:'case',name,parentShelfId,category,note},'ケースを追加しました')){
+    $('#caseNewName').value='';$('#caseNewCategoryFree').value='';$('#caseNewNote').value='';}
 };
 $('#shelfPrintAllBtn').onclick=()=>{
   const list=shelfEntries().filter(e=>e.barcode).map(shelfLabelItem);
@@ -8802,7 +9424,7 @@ function renderStockSection(){
       .map(it=>[stockShelfOf(it)+'|'+stockCaseOf(it),{parent:stockShelfOf(it),name:stockCaseOf(it)}])).values()]
       .sort((a,b)=>(a.parent+'|'+a.name).localeCompare(b.parent+'|'+b.name,'ja'));
     shelfSel.innerHTML='<option value="">すべての棚・ケース</option>'
-      +shelfNames.map(sh=>'<option value="shelf:'+escAttr(sh)+'"'+(('shelf:'+sh)===stockShelfFilter?' selected':'')+'>棚：'+esc(sh)+'</option>').join('')
+      +shelfNames.map(sh=>{const reg=shelfEntryByName(sh);return '<option value="shelf:'+escAttr(sh)+'"'+(('shelf:'+sh)===stockShelfFilter?' selected':'')+'>棚：'+esc(sh)+(reg&&reg.category?'（'+esc(reg.category)+'専用）':'')+'</option>';}).join('')
       +caseKeys.map(c=>{const v='case:'+c.parent+'|'+c.name;
         return '<option value="'+escAttr(v)+'"'+(v===stockShelfFilter?' selected':'')+'>ケース：'+esc(c.name)+(c.parent?'（'+esc(c.parent)+'）':'')+'</option>';}).join('');
     shelfSel.onchange=()=>{stockShelfFilter=shelfSel.value;renderStockSection();};
@@ -8813,7 +9435,7 @@ function renderStockSection(){
     const st=$('#stShelfTotals');
     if(st)st.textContent='棚ごと：'+Object.keys(byShelf)
       .sort((a,b)=>(a==='保管場所なし')-(b==='保管場所なし')||a.localeCompare(b,'ja'))
-      .map(loc=>loc+' '+byShelf[loc].stock+'点（'+byShelf[loc].count+'件）').join('／');
+      .map(loc=>{const reg=shelfEntryByName(loc.split('／')[0]);return loc+(reg&&reg.category?'（'+reg.category+'専用）':'')+' '+byShelf[loc].stock+'点（'+byShelf[loc].count+'件）';}).join('／');
   }
   if(!items.length){box.innerHTML='<p class="mut">当てはまる商品がありません。</p>';return;}
   box.innerHTML=items.map(it=>{
@@ -8823,7 +9445,7 @@ function renderStockSection(){
     return `<div class="card" style="margin-bottom:8px"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap">
     <div>${owner?`<label style="margin:0;font-weight:400"><input type="checkbox" class="stDelSel" value="${escAttr(it.id)}" style="width:auto"> </label>`:''}${prod&&prod.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${escAttr(prod.image)}" alt=""> `:''}<b>${esc(it.name)}</b>${prod&&prod.storeOnly?'<span class="miniBadge">店頭専用</span>':''}${Number(it.stock||0)<=0?'<span class="miniBadge danger">売り切れ</span>':''}
     <div class="compactSub">${it.pointsOnly?pointsText(it.requiredPoints):yen(labelPriceOf(it))}／バーコード <span class="productBarcode">${esc(it.barcode||'―')}</span></div>
-    <div class="row" style="align-items:center;flex-wrap:wrap;gap:6px;margin-top:4px"><span class="mut">保管場所</span>${adminData&&adminData.actor&&adminData.actor.role==='owner'?`<input id="stLoc-${it.id}" list="shelfNameList" value="${esc((prod&&prod.storageLocation)||'')}" placeholder="棚 例：A棚1段目" maxlength="60" style="width:140px;margin:0"><input id="stCase-${it.id}" list="caseNameList" value="${esc((prod&&prod.storageCase)||'')}" placeholder="ケース 例：ケース3" maxlength="60" style="width:130px;margin:0"><button type="button" class="btn" onclick="saveStockLocation('${it.id}')">棚・ケースを保存</button>`:`<b>${esc(stockLocationOf(it))}</b>`}</div></div>
+    <div class="row" style="align-items:center;flex-wrap:wrap;gap:6px;margin-top:4px"><span class="mut">保管場所</span>${(()=>{const reg=shelfEntryByName(stockShelfOf(it));return reg&&reg.category?'<span class="miniBadge">'+esc(reg.category)+'専用</span>':'';})()}${adminData&&adminData.actor&&adminData.actor.role==='owner'?`<input id="stLoc-${it.id}" list="shelfNameList" value="${esc((prod&&prod.storageLocation)||'')}" placeholder="棚 例：A棚1段目" maxlength="60" style="width:140px;margin:0"><input id="stCase-${it.id}" list="caseNameList" value="${esc((prod&&prod.storageCase)||'')}" placeholder="ケース 例：ケース3" maxlength="60" style="width:130px;margin:0"><button type="button" class="btn" onclick="saveStockLocation('${it.id}')">棚・ケースを保存</button>`:`<b>${esc(stockLocationOf(it))}</b>`}</div></div>
     ${locked?`<div><b>残り ${it.stock}点</b> <button type="button" class="btn" onclick="goEditProduct('${it.id}')">編集</button>${owner?`<button type="button" class="btn danger" onclick="deleteProductEasy('${it.id}')">削除</button>`:''}<div class="mut">オリパ・福袋は編集で変更</div></div>`
     :`<div class="row" style="align-items:center;flex-wrap:nowrap">
       <button type="button" class="btn" style="min-width:48px;min-height:48px;font-size:20px" onclick="changeStock('${it.id}','${escAttr(it.variantId)}',${Number(it.stock||0)-1})">−</button>
@@ -10495,6 +11117,14 @@ async function handleScan(raw){
     else if(/^K\d+$/.test(code))route='coupon';
     else if(/^W\d+$/.test(code))route='prize';
   }
+  /* 打刻専用画面では店員バーコードを打刻に回す（担当切替にしない）。
+     他のバーコードでは画面を移さない。レジ等では従来どおり担当確認・切替 */
+  if(typeof currentAdminSec!=='undefined'&&currentAdminSec==='aSecPunch'){
+    if(route==='staff')return lookupPunch(code);
+    msg('打刻画面では店員バーコードを読み取ってください');
+    punchFocus();
+    return false;
+  }
   if(route.startsWith('sister'))return sisterScanGuide(route);
   if(route==='staff')return switchStaffByBarcode(code); /* §204 担当切り替え（レジ明細は保持） */
   if(route==='unknown'){
@@ -10776,7 +11406,7 @@ function scanOverlayOpen(){
 }
 function scanDedicatedInput(el){
   if(!el||!el.id)return false;
-  return ['aScanInput','regScanInput','aMemberSearch','ltRedeemCode','ltPrizeReceiptCheckCode'].includes(el.id);
+  return ['aScanInput','regScanInput','aMemberSearch','ltRedeemCode','ltPrizeReceiptCheckCode','punchScanInput'].includes(el.id);
 }
 function currentViewName(){
   const sec=document.querySelector('main>section:not(.hidden)');
