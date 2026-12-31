@@ -1940,6 +1940,9 @@ function staffForbidden(method,path,actor){
     /* 日常業務（印刷・レジ開く・金種記録・連携在庫の公開切替）は可、設定・キーは不可 */
     if(method==='GET'){
       if(/^\/api\/admin\/cash-register(\/|$)/.test(path)) return !actorHasPerm(actor,'register');
+      /* §240 連携商品一覧は在庫欄へ移動。商品／連携公開の権限があれば一覧だけ見られる
+         （連携設定・トークン等の取得は従来通りオーナーのみ） */
+      if(path==='/api/admin/link/products') return !(actorHasPerm(actor,'products')||actorHasPerm(actor,'linkPublish'));
       return /^\/api\/admin\/(email|link|stripe|square|payment)(\/|$)/.test(path);
     }
     /* §170 バグ点検：日常業務でもスタッフ権限（印刷／レジ）が無ければ止める。
@@ -6637,6 +6640,16 @@ function resetLinkSettings() {
    公開API・購入・店頭レジの対象にしない。管理が価格を入れて公開した時だけ公開される。
    画像は買取側から引き継がない（空で作成し、EC管理画面で店舗が設定する。
    在庫追加時もEC側で設定済みの画像・価格・公開状態を上書きしない）。 */
+/* §240 連携商品を販売側で削除したら、買取側の連携在庫表示も0点・非公開に更新する
+   （買取側の取引記録自体は消さない） */
+function linkPushStockDeleted(prod) {
+  if (!prod || !prod.linkKey) return;
+  enqueueLinkEvent('stock-update', {
+    linkKey: prod.linkKey, name: prod.name, stock: 0,
+    active: false, draft: true, price: null,
+    barcode: prod.barcode || '',
+  }, 'ec-stock-del-' + prod.id + '-' + Date.now() + '-' + uid());
+}
 function linkPushStock(prod) {
   if (!prod || !prod.linkKey) return;
   enqueueLinkEvent('stock-update', {
@@ -13045,6 +13058,7 @@ route('DELETE', '/api/admin/products/:id', async (req, res, p) => {
   const prod = db.products.find((x) => x.id === p.id);
   if (prod) deleteUploadFile(prod.image);
   db.products = db.products.filter((x) => x.id !== p.id);
+  if (prod) linkPushStockDeleted(prod); /* §240 連携商品なら買取側表示も0点に */
   // レシート自体は店舗の記録として残し、削除した商品への紐付けだけ外す
   for (const r of ensurePurchaseReceipts()) {
     if (Array.isArray(r.productIds) && r.productIds.includes(p.id)) {
@@ -13094,7 +13108,9 @@ route('POST', '/api/admin/products/bulk-delete', async (req, res) => {
     if (prod.image) candidateImages.push(prod.image);
   }
   if (deleteIds.size) {
+    const deletedLinked = db.products.filter((x) => deleteIds.has(x.id) && x.linkKey);
     db.products = db.products.filter((x) => !deleteIds.has(x.id));
+    for (const prod of deletedLinked) linkPushStockDeleted(prod); /* §240 */
     // レシート自体は店舗の記録として残し、削除した商品への紐付けだけ外す
     for (const r of ensurePurchaseReceipts()) {
       if (Array.isArray(r.productIds) && r.productIds.some((id) => deleteIds.has(id))) {
