@@ -13357,7 +13357,7 @@ route('POST', '/api/admin/products/:id/stock', async (req, res, p) => {
 route('GET', '/api/admin/purchase-receipts', async (req, res) => {
   if (!needAdmin(req, res)) return;
   const params = new URL(req.url, 'http://localhost').searchParams;
-  const q = String(params.get('q') || '').trim().toLowerCase();
+  const q = String(params.get('q') || '');
   const sort = params.get('sort') || 'dateDesc';
   const category = params.get('category') || 'all';
   if (!['all', 'purchase', 'supplies', 'shipping'].includes(category)) {
@@ -13365,10 +13365,11 @@ route('GET', '/api/admin/purchase-receipts', async (req, res) => {
   }
   let list = ensurePurchaseReceipts().map(purchaseReceiptView);
   if (category !== 'all') list = list.filter((r) => r.category === category);
-  if (q) {
-    list = list.filter((r) => [r.categoryLabel, r.item, r.number, r.store, r.memo, ...r.products.map((p) => p.name),
+  if (q.trim()) {
+    const nq = kanaNormalize(q);
+    list = list.filter((r) => nq && [r.categoryLabel, r.item, r.number, r.store, r.memo, ...r.products.map((p) => p.name),
       ...r.orders.flatMap((o) => [o.number, o.customerName, o.trackingNumber])]
-      .some((s) => String(s || '').toLowerCase().includes(q)));
+      .some((s) => kanaNormalize(s).includes(nq)));
   }
   const byDate = (a, b) => String(a.date || '').localeCompare(String(b.date || ''))
     || String(a.createdAt).localeCompare(String(b.createdAt));
@@ -15851,12 +15852,16 @@ function tradeShopsView(){
   return ensureTradeShops().map(tradeShopView)
     .sort((a,b)=>String(a.name).localeCompare(String(b.name),'ja'));
 }
-/* 品目候補の照合用：ひらがな→カタカナ、全角半角・大文字小文字を吸収する。
+/* §246 検索・候補の照合用（画面側 searchNorm と同じ）：ひらがな・カタカナ・濁点・半濁点・
+   全角半角・小さいかな・長音の違いと、句読点（。、・）や記号・空白の有無を無視する。
    「ひ」と打っても「ヒ」で始まる品目・商品が候補に出る */
 function kanaNormalize(v){
-  return String(v||'').normalize('NFKC').toLowerCase()
-    .replace(/[ぁ-ゖ]/g,c=>String.fromCharCode(c.charCodeAt(0)+0x60))
-    .replace(/\s+/g,'');
+  return String(v==null?'':v).normalize('NFKC').toLowerCase()
+    .replace(/[ぁ-ん]/g,c=>String.fromCharCode(c.charCodeAt(0)+0x60))
+    .normalize('NFD').replace(/[\u3099\u309a]/g,'').normalize('NFC')
+    .replace(/ー/g,'ウ')
+    .replace(/[ァィゥェォッャュョヮヵヶ]/g,c=>'アイウエオツヤユヨワカケ'['ァィゥェォッャュョヮヵヶ'.indexOf(c)])
+    .replace(/[^\p{L}\p{N}]/gu,'');
 }
 function tradeItemSuggestions(q){
   const nq=kanaNormalize(q);
