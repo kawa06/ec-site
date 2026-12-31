@@ -2124,7 +2124,7 @@ tr.memberExact td{background:var(--acc-soft)}
         <h3>お客様一覧</h3>
         <p class="mut">会員証のバーコードをバーコードリーダーで読み取る（または会員番号を入力する）と、その会員を検索できます。完全一致すると会員詳細とポイント操作が開きます。</p>
         <div class="row memberSearchRow" style="align-items:center">
-          <input id="aMemberSearch" placeholder="会員番号で検索（例：M0000019）" autocomplete="off" style="flex:1;margin:0">
+          <input id="aMemberSearch" placeholder="名前・会員番号で検索（例：M0000019）" autocomplete="off" style="flex:1;margin:0">
           <button type="button" class="btn hidden" id="aMemberCameraBtn">カメラで読み取る</button>
           <button type="button" class="btn" id="aMemberSearchClear">クリア</button>
         </div>
@@ -2766,6 +2766,27 @@ async function api(path,opts={}){const r=await fetch(path,{headers:{'Content-Typ
 const mHead=()=>({Authorization:'Bearer '+memberToken});
 const aHead=()=>({Authorization:'Bearer '+adminToken});
 function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
+/* §246 検索・候補の照合：ひらがな・カタカナ・濁点・半濁点・全角半角・小さいかな・長音の違いと、
+   句読点（。、・）や記号・空白の有無を無視して比べる（「ぴかちゅう」「ピカチユウ、」でもピカチュウに当たる） */
+function searchNorm(s){
+  return String(s==null?'':s).normalize('NFKC').toLowerCase()
+    .replace(/[ぁ-ん]/g,ch=>String.fromCharCode(ch.charCodeAt(0)+0x60))
+    .normalize('NFD').replace(/[\u3099\u309a]/g,'').normalize('NFC')
+    .replace(/ー/g,'ウ')
+    .replace(/[ァィゥェォッャュョヮヵヶ]/g,ch=>'アイウエオツヤユヨワカケ'['ァィゥェォッャュョヮヵヶ'.indexOf(ch)])
+    .replace(/[^\p{L}\p{N}]/gu,'');
+}
+function searchMatch(values,q){
+  if(!String(q==null?'':q).trim())return true;
+  const n=searchNorm(q); if(!n)return false;
+  return (values||[]).some(v=>searchNorm(v).includes(n));
+}
+/* 候補の並び：完全一致→前方一致→その他（同順位は元の並びのまま） */
+function searchRank(name,q){
+  const n=searchNorm(q),k=searchNorm(name);
+  if(!n)return 2;
+  return k===n?0:(k.startsWith(n)?1:2);
+}
 /* お礼メッセージ（店舗設定）。HTMLはエスケープし、改行はCSS（pre-line）で保持する。空なら何も出さない */
 function thankYouMessageText(){const m=pub?(pub.thankYouMessage!=null?pub.thankYouMessage:(pub.shop?pub.shop.thankYouMessage:'')):'';return typeof m==='string'?m.trim():'';}
 function thankYouHtml(){const m=thankYouMessageText();return m?`<div class="thankYouMsg">${esc(m)}</div>`:'';}
@@ -3463,12 +3484,12 @@ function goProductPage(n){
   if(el)window.scrollTo(0,Math.max(0,el.getBoundingClientRect().top+window.scrollY-116));
 }
 function renderProducts(){
-  const q=($('#q').value||'').toLowerCase(), cat=$('#catSel').value, sort=$('#sortSel').value;
+  const q=$('#q').value||'', cat=$('#catSel').value, sort=$('#sortSel').value;
   const filterKey=[q,cat,sort,($('#badgeSel')||{}).value||'',attrFilter?attrFilter.kind+'='+attrFilter.value:''].join('\u0000');
   if(filterKey!==productFilterKey){productFilterKey=filterKey;productPage=1;}
   renderAttrFilterBar();
   const grid=$('#cardGrid'); grid.innerHTML='';
-  const base=pub.products.filter(p=>(!q||[p.name,p.category,p.rarity,p.series,p.productCode].some(v=>String(v||'').toLowerCase().includes(q)))&&(!cat||p.category===cat)&&matchesAttrFilter(p));
+  const base=pub.products.filter(p=>searchMatch([p.name,p.category,p.rarity,p.series,p.productCode],q)&&(!cat||p.category===cat)&&matchesAttrFilter(p));
   {const sel=$('#badgeSel');
    if(sel){const cur=sel.value;
      sel.innerHTML='<option value="">バナー：すべて（'+base.length+'）</option>'+BADGE_FILTERS.map(f=>'<option value="'+f.key+'">'+f.label+'（'+base.filter(f.test).length+'）</option>').join('');
@@ -5607,10 +5628,9 @@ function renderAdminInquiries(){
   const tabsBox=$('#aInquiryTabs');
   if(tabsBox){tabsBox.innerHTML=tabRowHtml(INQUIRY_TABS,inquiryTab,'inquiry-tab',counts);
     bindTabRow('aInquiryTabs','inquiry-tab',k=>{inquiryTab=k;renderAdminInquiries();});}
-  const q=inquirySearch.trim().toLowerCase();
+  const q=inquirySearch;
   const list=adminInquiries.filter(t=>inquiryTabMatch(t,inquiryTab)
-    &&(!q||[t.name,t.number,t.orderNumber,t.subject,t.lastMessage,t.phone,t.email,t.memberNumber,inquiryTitle(t)]
-      .some(v=>String(v||'').toLowerCase().includes(q))));
+    &&searchMatch([t.name,t.number,t.orderNumber,t.subject,t.lastMessage,t.phone,t.email,t.memberNumber,inquiryTitle(t)],q));
   if(!list.length){box.innerHTML='<p class="mut">該当するお問い合わせ・メッセージはありません。</p>';return;}
   box.innerHTML=list.map(t=>`<button type="button" class="btn msgListItem" data-admin-msg="${escAttr(t.id)}" style="margin-bottom:8px">
     <b>${esc(inquiryTitle(t))}</b> ${inquiryStatusBadge(t)}${t.adminUnread?' <span class="unreadBadge">未読</span>':''}<br>
@@ -8162,10 +8182,10 @@ function productTabCounts(){
 }
 /* 現在のタブ＋検索で絞った商品（ラベル絞り込み・表示中選択の母集団） */
 function productTabList(){
-  const q=productSearch.trim().toLowerCase();
+  const q=productSearch;
   return (adminData?adminData.products:[]).filter(p=>
     (productTab==='all'||productTabOf(p)===productTab)
-    &&(!q||[p.name,p.category,p.barcode,p.condition,p.rarity,p.series,p.productCode,...variantsOfClient(p).flatMap(v=>[v.name,v.barcode])].join(' ').toLowerCase().includes(q)));
+    &&searchMatch([p.name,p.category,p.barcode,p.condition,p.rarity,p.series,p.productCode,...variantsOfClient(p).flatMap(v=>[v.name,v.barcode])],q));
 }
 /* 画面に表示中の商品（タブ＋検索＋ラベル絞り込み反映） */
 function adminProductsShown(){
@@ -8467,8 +8487,8 @@ function packPreset(prefix,total,price){document.getElementById(prefix+'PackTota
  updatePackRate(prefix);}
 function packSourceOf(x){return (x.linkSource==='buyback'||x.linkDraft||x.priceSet===false)?'buyback':'sale';}
 function packPickValue(x){return packSourceOf(x)==='buyback'?Number(x.suggestedPrice||x.effectivePrice||x.costPrice||0):Number(x.effectivePrice||0);}
-function packPickCandidates(prefix){const q=(document.getElementById(prefix+'PackPickSearch').value||'').toLowerCase();
- return (adminData?adminData.products:[]).filter(x=>!x.prizeFor&&!x.storeOnly&&Number(x.stock||0)>0&&!x.productType&&(!q||[x.name,x.category,x.rarity,x.series].join(' ').toLowerCase().includes(q))).sort((a,b)=>(packSourceOf(a)==='buyback'?1:0)-(packSourceOf(b)==='buyback'?1:0)).slice(0,80);}
+function packPickCandidates(prefix){const q=document.getElementById(prefix+'PackPickSearch').value||'';
+ return (adminData?adminData.products:[]).filter(x=>!x.prizeFor&&!x.storeOnly&&Number(x.stock||0)>0&&!x.productType&&searchMatch([x.name,x.category,x.rarity,x.series],q)).sort((a,b)=>searchRank(a.name,q)-searchRank(b.name,q)||(packSourceOf(a)==='buyback'?1:0)-(packSourceOf(b)==='buyback'?1:0)).slice(0,80);}
 function renderPackPicker(prefix){const box=document.getElementById(prefix+'PackPicker');if(!box)return;
  const chosen=new Set(readPackContents(prefix).map(t=>t.productId).filter(Boolean));
  const list=packPickCandidates(prefix);
@@ -9271,8 +9291,7 @@ window.printProductLabel=(id,variantId)=>{
    商品管理と共有する */
 let barcodeSearch='';
 function barcodeItemsShown(){
-  const q=barcodeSearch.trim().toLowerCase();
-  return allLabelItems(adminData?adminData.products:[]).filter(it=>!q||it.name.toLowerCase().includes(q)||String(it.barcode||'').toLowerCase().includes(q));
+  return allLabelItems(adminData?adminData.products:[]).filter(it=>searchMatch([it.name,it.barcode],barcodeSearch));
 }
 function renderBarcodeSection(){
   renderAmountBarcodes(); /* §202 金額バーコード一覧 */
@@ -9691,7 +9710,6 @@ function stockInShelfFilter(it,filter){
   return stockLocationOf(it)===filter;
 }
 function stockItemsShown(){
-  const q=stockSearch.trim().toLowerCase();
   return allLabelItems(adminData?adminData.products:[]).filter(it=>{ /* §202 金額バーコードは在庫欄に出さない */
     const _p=adminData.products.find(x=>x.id===it.id); if(_p&&_p.amountOnly)return false;
     const prod=adminData.products.find(x=>x.id===it.id);
@@ -9699,8 +9717,7 @@ function stockItemsShown(){
     if(stockFilter==='out'&&Number(it.stock||0)>0)return false;
     if(stockFilter==='storeOnly'&&!(prod&&prod.storeOnly))return false;
     if(stockShelfFilter&&!stockInShelfFilter(it,stockShelfFilter))return false;
-    return !q||it.name.toLowerCase().includes(q)||String(it.barcode||'').toLowerCase().includes(q)
-      ||stockLocationOf(it).toLowerCase().includes(q);
+    return searchMatch([it.name,it.barcode,stockLocationOf(it)],stockSearch);
   }).sort((a,b)=>stockLocationOf(a).localeCompare(stockLocationOf(b),'ja')
     ||String(a.name).localeCompare(String(b.name),'ja'));
 }
@@ -10304,8 +10321,8 @@ function receiptProductLabel(p){
 function renderReceiptPicker(selectedIds){
   const box=$('#rProductPicker'); if(!box)return;
   const selected=new Set(selectedIds||[...box.querySelectorAll('input:checked')].map(cb=>cb.value));
-  const q=($('#rProductSearch').value||'').trim().toLowerCase();
-  const products=(adminData?adminData.products:[]).filter(p=>!q||p.name.toLowerCase().includes(q)||selected.has(p.id));
+  const q=$('#rProductSearch').value||'';
+  const products=(adminData?adminData.products:[]).filter(p=>searchMatch([p.name],q)||selected.has(p.id));
   box.innerHTML=products.length?products.map(p=>`<label><input type="checkbox" value="${p.id}" ${selected.has(p.id)?'checked':''}> ${esc(receiptProductLabel(p))}</label>`).join('')
     :'<p class="mut" style="margin:4px 0">選べる商品がありません。</p>';
 }
@@ -10318,10 +10335,10 @@ function receiptOrderLabel(o){
 function renderReceiptOrderPicker(selectedIds){
   const box=$('#rOrderPicker'); if(!box)return;
   const selected=new Set(selectedIds||[...box.querySelectorAll('input:checked')].map(cb=>cb.value));
-  const q=($('#rOrderSearch').value||'').trim().toLowerCase();
+  const q=$('#rOrderSearch').value||'';
   const shippedRank=o=>(o.status==='発送済み'||o.status==='完了')?0:(o.paid?1:2);
   const orders=(adminData?adminData.orders:[]).filter(o=>o.channel!=='store')
-    .filter(o=>!q||selected.has(o.id)||[o.number,(o.customer&&o.customer.name)||'',o.trackingNumber||'',o.status].some(v=>String(v).toLowerCase().includes(q)))
+    .filter(o=>selected.has(o.id)||searchMatch([o.number,(o.customer&&o.customer.name)||'',o.trackingNumber||'',o.status],q))
     .sort((a,b)=>shippedRank(a)-shippedRank(b)||String(b.createdAt).localeCompare(String(a.createdAt)));
   const shown=orders.slice(0,100);
   box.innerHTML=(shown.length?shown.map(o=>`<label><input type="checkbox" value="${o.id}" ${selected.has(o.id)?'checked':''}> ${esc(receiptOrderLabel(o))}</label>`).join('')
@@ -12668,9 +12685,8 @@ function orderFlags(o){
   return f;
 }
 function orderSearchMatch(o,q){
-  if(!q)return true;
   const c=o.customer||{};
-  return [o.number,c.name,c.phone,c.email].some(v=>String(v||'').toLowerCase().includes(q));
+  return searchMatch([o.number,c.name,c.phone,c.email],q);
 }
 function orderStatusBadge(o){
   const cls={'注文受付':'stRecv','支払い済み':'stPaid','発送済み':'stShip','完了':'stDone','キャンセル':'stCancel'}[o.status]||'stDone';
@@ -12704,7 +12720,7 @@ function renderAdminOrders(){
   if(note)note.textContent=anyPacked
     ?'梱包待ち＝支払い済み・未梱包、発送待ち＝梱包済み・未発送。要対応＝未払い・梱包待ち・発送待ち・追加請求未払い・要返金のいずれか。'
     :'梱包待ち＝支払い済み・未梱包、発送待ち＝支払い済み・未発送（梱包済みを付け始めると、梱包済みの注文だけが発送待ちに移ります）。要対応＝未払い・梱包待ち・発送待ち・追加請求未払い・要返金のいずれか。';
-  const q=orderSearch.trim().toLowerCase();
+  const q=orderSearch;
   let list=base.filter(o=>orderFlags(o)[orderTab]&&orderSearchMatch(o,q));
   if(orderTab==='packWait')list=[...list].sort((a,b)=>String(a.paidAt||a.createdAt).localeCompare(String(b.paidAt||b.createdAt)));
   $('#aOrders').innerHTML=list.length
@@ -12738,12 +12754,11 @@ function renderAdminAdditionalCharges(){
   const tabsBox=$('#aAddChargeTabs');
   if(tabsBox){tabsBox.innerHTML=tabRowHtml(ADD_CHARGE_TABS,addChargeTab,'add-charge-tab',counts);
     bindTabRow('aAddChargeTabs','add-charge-tab',k=>{addChargeTab=k;renderAdminAdditionalCharges();});}
-  const q=($('#aAddChargeSearch').value||'').trim().toLowerCase();
+  const q=$('#aAddChargeSearch').value||'';
   const rank=r=>r.c.status==='unpaid'?0:(r.c.status==='paid'?1:2);
   const shown=rows
     .filter(r=>(addChargeTab==='all'||r.c.status===addChargeTab)
-      &&(!q||[r.o.number,(r.o.customer&&r.o.customer.name)||'',r.c.reason||'',r.c.number||'']
-      .some(v=>String(v).toLowerCase().includes(q))))
+      &&searchMatch([r.o.number,(r.o.customer&&r.o.customer.name)||'',r.c.reason||'',r.c.number||''],q))
     .sort((a,b)=>rank(a)-rank(b)||String(b.c.createdAt).localeCompare(String(a.c.createdAt)));
   if(!shown.length){
     listBox.innerHTML='<p class="mut">'+(rows.length?'このタブ・検索に合う追加請求がありません。':'追加請求はまだありません。注文一覧の注文詳細「追加請求を作成」から作成できます。')+'</p>';
@@ -13244,7 +13259,7 @@ window.saveCashEntry=async()=>{
 function renderAdminHistory(){
   if(!adminData)return;
   renderHistoryPeriodPrint();
-  const q=historySearch.trim().toLowerCase();
+  const q=historySearch;
   const list=adminData.orders.filter(o=>o.status==='完了'&&orderSearchMatch(o,q));
   $('#aHistory').innerHTML=list.length
     ?list.map(o=>compactWrap('history',o.id,orderCompactHead(o),adminOrderCardHtml(o,false),'ahistory-'+o.id)).join('')
@@ -13255,12 +13270,13 @@ function renderAdminHistory(){
 const normalizeMemberNumberQuery=q=>String(q||'').replace(/[\s-]/g,'').toUpperCase();
 function renderAdminMembers(){
   const box=$('#aMembers'); if(!box||!adminData)return;
-  const q=normalizeMemberNumberQuery($('#aMemberSearch')?$('#aMemberSearch').value:'');
-  const list=adminData.members.filter(m=>!q||normalizeMemberNumberQuery(m.memberNumber).startsWith(q));
+  const raw=$('#aMemberSearch')?$('#aMemberSearch').value:'';
+  const q=normalizeMemberNumberQuery(raw);
+  const list=adminData.members.filter(m=>!raw.trim()||normalizeMemberNumberQuery(m.memberNumber).startsWith(q)||searchMatch([m.name,m.email,m.phone],raw));
   const note=$('#aMemberSearchNote');
-  if(note)note.textContent=q?`「${q}」の前方一致：${list.length}件`:'';
+  if(note)note.textContent=raw.trim()?`「${raw.trim()}」の該当：${list.length}件`:'';
   if(!adminData.members.length){box.innerHTML='<p class="mut">会員はまだいません。</p>';return;}
-  if(!list.length){box.innerHTML='<p class="mut">該当する会員はいません。会員番号をご確認ください。</p>';return;}
+  if(!list.length){box.innerHTML='<p class="mut">該当する会員はいません。名前・会員番号をご確認ください。</p>';return;}
   box.innerHTML=list.map(m=>`<div class="pointCard${q&&normalizeMemberNumberQuery(m.memberNumber)===q?' memberExact':''}" style="margin-bottom:10px">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">
       <div><b>${esc(m.name)} 様</b> <span class="mut">${esc(m.memberNumber||'―')}</span><br>
@@ -14453,9 +14469,9 @@ function renderAdminAuctions(){
   if(tabsBox){tabsBox.innerHTML=tabRowHtml(AUCTION_TABS,auctionTab,'auction-tab',counts);
     bindTabRow('aAuctionTabs','auction-tab',k=>{auctionTab=k;renderAdminAuctions();});}
   if(!adminAuctions.length){box.innerHTML='<p class="mut">出品はまだありません。</p>';return;}
-  const q=auctionSearch.trim().toLowerCase();
+  const q=auctionSearch;
   const shownAuctions=adminAuctions.filter(a=>auctionTabMatch(a,auctionTab)
-    &&(!q||[a.title,a.topBidderName,a.winnerName,a.orderNumber].some(v=>String(v||'').toLowerCase().includes(q))));
+    &&searchMatch([a.title,a.topBidderName,a.winnerName,a.orderNumber],q));
   if(!shownAuctions.length){box.innerHTML='<p class="mut">このタブ・検索に合う出品はありません。</p>';return;}
   box.innerHTML=shownAuctions.map(a=>{
     const bids=(a.bids||[]).length
@@ -14598,9 +14614,9 @@ function renderAdminLotteries(){
   if(tabsBox){tabsBox.innerHTML=tabRowHtml(LOTTERY_TABS,lotteryTab,'lottery-tab',counts);
     bindTabRow('aLotteryTabs','lottery-tab',k=>{lotteryTab=k;renderAdminLotteries();});}
   if(!adminLotteries.length){box.innerHTML='<p class="mut">抽選はまだありません。</p>';return;}
-  const q=lotterySearch.trim().toLowerCase();
+  const q=lotterySearch;
   const shownLotteries=adminLotteries.filter(l=>lotteryTabMatch(l,lotteryTab)
-    &&(!q||[l.title,...(l.entries||[]).flatMap(e=>[e.name,e.email])].some(v=>String(v||'').toLowerCase().includes(q))));
+    &&searchMatch([l.title,...(l.entries||[]).flatMap(e=>[e.name,e.email])],q));
   if(!shownLotteries.length){box.innerHTML='<p class="mut">このタブ・検索に合う抽選はありません。</p>';return;}
   const entryStatusLabel={entered:'応募中',winner:'当選',waitlist:'落選（補欠）',declined:'辞退',expired:'期限切れ',cancelled:'取消'};
   box.innerHTML=shownLotteries.map(l=>{
