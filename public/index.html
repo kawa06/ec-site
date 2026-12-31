@@ -56,6 +56,8 @@ nav button,.btn{background:var(--card);border:1px solid var(--line);border-radiu
 main{max-width:960px;margin:0 auto;padding:16px}
 /* 店舗管理ナビの選択中ボタン（ドロワー内・タブ切り替え） */
 #adminNav button.on{background:#5a0d1a;color:#fff;border-color:#5a0d1a;font-weight:700}
+/* §240 三本線メニューの項目アイコン（絵文字）で見分けやすく */
+#adminNav .navIcon{display:inline-block;width:1.6em;text-align:center;font-size:19px;vertical-align:-3px;margin-right:2px}
 /* 店舗管理用ドロワーの見出し（お客様用ドロワーとは別物） */
 .drawerShop.adminTitle{color:#5a0d1a;cursor:default}
 /* 商品リストは3列固定（列数選択なし。過去の保存済み列数設定は無視する） */
@@ -767,33 +769,33 @@ tr.memberExact td{background:var(--acc-soft)}
     <button id="adminDrawerClose" class="drawerClose" aria-label="メニューを閉じる">×</button>
   </div>
   <nav id="adminNav">
-    <button data-t="aSecProducts">商品管理</button>
-    <button data-t="aSecBarcode">バーコード（印刷）</button>
-    <button data-t="aSecStock">在庫</button>
-    <button data-t="aSecInventory">棚卸し・在庫金額</button>
-    <button data-t="aSecTaxSummary">🧾 確定申告用まとめ（印刷）</button>
-    <button data-t="aSecTradeSales">取引先販売（横流し記録）</button>
-    <button data-t="aSecPackPromo">オリパ・福袋の宣伝画像</button>
-    <button data-t="aSecReceipts">レシート保管</button>
-    <button data-t="aSecAnalytics">売上集計</button>
-    <button data-t="aSecRegister">店頭レジ</button>
-    <button data-t="aSecPunch">出勤・退勤（打刻）</button>
-    <button data-t="aSecShift">シフト</button>
-    <button data-t="aSecAuctions">オークション</button>
-    <button data-t="aSecLotteries">抽選</button>
-    <button data-t="aSecNotices">お知らせ</button>
-    <button data-t="aSecCoupons">クーポン（作る・配る）</button>
-    <button data-t="aSecStoreLottery">店頭抽選</button>
-    <button data-t="aSecInquiries">お問い合わせ・メッセージ <span id="adminInquiryBadge"></span></button>
-    <button data-t="aSecOrders">注文一覧 <span id="adminOrdersBadge"></span></button>
-    <button data-t="aSecAddCharges">追加請求 <span id="adminAddChargeBadge"></span></button>
-    <button data-t="aSecHistory">履歴</button>
-    <button data-t="aSecMembers">お客様一覧</button>
-    <button data-t="aSecSettings">店舗情報・送料設定</button>
-    <button data-t="aSecSecurity">セキュリティ・給料 <span id="adminPayrollBadge"></span></button>
-    <button id="sisterAdminLink" class="hidden">買取サイトの管理画面へ</button>
-    <button id="adminBack">お客様画面に戻る</button>
-    <button id="adminLogout2">管理ログアウト</button>
+    <button data-t="aSecProducts"><span class="navIcon" aria-hidden="true">🃏</span> 商品管理</button>
+    <button data-t="aSecBarcode"><span class="navIcon" aria-hidden="true">🏷️</span> バーコード（印刷）</button>
+    <button data-t="aSecStock"><span class="navIcon" aria-hidden="true">📦</span> 在庫</button>
+    <button data-t="aSecInventory"><span class="navIcon" aria-hidden="true">🧮</span> 棚卸し・在庫金額</button>
+    <button data-t="aSecTaxSummary"><span class="navIcon" aria-hidden="true">🧾</span> 確定申告用まとめ（印刷）</button>
+    <button data-t="aSecTradeSales"><span class="navIcon" aria-hidden="true">🤝</span> 取引先販売（横流し記録）</button>
+    <button data-t="aSecPackPromo"><span class="navIcon" aria-hidden="true">🎁</span> オリパ・福袋の宣伝画像</button>
+    <button data-t="aSecReceipts"><span class="navIcon" aria-hidden="true">🗂️</span> レシート保管</button>
+    <button data-t="aSecAnalytics"><span class="navIcon" aria-hidden="true">📊</span> 売上集計</button>
+    <button data-t="aSecRegister"><span class="navIcon" aria-hidden="true">💴</span> 店頭レジ</button>
+    <button data-t="aSecPunch"><span class="navIcon" aria-hidden="true">🕐</span> 出勤・退勤（打刻）</button>
+    <button data-t="aSecShift"><span class="navIcon" aria-hidden="true">📅</span> シフト</button>
+    <button data-t="aSecAuctions"><span class="navIcon" aria-hidden="true">🔨</span> オークション</button>
+    <button data-t="aSecLotteries"><span class="navIcon" aria-hidden="true">🎯</span> 抽選</button>
+    <button data-t="aSecNotices"><span class="navIcon" aria-hidden="true">📢</span> お知らせ</button>
+    <button data-t="aSecCoupons"><span class="navIcon" aria-hidden="true">🎟️</span> クーポン（作る・配る）</button>
+    <button data-t="aSecStoreLottery"><span class="navIcon" aria-hidden="true">🎰</span> 店頭抽選</button>
+    <button data-t="aSecInquiries"><span class="navIcon" aria-hidden="true">💬</span> お問い合わせ・メッセージ <span id="adminInquiryBadge"></span></button>
+    <button data-t="aSecOrders"><span class="navIcon" aria-hidden="true">🛒</span> 注文一覧 <span id="adminOrdersBadge"></span></button>
+    <button data-t="aSecAddCharges"><span class="navIcon" aria-hidden="true">➕</span> 追加請求 <span id="adminAddChargeBadge"></span></button>
+    <button data-t="aSecHistory"><span class="navIcon" aria-hidden="true">🕘</span> 履歴</button>
+    <button data-t="aSecMembers"><span class="navIcon" aria-hidden="true">👥</span> お客様一覧</button>
+    <button data-t="aSecSettings"><span class="navIcon" aria-hidden="true">🏪</span> 店舗情報・送料設定</button>
+    <button data-t="aSecSecurity"><span class="navIcon" aria-hidden="true">🔐</span> セキュリティ・給料 <span id="adminPayrollBadge"></span></button>
+    <button id="sisterAdminLink" class="hidden"><span class="navIcon" aria-hidden="true">🔄</span> 買取サイトの管理画面へ</button>
+    <button id="adminBack"><span class="navIcon" aria-hidden="true">👀</span> お客様画面に戻る</button>
+    <button id="adminLogout2"><span class="navIcon" aria-hidden="true">🚪</span> 管理ログアウト</button>
   </nav>
 </aside>
 <main>
@@ -1577,7 +1579,12 @@ tr.memberExact td{background:var(--acc-soft)}
         <div id="bcList"></div>
       </div>
       <div id="aSecStock" class="hidden">
-        <h3>在庫</h3>
+        <h3>📦 在庫</h3>
+        <div class="card" id="linkStockCard" style="margin-bottom:8px;border:2px solid #d9a400;background:#fffbe8">
+          <h4 style="margin:0 0 6px;font-size:18px">🔗 連携商品（買取から自動登録）</h4>
+          <p class="mut" style="margin-top:0">買取の支払い完了分が下書きとしてここに入ります。販売価格を入れて公開するか、不要なら「削除」で販売側の連携在庫だけ消せます（買取側の記録は消えません）。</p>
+          <div id="linkExtra"><p class="mut">読み込み中…</p></div>
+        </div>
         <div class="card" style="margin-bottom:8px">
           <p class="mut" style="margin-top:0">在庫の確認と変更はここからできます。−／＋を押すか、数を入れて「保存」を押すとその場で反映されます。オリパ・福袋の残り口数は商品管理の編集で変更してください。</p>
           <div class="row" style="align-items:center;flex-wrap:wrap">
@@ -2354,7 +2361,8 @@ tr.memberExact td{background:var(--acc-soft)}
           <div class="row"><button type="button" class="btn" id="linkSyncMembers" disabled>既存会員を今すぐ同期</button></div>
           <div id="linkSyncResult"></div>
           <p class="mut" id="linkStatus">読み込み中…</p>
-          <div id="linkExtra"></div>
+          <p class="mut">連携商品（買取から自動登録された在庫）は、三本線メニューの「📦 在庫」の一番上に移しました。価格設定・公開・削除はそちらでできます。</p>
+          <div class="row"><button type="button" class="btn primary" onclick="showAdminSec('aSecStock');window.scrollTo(0,0)">📦 在庫の連携商品を開く</button></div>
         </div>
       </div>
       <div id="aSecSecurity">
@@ -7130,7 +7138,7 @@ function showAdminSec(id){
   if(id==='aSecSettings'&&adminToken){loadCloudPrnt();loadLink();loadCashRegister();}
   if(id==='aSecPackPromo')renderPackPromoPicker();
   if(id==='aSecBarcode')renderBarcodeSection();
-  if(id==='aSecStock')renderStockSection();
+  if(id==='aSecStock'){renderStockSection();if(adminToken&&typeof loadLinkStock==='function')loadLinkStock();}
   if(id==='aSecInventory'&&adminToken)loadInventory();
   if(id==='aSecTaxSummary'&&adminToken)loadTaxSummary();
   if(id==='aSecTradeSales'&&adminToken)loadTradeSales();
@@ -14032,41 +14040,64 @@ function renderLink(){
   $('#linkStatus').textContent=parts.join(' ｜ ');
   renderLinkExtra();
 }
-async function renderLinkExtra(){
-  const box=$('#linkExtra'); if(!box||!linkState)return;
-  if(linkState.site==='ec'){
-    try{
-      const r=await api('/api/admin/link/products',{headers:aHead()});
-      const list=r.products||[];
-      box.innerHTML='<h4 style="margin:16px 0 6px">連携商品（買取から自動登録）</h4>'+(list.length?list.map(p=>{
-        const draft=p.linkDraft||!p.priceSet;
-        return `<div class="card" style="margin:8px 0"><b>${esc(p.name)}</b> ${draft?'<span class="badge stop">下書き（価格未設定）</span>':(p.active?'<span class="badge">公開中</span>':'<span class="badge stop">非公開</span>')}
-        <br><span class="mut">在庫 ${p.stock}点 ｜ 買取原価 ${yen(p.costPrice)} ｜ 推奨価格 ${yen(p.suggestedPrice)}${p.priceSet?` ｜ 販売価格 ${yen(p.price)}`:''} ｜ 画像 ${p.image?'設定済み':'未設定（商品編集で設定してください）'}${p.linkWarning?`<br>${esc(p.linkWarning)}`:''}</span>
-        <div class="row" style="align-items:center;margin-top:6px"><span>販売価格</span><input id="linkPrice-${p.id}" type="number" min="1" step="1" value="${p.priceSet?p.price:(p.suggestedPrice||'')}" style="width:130px;margin:0"><span>円</span>
-        <button type="button" class="btn primary" onclick="linkPublish('${p.id}')">${draft?'価格を設定して公開する':'価格を変更して公開する'}</button>
-        ${p.active?`<button type="button" class="btn" onclick="linkUnpublish('${p.id}')">非公開に戻す</button>`:''}</div></div>`;
-      }).join(''):'<p class="mut">まだ連携商品はありません。買取の支払いが完了すると、下書きとしてここに登録されます。</p>');
-    }catch(e){box.innerHTML='<p class="err">連携商品を取得できませんでした。</p>';}
-  }else{
-    const rows=linkState.stockMirror||[];
-    box.innerHTML='<h4 style="margin:16px 0 6px">販売サイトの連携在庫</h4>'+(rows.length?
-      '<table><tr><th>商品</th><th>在庫</th><th>状態</th><th>販売価格</th><th>更新</th></tr>'+
-      rows.map(r=>`<tr><td>${esc(r.name||r.linkKey)}</td><td>${r.stock}点</td><td>${r.draft?'下書き（価格未設定）':(r.active?'公開中':'非公開')}</td><td>${r.price==null?'未設定':yen(r.price)}</td><td>${r.updatedAt?fmtDate(r.updatedAt):''}</td></tr>`).join('')+'</table>'
-      :'<p class="mut">まだ在庫情報が届いていません。買取の支払い完了後、販売サイトから自動で送られます。</p>');
+/* §240 連携商品一覧は「在庫」の一番上へ移動（店舗情報の一番下は触りにくいため）。
+   設定（連携トークン等）は店舗情報のまま。削除は販売側の連携在庫だけ消し、
+   買取側の記録は消さない（削除は従来通りオーナーのみ、サーバーでもDELETEはオーナーのみ） */
+let linkProductsCache=[];
+async function loadLinkStock(){
+  const box=$('#linkExtra'); if(!box||!adminToken)return;
+  try{
+    const r=await api('/api/admin/link/products',{headers:aHead()});
+    linkProductsCache=r.products||[];
+    renderLinkStockList();
+  }catch(e){
+    /* 権限なし等はカードごと隠す（在庫欄の通常表示を邪魔しない） */
+    const card=$('#linkStockCard'); if(card)card.classList.add('hidden');
   }
 }
+function renderLinkStockList(){
+  const box=$('#linkExtra'); if(!box)return;
+  const card=$('#linkStockCard'); if(card)card.classList.remove('hidden');
+  const owner=adminData&&adminData.actor&&adminData.actor.role==='owner';
+  const list=linkProductsCache||[];
+  box.innerHTML=list.length?list.map(p=>{
+    const draft=p.linkDraft||!p.priceSet;
+    return `<div class="card" style="margin:8px 0"><b>${esc(p.name)}</b> ${draft?'<span class="badge stop">下書き（価格未設定）</span>':(p.active?'<span class="badge">公開中</span>':'<span class="badge stop">非公開</span>')}
+    <br><span class="mut">在庫 ${p.stock}点 ｜ 買取原価 ${yen(p.costPrice)} ｜ 推奨価格 ${yen(p.suggestedPrice)}${p.priceSet?` ｜ 販売価格 ${yen(p.price)}`:''} ｜ 画像 ${p.image?'設定済み':'未設定（商品編集で設定してください）'}${p.linkWarning?`<br>${esc(p.linkWarning)}`:''}</span>
+    <div class="row" style="align-items:center;margin-top:6px"><span>販売価格</span><input id="linkPrice-${p.id}" type="number" min="1" step="1" value="${p.priceSet?p.price:(p.suggestedPrice||'')}" style="width:130px;margin:0"><span>円</span>
+    <button type="button" class="btn primary" onclick="linkPublish('${p.id}')">${draft?'価格を設定して公開する':'価格を変更して公開する'}</button>
+    ${p.active?`<button type="button" class="btn" onclick="linkUnpublish('${p.id}')">非公開に戻す</button>`:''}
+    ${owner?`<button type="button" class="btn danger" onclick="linkDelete('${p.id}')">削除</button>`:''}</div></div>`;
+  }).join(''):'<p class="mut">まだ連携商品はありません。買取の支払いが完了すると、下書きとしてここに登録されます。</p>';
+}
+async function renderLinkExtra(){ return loadLinkStock(); }
+window.linkDelete=async id=>{
+  const prod=(linkProductsCache||[]).find(x=>x.id===id)
+    ||((adminData&&adminData.products)||[]).find(x=>x.id===id);
+  const name=prod?prod.name:'連携商品';
+  const stock=prod?Number(prod.stock||0):0;
+  if(!confirm('「'+name+'」（在庫'+stock+'点）を削除しますか？\n販売側の連携在庫だけ消えます。買取側の記録は消えません。\nバーコードも使えなくなります。元に戻せません。\n次に同じカードを買取すると、また下書きとして入ります。'))return;
+  try{
+    await api('/api/admin/products/'+id,{method:'DELETE',headers:aHead()});
+    linkProductsCache=(linkProductsCache||[]).filter(x=>x.id!==id);
+    renderLinkStockList();
+    await reloadAdminKeepingPlace();
+    loadPublic();
+    msg('連携商品を削除しました：'+name,1);
+  }catch(e){msg(e.message);}
+};
 window.linkPublish=async id=>{
   const price=Number(($('#linkPrice-'+id)||{}).value);
   if(!Number.isInteger(price)||price<1){linkMsg('販売価格を1円以上の整数で入力してください');return;}
   try{
     await api(`/api/admin/link/products/${id}/publish`,{method:'POST',headers:aHead(),body:JSON.stringify({price})});
-    linkMsg('連携商品を公開しました',1); loadLink(); if(typeof loadPublic==='function')loadPublic();
+    linkMsg('連携商品を公開しました',1); loadLinkStock(); reloadAdminKeepingPlace(); if(typeof loadPublic==='function')loadPublic();
   }catch(e){linkMsg(e.message);}
 };
 window.linkUnpublish=async id=>{
   try{
     await api(`/api/admin/link/products/${id}/unpublish`,{method:'POST',headers:aHead(),body:'{}'});
-    linkMsg('連携商品を非公開（下書き）に戻しました',1); loadLink(); if(typeof loadPublic==='function')loadPublic();
+    linkMsg('連携商品を非公開（下書き）に戻しました',1); loadLinkStock(); reloadAdminKeepingPlace(); if(typeof loadPublic==='function')loadPublic();
   }catch(e){linkMsg(e.message);}
 };
 (function bindLinkUi(){
