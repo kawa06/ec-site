@@ -42,6 +42,7 @@ nav button,.btn{background:var(--card);border:1px solid var(--line);border-radiu
 .listHead h2{margin:18px 0 8px}
 .burger{background:var(--card);border:1px solid var(--line);border-radius:10px;width:48px;height:44px;padding:0;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;flex:none}
 .burger span{display:block;width:24px;height:2px;background:#222;border-radius:2px}
+.countBadge{display:inline-block;min-width:22px;padding:1px 7px;border-radius:999px;background:#d90429;color:#fff;font-size:13px;font-weight:900;text-align:center;vertical-align:middle;margin-left:4px}
 /* 横から出てくるメニュー（ドロワー）。お客様用メニューはここに集約し、上部の黒いバーは置かない */
 .drawerOverlay{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:70;opacity:0;pointer-events:none;transition:opacity .25s}
 .drawerOverlay.open{opacity:1;pointer-events:auto}
@@ -784,12 +785,12 @@ tr.memberExact td{background:var(--acc-soft)}
     <button data-t="aSecCoupons">クーポン（作る・配る）</button>
     <button data-t="aSecStoreLottery">店頭抽選</button>
     <button data-t="aSecInquiries">お問い合わせ・メッセージ <span id="adminInquiryBadge"></span></button>
-    <button data-t="aSecOrders">注文一覧</button>
+    <button data-t="aSecOrders">注文一覧 <span id="adminOrdersBadge"></span></button>
     <button data-t="aSecAddCharges">追加請求 <span id="adminAddChargeBadge"></span></button>
     <button data-t="aSecHistory">履歴</button>
     <button data-t="aSecMembers">お客様一覧</button>
     <button data-t="aSecSettings">店舗情報・送料設定</button>
-    <button data-t="aSecSecurity">セキュリティ</button>
+    <button data-t="aSecSecurity">セキュリティ・給料 <span id="adminPayrollBadge"></span></button>
     <button id="sisterAdminLink" class="hidden">買取サイトの管理画面へ</button>
     <button id="adminBack">お客様画面に戻る</button>
     <button id="adminLogout2">管理ログアウト</button>
@@ -2464,6 +2465,8 @@ tr.memberExact td{background:var(--acc-soft)}
 <div id="registerReceiptPrint"></div>
 <script>
 const $=s=>document.querySelector(s);
+/* §236 件数バッジ：やることが残っている管理メニューに赤い数字を付ける。0件は出さない */
+function setCountBadge(id,n){const el=document.getElementById(id);if(el)el.innerHTML=Number(n)>0?'<span class="countBadge">'+(Number(n)>99?'99+':Number(n))+'</span>':'';}
 let pub=null;
 /* カートは {商品ID: 数量} で保持し、ブラウザに保存して次回も引き継ぐ */
 let cart={};
@@ -6209,7 +6212,14 @@ async function renderStaffAdmin(){
       <button type="button" class="btn" onclick="saveStaffName('${s.id}')">名前を保存</button>
       <button type="button" class="btn" onclick="toggleStaff('${s.id}',${s.enabled?'false':'true'})">${s.enabled?'無効にする':'有効にする'}</button>
       <button type="button" class="btn" onclick="resetStaffPw('${s.id}','${esc(s.name)}')">パスワード再設定</button>
-      <button type="button" class="btn danger" onclick="deleteStaff('${s.id}','${esc(s.name)}')">削除</button></div>${staffBarcodeRowHtml(s)}${staffPermEditorHtml(s,(r.permissionDefs&&r.permissionDefs.length?r.permissionDefs.map(d=>[d.key,d.label]):STAFF_PERMISSION_DEFS))}`).join('')||'<p class="mut">スタッフはまだいません。</p>'}
+      <button type="button" class="btn danger" onclick="deleteStaff('${s.id}','${esc(s.name)}')">削除</button></div>
+      <div class="row" style="align-items:center;flex-wrap:wrap;gap:6px">${s.retirementDate?`<span class="badge" style="background:#c8102e;color:#fff">${s.retired?'退職者':'退職予定'}（退職日 ${esc(s.retirementDate)}）</span>`:''}
+      <label style="font-weight:400">退職日（この日からログイン・打刻できません。給料は前日まで） <input type="date" id="staffRetirement-${s.id}" value="${escAttr(s.retirementDate||'')}"></label>
+      <label style="font-weight:400">退職時の給料 <select id="staffRetirementPay-${s.id}">
+        <option value="nextDay"${s.retirementPayTiming!=='normal'?' selected':''}>退職日の翌日に全て精算して払う</option>
+        <option value="normal"${s.retirementPayTiming==='normal'?' selected':''}>通常通り翌月25日に払う</option></select></label>
+      <button type="button" class="btn" onclick="saveStaffRetirement('${s.id}')">退職日を保存</button>
+      ${s.retirementDate?`<button type="button" class="btn" onclick="clearStaffRetirement('${s.id}')">退職日を消して戻す</button>`:''}</div>${staffBarcodeRowHtml(s)}${staffPermEditorHtml(s,(r.permissionDefs&&r.permissionDefs.length?r.permissionDefs.map(d=>[d.key,d.label]):STAFF_PERMISSION_DEFS))}`).join('')||'<p class="mut">スタッフはまだいません。</p>'}
     <label>苗字</label><input id="staffNewSurname" placeholder="例：田中">
     <label>名前</label><input id="staffNewGivenName" placeholder="例：太郎">
     <label>パスワード（8文字以上）</label><input id="staffNewPw" type="password">
@@ -6228,6 +6238,8 @@ async function renderStaffAdmin(){
 }
 window.addStaff=async()=>{try{await api('/api/admin/staff',{method:'POST',headers:aHead(),body:JSON.stringify({surname:$('#staffNewSurname').value,givenName:$('#staffNewGivenName').value,password:$('#staffNewPw').value})});msg('スタッフを追加しました',1);renderStaffAdmin();}catch(e){msg(e.message);}};
 window.saveStaffName=async(id)=>{try{await api('/api/admin/staff/'+id,{method:'POST',headers:aHead(),body:JSON.stringify({surname:document.getElementById('staffSurname-'+id).value,givenName:document.getElementById('staffGivenName-'+id).value})});msg('名前を保存しました',1);await loadAdmin(currentAdminSec);renderStaffAdmin();renderAdminActorBanner();if(typeof renderRegister==='function')renderRegister();}catch(e){msg(e.message);}};
+window.saveStaffRetirement=async(id)=>{const v=document.getElementById('staffRetirement-'+id).value;const timing=document.getElementById('staffRetirementPay-'+id).value;if(v&&!confirm('退職日を '+v+' にしますか？\nその日からログイン・打刻・店員バーコード切替ができなくなります。給料は前日までで計算され、'+(timing==='nextDay'?'退職日の翌日に全て精算して払う形で知らせます。':'通常通り翌月25日に払う形になります。')+'\n記録は消えません。退職日を消せば戻せます。'))return;try{await api('/api/admin/staff/'+id,{method:'POST',headers:aHead(),body:JSON.stringify({retirementDate:v||null,retirementPayTiming:timing})});msg(v?'退職日を保存しました':'退職日を消しました',1);renderStaffAdmin();}catch(e){msg(e.message);}};
+window.clearStaffRetirement=async(id)=>{if(!confirm('退職日を消して、ログイン・打刻できる状態に戻しますか？'))return;try{await api('/api/admin/staff/'+id,{method:'POST',headers:aHead(),body:JSON.stringify({retirementDate:null})});msg('退職日を消しました（元に戻りました）',1);renderStaffAdmin();}catch(e){msg(e.message);}};
 window.toggleStaff=async(id,enabled)=>{try{await api('/api/admin/staff/'+id,{method:'POST',headers:aHead(),body:JSON.stringify({enabled})});msg(enabled?'有効にしました':'無効にしました（ログイン中も即切断）',1);renderStaffAdmin();}catch(e){msg(e.message);}};
 window.resetStaffPw=async(id,name)=>{const pw=prompt(name+' の新しいパスワード（8文字以上）');if(!pw)return;try{await api('/api/admin/staff/'+id,{method:'POST',headers:aHead(),body:JSON.stringify({password:pw})});msg('パスワードを再設定しました',1);renderStaffAdmin();}catch(e){msg(e.message);}};
 window.deleteStaff=async(id,name)=>{if(!confirm('スタッフ「'+name+'」を削除しますか？\nログインできなくなり、ログイン中でも即切断されます。操作ログは消えずに残ります。元に戻せません。'))return;try{await api('/api/admin/staff/'+id,{method:'DELETE',headers:aHead()});msg('スタッフ「'+name+'」を削除しました（操作ログは残ります）',1);renderStaffAdmin();}catch(e){msg(e.message);}};
@@ -6241,10 +6253,11 @@ function hmText(mins){mins=Math.max(0,Math.floor(Number(mins)||0));return Math.f
 function isOwnerActor(){return !!(adminData&&adminData.actor&&adminData.actor.role==='owner');}
 async function loadPaydayBanner(){
   const el=document.getElementById('adminPaydayBanner'); if(!el)return;
-  if(!isOwnerActor()){el.classList.add('hidden');el.innerHTML='';return;}
+  if(!isOwnerActor()){setCountBadge('adminPayrollBadge',0);el.classList.add('hidden');el.innerHTML='';return;}
   try{
     const r=await api('/api/admin/payroll/banner',{headers:aHead()});
     const b=r.banner;
+    setCountBadge('adminPayrollBadge',b?(b.badgeUnpaidCount!=null?b.badgeUnpaidCount:(b.show?b.unpaidCount:0)):0);
     if(!b||!b.show){el.classList.add('hidden');el.innerHTML='';return;}
     const md=d=>{const p=String(d).split('-');return Number(p[1])+'月'+Number(p[2])+'日';};
     el.classList.remove('hidden');
@@ -6253,10 +6266,12 @@ async function loadPaydayBanner(){
       +'<p style="margin:4px 0;font-size:17px">対象期間 '+md(b.periodStart)+'〜'+md(b.periodEnd)+' の給料'
       +(b.isForecast?'予想金額 <b>'+yen(b.forecastTotal)+'</b>（実績 '+yen(b.actualTotal)+(b.hasFutureSchedule?'＋残りのシフト予定分':'／シフト予定が無いため実績のみ')+'）'
         :'確定金額 <b>'+yen(b.actualTotal)+'</b>')
-      +(b.unpaidCount?'／支払い済み未チェック '+b.unpaidCount+'人':'')+'</p>'
+      +(b.unpaidCount?'／支払い済み未チェック '+b.unpaidCount+'人':'')
+      +(b.overdueUnpaidCount?'／<b style="color:#c8102e">支払日を過ぎた未払い '+b.overdueUnpaidCount+'件</b>':'')+'</p>'
+      +((b.retirementDues||[]).filter(d=>d.dueSoon).map(d=>'<p style="margin:4px 0;font-size:17px;color:#c8102e"><b>退職精算：'+esc(d.staffName)+'さん '+yen(d.total)+' を '+esc(d.dueDate)+'（退職日の翌日）までに振り込んでください</b></p>').join(''))
       +'<p class="mut" style="margin:4px 0">押すと給料管理が開きます</p></button>';
     el.querySelector('button').onclick=()=>{showAdminSec('aSecSecurity');const w=document.getElementById('payrollWrap');if(w)w.scrollIntoView({behavior:'smooth'});};
-  }catch(e){el.classList.add('hidden');}
+  }catch(e){setCountBadge('adminPayrollBadge',0);el.classList.add('hidden');}
 }
 /* ---- 打刻 ---- */
 let punchCode='',punchBusy=false;
@@ -6333,6 +6348,277 @@ function payrollDayOptions(sel,allowEnd){
   for(let d=1;d<=28;d++)h+='<option value="'+d+'"'+(sel===d?' selected':'')+'>'+d+'日</option>';
   return h;
 }
+/* §235 時給の逆転警告：役職の並び順がそのまま順位（上が上位）。
+   下の役職の時給が上の役職より高いと警告を出すだけ（保存は止めない）。
+   時給0円（未設定）の区分は比べない。月給の人・役職未設定の人は対象外。 */
+const PAYROLL_DAY_TYPES=[['weekday','平日'],['weekend','土日'],['holiday','祝日']];
+function payrollRoleWarnings(roles){
+  const lines=[];
+  (roles||[]).forEach((lower,li)=>{
+    (roles||[]).forEach((upper,ui)=>{
+      if(ui>=li)return;
+      for(const [key,label] of PAYROLL_DAY_TYPES){
+        const lo=Number(lower[key])||0,hi=Number(upper[key])||0;
+        if(hi>0&&lo>hi)lines.push(label+'：役職「'+(lower.name||'')+'」の時給 '+yen(lo)+' が、上の役職「'+(upper.name||'')+'」の時給 '+yen(hi)+' より高くなっています');
+      }
+    });
+  });
+  return lines;
+}
+function payrollStaffWarnings(roles,summaries,rates){
+  const people=(summaries||[]).map(sum=>{
+    const idx=(roles||[]).findIndex(r=>r.id&&sum.roleId&&r.id===sum.roleId);
+    if(idx<0)return null;
+    const rate=(rates||{})[sum.staffId]||null;
+    if(rate&&rate.type==='monthly')return null;
+    const src=(rate&&rate.type==='hourly')?rate:roles[idx];
+    return {name:sum.staffName||'',roleName:roles[idx].name||'',idx,
+      weekday:Number(src.weekday)||0,weekend:Number(src.weekend)||0,holiday:Number(src.holiday)||0};
+  }).filter(Boolean);
+  const lines=[];
+  for(const lower of people)for(const upper of people){
+    if(upper.idx>=lower.idx)continue;
+    for(const [key,label] of PAYROLL_DAY_TYPES){
+      if(upper[key]>0&&lower[key]>upper[key])
+        lines.push(label+'：'+lower.roleName+'の'+lower.name+'さん '+yen(lower[key])+' が、'+upper.roleName+'の'+upper.name+'さん '+yen(upper[key])+' より高くなっています');
+    }
+  }
+  return lines;
+}
+function payrollWarningHtml(lines){
+  if(!lines||!lines.length)return '';
+  const shown=lines.slice(0,20);
+  return '<div style="background:#fff7e6;border:2px solid #e5a13c;border-radius:10px;padding:10px 12px;margin:10px 0">'
+    +'<b style="font-size:17px">⚠ 時給が逆転しています</b>'
+    +'<div class="mut">役職が下の人の時給が、上の人より高くなっています。意図的ならそのままで大丈夫です（警告だけで、保存は止まりません）。</div>'
+    +'<ul style="margin:6px 0 0;padding-left:20px">'+shown.map(l=>'<li>'+esc(l)+'</li>').join('')
+    +(lines.length>shown.length?'<li>ほか '+(lines.length-shown.length)+' 件</li>':'')+'</ul></div>';
+}
+window.updatePayrollRoleWarning=()=>{
+  collectPayrollRolesDraft();
+  const el=document.getElementById('payrollRoleWarning');
+  if(el)el.innerHTML=payrollWarningHtml(payrollRoleWarnings(payrollRolesDraft));
+};
+
+/* §237 給料振込一覧：確定金額と振込口座を紐づけ、金額・口座を別々にコピーできる。
+   オーナーのみ（給料画面自体がオーナーのみ）。口座は公開APIに出ない */
+let payrollTransferUnpaidOnly=true;
+function payrollBankText(bank){
+  return bank&&bank.number?[bank.bank,bank.branch,bank.type,bank.number,bank.holder].filter(Boolean).join(' '):'';
+}
+window.copyPayrollText=async(text,label)=>{
+  try{await navigator.clipboard.writeText(text);}
+  catch(_){const ta=document.createElement('textarea');ta.value=text;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove();}
+  msg(label+'をコピーしました',1);
+};
+window.togglePayrollTransferUnpaid=(checked)=>{
+  payrollTransferUnpaidOnly=!!checked;
+  const el=document.getElementById('payrollTransferBox');
+  if(el&&payrollData)el.innerHTML=payrollTransferHtml(payrollData);
+};
+window.markRetirementDuePaid=async(staffId)=>{
+  const dues=(payrollData&&payrollData.banner&&payrollData.banner.retirementDues)||[];
+  const due=dues.find(d=>d.staffId===staffId);
+  if(!due)return;
+  if(!confirm(due.staffName+'さんの退職精算 '+yen(due.total)+' を支払い済みにしますか？（対象月：'+due.months.map(m=>m.month).join('、')+'）'))return;
+  try{
+    for(const m of due.months){
+      await api('/api/admin/payroll/paid',{method:'POST',headers:aHead(),body:JSON.stringify({staffId,month:m.month,paid:true})});
+    }
+    msg('退職精算を支払い済みにしました',1);loadPayroll();loadPaydayBanner();
+  }catch(e){msg(e.message);}
+};
+function payrollTransferRowHtml(name,total,bank,extraHtml,paidHtml){
+  const bankText=payrollBankText(bank);
+  return '<div class="card" style="margin-bottom:8px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:center">'
+    +'<div><b style="font-size:19px">'+name+'</b>'+(extraHtml||'')
+    +'<div style="font-size:24px;font-weight:900">'+yen(total)+'</div>'
+    +(bankText?'<div>振込口座：<b>'+esc(bankText)+'</b></div>'
+      :'<div style="color:#c8102e;font-weight:800">口座未登録（下のスタッフ別集計で口座を登録してください）</div>')
+    +'</div><div class="row" style="flex-wrap:wrap;gap:6px;align-items:center">'
+    +'<button type="button" class="btn" onclick="copyPayrollText(\''+String(Math.floor(Number(total)||0))+'\',\'金額\')">金額をコピー</button>'
+    +(bankText?'<button type="button" class="btn" onclick="copyPayrollText(\''+escAttr(bankText).replace(/'/g,'\\\'')+'\',\'口座\')">口座をコピー</button>':'')
+    +(paidHtml||'')+'</div></div></div>';
+}
+function payrollTransferHtml(d){
+  const rows=(d.summaries||[]).filter(sum=>sum.total!==0&&(!payrollTransferUnpaidOnly||!sum.paid));
+  const dues=(d.banner&&d.banner.retirementDues)||[];
+  let h='<div class="row" style="flex-wrap:wrap;gap:8px;align-items:center">'
+    +'<label style="margin:0;font-weight:800"><input type="checkbox" style="width:auto" '+(payrollTransferUnpaidOnly?'checked':'')
+    +' onchange="togglePayrollTransferUnpaid(this.checked)"> 未払いだけ表示</label>'
+    +'<span class="mut">'+esc(payrollMonth)+'分・'+rows.length+'人／未払い合計 '+yen((d.summaries||[]).filter(x=>!x.paid).reduce((a,x)=>a+x.total,0))+'</span></div>';
+  if(dues.length){
+    h+='<h5 style="margin:10px 0 6px">退職精算（退職日の翌日までに全て払う）</h5>'
+      +dues.map(due=>payrollTransferRowHtml(
+        esc(due.staffName)+' <span class="miniBadge danger">退職者</span>',
+        due.total,due.bankAccount,
+        '<div class="mut">支払い期限：<b>'+esc(due.dueDate)+'</b>（退職日 '+esc(due.retirementDate)+' の翌日）'
+          +(due.daysUntil<0?' <b style="color:#c8102e">期限を過ぎています</b>':due.daysUntil===0?' <b style="color:#c8102e">今日が期限です</b>':'（あと'+due.daysUntil+'日）')
+          +'<br>対象月：'+due.months.map(m=>esc(m.month)+' '+yen(m.total)).join('／')+'</div>',
+        '<button type="button" class="btn primary" onclick="markRetirementDuePaid(\''+due.staffId+'\')">支払い済みにする</button>'
+      )).join('');
+  }
+  h+=rows.map(sum=>{
+    const bank=(d.bankAccounts||{})[sum.staffId]||null;
+    const badge=sum.retirementDate?' <span class="miniBadge danger">退職者（退職日 '+esc(sum.retirementDate)+'）</span>':'';
+    const paidHtml='<label style="margin:0;font-weight:800"><input type="checkbox" style="width:auto" '+(sum.paid?'checked':'')
+      +' onchange="setPayrollPaid(\''+sum.staffId+'\',this.checked)"> 支払い済み</label>';
+    return payrollTransferRowHtml(esc(sum.staffName)+badge,sum.total,bank,'',paidHtml);
+  }).join('')||'<p class="mut">'+(payrollTransferUnpaidOnly?'未払いの給料はありません。':'この月の給料はありません。')+'</p>';
+  return h;
+}
+/* ---- §238 給料の法律対応（残業・有給・税・保険・書面印刷） ---- */
+function payrollLegalInput(id,label,value,type,width,step){
+  return '<label style="margin:0">'+label+'<input id="'+id+'" type="'+(type||'number')+'" step="'+(step||'any')+'" value="'+escAttr(value==null?'':value)+'" style="margin:0;width:'+(width||110)+'px"></label>';
+}
+function payrollLegalCheck(id,label,checked){
+  return '<label style="margin:0"><input id="'+id+'" type="checkbox" style="width:auto" '+(checked?'checked':'')+'> '+label+'</label>';
+}
+function payrollLegalHtml(d){
+  const legal=d.legalSettings||{};
+  const unprinted=d.unprintedDocuments||[];
+  const staffOptions=(d.staff||[]).filter(p=>p.id!=='owner').map(p=>'<option value="'+escAttr(p.id)+'">'+esc(p.name)+'</option>').join('');
+  const profileRows=(d.summaries||[]).filter(sum=>sum.staffId!=='owner').map(sum=>{
+    const p=sum.profile||{}, id=sum.staffId, l=sum.legal||{};
+    return '<div class="card" style="margin-bottom:8px"><b style="font-size:17px">'+esc(sum.staffName)+'</b>'
+      +' <span class="mut">有給残 '+(sum.paidLeave&&sum.paidLeave.balance!=null?sum.paidLeave.balance+'日':'未記録（入社日未登録）')
+      +(sum.paidLeave&&sum.paidLeave.nextGrantDate?'／次回付与 '+esc(sum.paidLeave.nextGrantDate)+' '+sum.paidLeave.nextGrantDays+'日':'')
+      +'／総支給 '+yen(sum.grossTotal)+'／控除 '+yen(l.deductionsTotal)+'／差引 '+yen(sum.netTotal)+'</span>'
+      +'<div class="row" style="flex-wrap:wrap;gap:6px;align-items:end;margin-top:8px">'
+      +payrollLegalInput('legalHire-'+id,'入社日',p.hireDate,'date',150)
+      +payrollLegalInput('legalDependents-'+id,'扶養人数',p.dependents,'number',80,'1')
+      +'<label style="margin:0">税額表<select id="legalTaxColumn-'+id+'" style="margin:0"><option value="kou"'+(p.taxColumn!=='otsu'?' selected':'')+'>甲欄</option><option value="otsu"'+(p.taxColumn==='otsu'?' selected':'')+'>乙欄</option></select></label>'
+      +payrollLegalCheck('legalSpouse-'+id,'配偶者控除',p.spouseDeduction)
+      +payrollLegalInput('legalResident-'+id,'住民税月額',p.residentTaxMonthly,'number',110,'1')
+      +payrollLegalInput('legalResidentStart-'+id,'住民税開始月',p.residentTaxStartMonth,'month',150)
+      +payrollLegalInput('legalStandard-'+id,'標準報酬月額',p.standardMonthlyRemuneration,'number',130,'1')
+      +payrollLegalInput('legalWeeklyDays-'+id,'週勤務日数',p.weeklyDays,'number',90)
+      +payrollLegalInput('legalWeeklyHours-'+id,'週勤務時間',p.weeklyHours,'number',90)
+      +payrollLegalInput('legalDailyHours-'+id,'1日所定時間',p.scheduledDailyHours,'number',100)
+      +payrollLegalInput('legalMonthlyHours-'+id,'月所定時間',p.scheduledMonthlyHours,'number',100)
+      +payrollLegalInput('legalOtherDeductions-'+id,'年末調整その他控除',p.annualOtherDeductions,'number',150,'1')
+      +'</div><div class="row" style="flex-wrap:wrap;gap:10px;align-items:end;margin-top:6px">'
+      +payrollLegalCheck('legalHealth-'+id,'健康保険',p.healthInsurance)
+      +payrollLegalCheck('legalPension-'+id,'厚生年金',p.pensionInsurance)
+      +payrollLegalCheck('legalCare-'+id,'介護保険',p.careInsurance)
+      +payrollLegalCheck('legalEmployment-'+id,'雇用保険',p.employmentInsurance)
+      +payrollLegalCheck('legalAttendance-'+id,'出勤率8割以上',p.attendanceRateOk!==false)
+      +payrollLegalInput('legalContractType-'+id,'雇用形態',p.contractType,'text',130)
+      +payrollLegalInput('legalJob-'+id,'業務内容',p.jobDescription,'text',170)
+      +payrollLegalInput('legalPlace-'+id,'就業場所',p.workPlace,'text',170)
+      +'<button type="button" class="btn primary" onclick="savePayrollProfile(\''+id+'\')">法律対応情報を保存</button>'
+      +'<button type="button" class="btn" onclick="printPayrollDocument(\'contract\',\''+id+'\')">労働条件通知書を印刷</button>'
+      +'<button type="button" class="btn" onclick="printPayrollDocument(\'withholding\',\''+id+'\')">年末調整・源泉徴収票を印刷</button>'
+      +'</div></div>';
+  }).join('')||'<p class="mut">スタッフがまだいません。</p>';
+  const leaveRows=(d.paidLeaveRecords||[]).slice(0,50).map(x=>'<div class="row" style="flex-wrap:wrap;gap:6px;align-items:center;border-bottom:1px solid var(--line,#eee);padding:6px 0"><span><b>'+esc(x.date)+'</b> '+esc(x.staffName)+' 有給 '+x.days+'日'+(x.note?' '+esc(x.note):'')+'</span>'
+    +'<button type="button" class="btn danger" onclick="deletePayrollPaidLeave(\''+x.id+'\')">削除</button></div>').join('')
+    ||'<p class="mut">有給取得の記録はありません。</p>';
+  const settingFields=[
+    ['overtimePercent','残業割増%'],['nightPercent','深夜割増%'],['holidayPercent','法定休日割増%'],
+    ['healthRateEmployee','健康保険 本人%'],['healthRateEmployer','健康保険 事業主%'],
+    ['pensionRateEmployee','厚生年金 本人%'],['pensionRateEmployer','厚生年金 事業主%'],
+    ['careRateEmployee','介護保険 本人%'],['careRateEmployer','介護保険 事業主%'],
+    ['employmentRateEmployee','雇用保険 本人%'],['employmentRateEmployer','雇用保険 事業主%'],
+    ['basicDeductionMonthly','基礎控除 月額'],['dependentDeductionMonthly','扶養控除 月額'],
+    ['basicDeductionAnnual','基礎控除 年額'],['dependentDeductionAnnual','扶養控除 年額'],['spouseDeductionAnnual','配偶者控除 年額'],
+  ].map(([k,label])=>payrollLegalInput('legalSetting-'+k,label,legal[k],'number',130)).join('');
+  const dowOptions=sel=>['日','月','火','水','木','金','土'].map((x,i)=>'<option value="'+i+'"'+(Number(sel)===i?' selected':'')+'>'+x+'曜日</option>').join('');
+  return '<h4>法律対応（残業・有給・所得税・住民税・社会保険）</h4>'
+    +'<p class="mut">残業（1日8時間・週40時間超え）・深夜・法定休日の割増、有給、源泉徴収（月額表 甲欄／乙欄）、住民税（特別徴収）、社会保険・雇用保険を計算します。税額表・料率は年度で変わるので、最新の税額表・料率を確認し、下の設定で直してください。住民税は自治体の通知金額を入力してください。未設定の項目は未記録として扱います。</p>'
+    +(d.workRulesWarning?'<p style="background:#fff3cd;border:1px solid #e5c07b;border-radius:8px;padding:10px"><b>'+esc(d.workRulesWarning)+'</b></p>':'')
+    +(unprinted.length?'<p style="background:#ffe8e8;border:1px solid #e5a0a0;border-radius:8px;padding:10px"><b>印刷してない給料書面が '+unprinted.length+'件あります</b>（'
+      +unprinted.slice(0,12).map(x=>esc(x.month)+' '+esc(x.kindLabel)).join('／')+(unprinted.length>12?' ほか':'')+'）</p>':'')
+    +'<h4>書面を印刷（1か月分を一気に）</h4>'
+    +'<div class="row" style="flex-wrap:wrap;gap:8px;align-items:end">'
+    +'<label style="margin:0">書面<select id="payrollDocKind" style="margin:0"><option value="payslip">給与明細</option><option value="attendance">出勤簿</option><option value="ledger">賃金台帳</option></select></label>'
+    +'<label style="margin:0">期間<select id="payrollDocScope" style="margin:0"><option value="month">選択中の月（1か月分）</option><option value="current">今月</option><option value="last">先月</option><option value="unprinted">印刷してない分</option><option value="all">全部</option></select></label>'
+    +'<label style="margin:0">対象<select id="payrollDocStaff" style="margin:0"><option value="">全員</option>'+staffOptions+'</select></label>'
+    +'<button type="button" class="btn primary" onclick="printPayrollDocument()">印刷する</button>'
+    +'<button type="button" class="btn" onclick="printPayrollDocument(\'rules\')">就業規則（雛形・意見書付き）を印刷</button>'
+    +'<button type="button" class="btn" onclick="printPayrollDocument(\'withholding\')">年末調整・源泉徴収票（全員）を印刷</button>'
+    +'</div><p class="mut">印刷したかどうかは、印刷後に「印刷できました」と確認したときだけ記録します。出勤簿・賃金台帳は原則5年（当面3年）保存してください。</p>'
+    +'<h4>スタッフ別の法律対応情報・有給残</h4>'+profileRows
+    +'<h4>有給取得を記録</h4><div class="row" style="flex-wrap:wrap;gap:8px;align-items:end">'
+    +'<label style="margin:0">スタッフ<select id="paidLeaveStaff" style="margin:0">'+staffOptions+'</select></label>'
+    +payrollLegalInput('paidLeaveDate','取得日',jstTodayStr(),'date',150)
+    +payrollLegalInput('paidLeaveDays','日数',1,'number',80,'0.5')
+    +payrollLegalInput('paidLeaveNote','メモ','','text',160)
+    +'<button type="button" class="btn primary" onclick="savePayrollPaidLeave()">有給取得を記録</button></div>'
+    +leaveRows
+    +'<details style="margin-top:10px"><summary style="cursor:pointer">割増率・保険料率・控除額の設定（最新の税額表・料率を確認）</summary>'
+    +'<div class="row" style="flex-wrap:wrap;gap:6px;align-items:end;margin-top:8px">'+settingFields
+    +'<label style="margin:0">法定休日<select id="legalSetting-statutoryHolidayDow" style="margin:0">'+dowOptions(legal.statutoryHolidayDow)+'</select></label>'
+    +'<label style="margin:0">週の起算日<select id="legalSetting-weekStartDow" style="margin:0">'+dowOptions(legal.weekStartDow)+'</select></label>'
+    +'<button type="button" class="btn primary" onclick="savePayrollLegalSettings()">料率・控除額を保存</button></div></details>';
+}
+window.savePayrollProfile=async staffId=>{
+  const val=id=>document.getElementById(id).value;
+  const checked=id=>document.getElementById(id).checked;
+  try{await api('/api/admin/payroll/profile',{method:'POST',headers:aHead(),body:JSON.stringify({
+    staffId,hireDate:val('legalHire-'+staffId),dependents:Number(val('legalDependents-'+staffId))||0,
+    taxColumn:val('legalTaxColumn-'+staffId),spouseDeduction:checked('legalSpouse-'+staffId),
+    residentTaxMonthly:Number(val('legalResident-'+staffId))||0,residentTaxStartMonth:val('legalResidentStart-'+staffId),
+    standardMonthlyRemuneration:Number(val('legalStandard-'+staffId))||0,
+    weeklyDays:Number(val('legalWeeklyDays-'+staffId))||0,weeklyHours:Number(val('legalWeeklyHours-'+staffId))||0,
+    scheduledDailyHours:Number(val('legalDailyHours-'+staffId))||0,scheduledMonthlyHours:Number(val('legalMonthlyHours-'+staffId))||0,
+    annualOtherDeductions:Number(val('legalOtherDeductions-'+staffId))||0,
+    healthInsurance:checked('legalHealth-'+staffId),pensionInsurance:checked('legalPension-'+staffId),
+    careInsurance:checked('legalCare-'+staffId),employmentInsurance:checked('legalEmployment-'+staffId),
+    attendanceRateOk:checked('legalAttendance-'+staffId),
+    contractType:val('legalContractType-'+staffId),jobDescription:val('legalJob-'+staffId),workPlace:val('legalPlace-'+staffId)})});
+    msg('法律対応情報を保存しました',1);loadPayroll();}catch(e){msg(e.message);}
+};
+window.savePayrollLegalSettings=async()=>{
+  const body={};
+  document.querySelectorAll('[id^="legalSetting-"]').forEach(el=>{body[el.id.slice('legalSetting-'.length)]=Number(el.value)||0;});
+  try{await api('/api/admin/payroll/legal-settings',{method:'POST',headers:aHead(),body:JSON.stringify(body)});
+    msg('料率・控除額を保存しました',1);loadPayroll();}catch(e){msg(e.message);}
+};
+window.savePayrollPaidLeave=async()=>{
+  try{await api('/api/admin/payroll/paid-leave',{method:'POST',headers:aHead(),body:JSON.stringify({
+    staffId:document.getElementById('paidLeaveStaff').value,
+    date:document.getElementById('paidLeaveDate').value,
+    days:Number(document.getElementById('paidLeaveDays').value)||0,
+    note:document.getElementById('paidLeaveNote').value})});
+    msg('有給取得を記録しました',1);loadPayroll();}catch(e){msg(e.message);}
+};
+window.deletePayrollPaidLeave=async id=>{
+  if(!confirm('有給記録を削除しますか？'))return;
+  try{await api('/api/admin/payroll/paid-leave/delete',{method:'POST',headers:aHead(),body:JSON.stringify({id})});
+    msg('有給記録を削除しました',1);loadPayroll();}catch(e){msg(e.message);}
+};
+window.printPayrollDocument=async(kindArg,staffArg)=>{
+  const kind=kindArg||document.getElementById('payrollDocKind').value;
+  const scopeEl=document.getElementById('payrollDocScope');
+  let scope=kindArg?'month':(scopeEl?scopeEl.value:'month');
+  let month=payrollMonth;
+  const nowMonth=jstTodayStr().slice(0,7);
+  if(scope==='current'){month=nowMonth;scope='month';}
+  if(scope==='last'){
+    const y=Number(nowMonth.slice(0,4)),m=Number(nowMonth.slice(5,7));
+    const idx=y*12+(m-1)-1;month=Math.floor(idx/12)+'-'+String((idx%12)+1).padStart(2,'0');scope='month';
+  }
+  const staffId=staffArg||(kindArg?'':document.getElementById('payrollDocStaff').value);
+  const titles={payslip:'給与明細',attendance:'出勤簿',ledger:'賃金台帳',contract:'労働条件通知書',rules:'就業規則',withholding:'年末調整・源泉徴収票'};
+  try{
+    const r=await api('/api/admin/payroll/document?kind='+encodeURIComponent(kind)
+      +'&month='+encodeURIComponent(month)+'&year='+encodeURIComponent(month.slice(0,4))
+      +'&scope='+encodeURIComponent(scope)+'&staffId='+encodeURIComponent(staffId),{headers:aHead()});
+    openStandalonePrint({title:titles[kind]||'給料書面',
+      html:'<pre style="white-space:pre-wrap;font-size:13px;line-height:1.7">'+esc(r.text)+'</pre>'});
+    if(r.printItems&&r.printItems.length){
+      setTimeout(async()=>{
+        if(!confirm('印刷できましたか？\n「OK」を押すと印刷済みに記録します。まだの場合は「キャンセル」を押してください。'))return;
+        try{await api('/api/admin/payroll/document/printed',{method:'POST',headers:aHead(),
+          body:JSON.stringify({items:r.printItems})});
+          msg('印刷済みに記録しました',1);loadPayroll();loadPaydayBanner();
+        }catch(e){msg(e.message);}
+      },800);
+    }
+  }catch(e){msg(e.message);}
+};
+
 function renderPayroll(){
   const box=document.getElementById('payrollBox'); if(!box||!payrollData)return;
   const d=payrollData;
@@ -6340,10 +6626,10 @@ function renderPayroll(){
   const b=d.banner||{};
   const md=x=>{const p=String(x||'').split('-');return p.length===3?Number(p[1])+'月'+Number(p[2])+'日':'';};
   const rolesHtml=payrollRolesDraft.map((r,i)=>'<div class="row" style="flex-wrap:wrap;gap:6px;align-items:end;margin-bottom:6px">'
-    +'<label style="margin:0">役職名<input data-role-name="'+i+'" maxlength="30" value="'+escAttr(r.name)+'" style="margin:0;width:120px"></label>'
-    +'<label style="margin:0">平日時給<input data-role-weekday="'+i+'" type="number" min="0" step="1" value="'+r.weekday+'" style="margin:0;width:100px"></label>'
-    +'<label style="margin:0">土日時給<input data-role-weekend="'+i+'" type="number" min="0" step="1" value="'+r.weekend+'" style="margin:0;width:100px"></label>'
-    +'<label style="margin:0">祝日時給<input data-role-holiday="'+i+'" type="number" min="0" step="1" value="'+r.holiday+'" style="margin:0;width:100px"></label>'
+    +'<label style="margin:0">役職名<input oninput="updatePayrollRoleWarning()" data-role-name="'+i+'" maxlength="30" value="'+escAttr(r.name)+'" style="margin:0;width:120px"></label>'
+    +'<label style="margin:0">平日時給<input oninput="updatePayrollRoleWarning()" data-role-weekday="'+i+'" type="number" min="0" step="1" value="'+r.weekday+'" style="margin:0;width:100px"></label>'
+    +'<label style="margin:0">土日時給<input oninput="updatePayrollRoleWarning()" data-role-weekend="'+i+'" type="number" min="0" step="1" value="'+r.weekend+'" style="margin:0;width:100px"></label>'
+    +'<label style="margin:0">祝日時給<input oninput="updatePayrollRoleWarning()" data-role-holiday="'+i+'" type="number" min="0" step="1" value="'+r.holiday+'" style="margin:0;width:100px"></label>'
     +'<button type="button" class="btn danger" onclick="deletePayrollRole('+i+')">削除</button></div>').join('')
     ||'<p class="mut">役職はまだありません。「役職を追加」から作れます。</p>';
   const staffRows=(d.summaries||[]).map(sum=>{
@@ -6353,12 +6639,13 @@ function renderPayroll(){
       :rate&&rate.type==='hourly'?'個人時給 平日'+yen(rate.weekday)+'／土日'+yen(rate.weekend)+'／祝日'+yen(rate.holiday)
       :sum.roleName?'役職「'+esc(sum.roleName)+'」の時給表':'時給未設定';
     return '<div class="card" style="margin-bottom:8px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px">'
-      +'<div><b style="font-size:19px">'+esc(sum.staffName)+'</b>'+(sum.enabled?'':' <span class="miniBadge">無効</span>')
+      +'<div><b style="font-size:19px">'+esc(sum.staffName)+'</b>'+(sum.enabled?'':' <span class="miniBadge">無効</span>')+(sum.retirementDate?' <span class="miniBadge danger">退職者（退職日 '+esc(sum.retirementDate)+'）</span>':'')+(sum.excludedAfterRetirementCount?' <span class="miniBadge">退職日以降の勤務 '+sum.excludedAfterRetirementCount+'件は給料に含めていません</span>':'')
       +' <span class="mut">'+rateLabel+'</span>'+(sum.hourlyUnset?' <span class="miniBadge danger">時給未設定（0円で計算）</span>':'')
       +'<div>勤務 '+sum.days+'日・'+hmText(sum.workMinutes)+(sum.workingCount?'（勤務中 '+sum.workingCount+'件）':'')
       +'／基本給 '+yen(sum.basePay)+(sum.nightPremiumTotal?'／深夜割増 '+yen(sum.nightPremiumTotal):'')
       +'／手当 '+yen(sum.allowanceTotal)+(sum.bonusTotal?'／ボーナス '+yen(sum.bonusTotal):'')+'／控除 '+yen(sum.deductionTotal)
-      +'／<b style="font-size:20px">合計 '+yen(sum.total)+'</b></div>'
+      +'／<b style="font-size:20px">差引支給額 '+yen(sum.total)+'</b></div>'
+      +(sum.legal&&!sum.legal.ownerExcluded?'<div>残業割増 '+yen(sum.legal.overtimePay)+'（'+hmText(sum.legal.overtimeMinutes)+'）／法定休日割増 '+yen(sum.legal.holidayPay)+'／有給 '+yen(sum.legal.paidLeavePay)+'／総支給額 '+yen(sum.grossTotal)+'／社会保険 '+yen(sum.legal.insuranceEmployee)+'／所得税 '+yen(sum.legal.incomeTax)+'／住民税 '+yen(sum.legal.residentTax)+'／控除合計 '+yen(sum.legal.deductionsTotal)+'</div>':'')
       +'<div class="mut">区分別：平日 '+sum.byDayType.weekday.days+'日・'+hmText(sum.byDayType.weekday.workMinutes)+'・'+yen(sum.byDayType.weekday.basePay)
       +'／土日 '+sum.byDayType.weekend.days+'日・'+hmText(sum.byDayType.weekend.workMinutes)+'・'+yen(sum.byDayType.weekend.basePay)
       +'／祝日 '+sum.byDayType.holiday.days+'日・'+hmText(sum.byDayType.holiday.workMinutes)+'・'+yen(sum.byDayType.holiday.basePay)+'</div>'
@@ -6405,7 +6692,7 @@ function renderPayroll(){
     +' <button type="button" class="btn" style="padding:2px 8px" onclick="togglePayrollHoliday(\''+h.date+'\','+(h.removed?'false':'true')+')">'+(h.removed?'戻す':'除外')+'</button></span>').join('')
     ||'<span class="mut">この月の祝日はありません</span>';
   box.innerHTML=
-    '<p class="mut" style="margin-top:0">スタッフ本人にも見えません（オーナーのみ）。税金・社会保険・手取りの計算はしません（基本給＋深夜割増＋手当−控除まで）。休憩の打刻を忘れた場合は、下の勤務記録の休憩分を手入力で直せます。</p>'
+    '<p class="mut" style="margin-top:0">スタッフ本人にも見えません（オーナーのみ）。残業・有給・社会保険・所得税・住民税まで計算し、合計は差引支給額です。税額表・料率は最新のものを確認してください。休憩の打刻を忘れた場合は、下の勤務記録の休憩分を手入力で直せます。</p>'
     +'<div class="row" style="flex-wrap:wrap;gap:8px;align-items:end">'
     +'<label style="margin:0">月<input type="month" id="payrollMonthInput" value="'+escAttr(payrollMonth)+'" style="margin:0"></label>'
     +'<button type="button" class="btn" id="payrollCopyBtn">月一覧をコピー</button>'
@@ -6414,7 +6701,9 @@ function renderPayroll(){
     +(b.payday?'<p style="font-size:17px;margin:10px 0">次の給料日 <b>'+md(b.payday)+'</b>（あと'+b.daysUntil+'日）／対象期間 '+md(b.periodStart)+'〜'+md(b.periodEnd)
       +'／実績合計 <b>'+yen(b.actualTotal)+'</b>／'+(b.isForecast?'予想合計 <b>'+yen(b.forecastTotal)+'</b>'+(b.hasFutureSchedule?'（残りのシフト予定分込み）':'（シフト予定が無いため実績のみ）'):'確定合計 <b>'+yen(b.actualTotal)+'</b>')
       +(b.unpaidCount?'／支払い済み未チェック '+b.unpaidCount+'人':'')+'</p>':'')
-    +'<h4>スタッフ別集計</h4>'+staffRows
+    +'<h4>給料振込一覧（'+esc(payrollMonth)+'分）</h4><div id="payrollTransferBox">'+payrollTransferHtml(d)+'</div>'
+    +'<h4>スタッフ別集計</h4>'+payrollWarningHtml(payrollStaffWarnings(payrollRolesDraft,d.summaries||[],d.rates||{}))+staffRows
+    +payrollLegalHtml(d)
     +'<h4>ボーナス（'+esc(payrollMonth)+'支給分）</h4>'
     +(((d.bonuses||[]).map(bn=>'<div class="row" style="flex-wrap:wrap;gap:6px;align-items:center;border-bottom:1px solid var(--line,#eee);padding:6px 0"><span><b>'+esc(bn.staffName)+'</b> ボーナス '+yen(bn.amount)+(bn.note?'（'+esc(bn.note)+'）':'')+'</span>'
       +'<button type="button" class="btn" onclick="editPayrollBonus(\''+bn.id+'\')">編集</button>'
@@ -6430,7 +6719,7 @@ function renderPayroll(){
     +(payrollEditBonusId?'<button type="button" class="btn" onclick="clearPayrollBonusForm()">新規入力に戻す</button>':'')
     +'</div>'
     +'<h4>役職ごとの時給表</h4><p class="mut" style="margin:2px 0">平日・土日・祝日で時給を変えられます。祝日が土日でも祝日時給です。個人上書きがある人はそちらが優先されます。</p>'
-    +rolesHtml
+    +rolesHtml+'<div id="payrollRoleWarning">'+payrollWarningHtml(payrollRoleWarnings(payrollRolesDraft))+'</div>'
     +'<div class="row" style="flex-wrap:wrap;gap:8px;margin-top:6px"><button type="button" class="btn" onclick="addPayrollRole()">役職を追加</button></div>'
     +'<h4>深夜割増・給料日</h4>'
     +'<div class="row" style="flex-wrap:wrap;gap:8px;align-items:end">'
@@ -12398,6 +12687,7 @@ function renderAdminOrders(){
   if(!adminData)return;
   const base=adminData.orders.filter(o=>o.status!=='完了');
   const counts={}; for(const [k] of ORDER_TABS)counts[k]=base.filter(o=>orderFlags(o)[k]).length;
+  setCountBadge('adminOrdersBadge',counts.attention);
   const tabsBox=$('#aOrderTabs');
   if(tabsBox){tabsBox.innerHTML=tabRowHtml(ORDER_TABS,orderTab,'order-tab',counts);
     bindTabRow('aOrderTabs','order-tab',k=>{orderTab=k;renderAdminOrders();});}
