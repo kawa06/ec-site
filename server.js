@@ -17073,6 +17073,8 @@ function adminIndexBody(body) {
     .replace('href="/icon-192.png"', 'href="/icon-admin-192.png"')
     .replace('href="/apple-touch-icon.png"', 'href="/apple-touch-icon-admin.png"')
     .replace('href="/manifest.json"', 'href="/manifest-admin.json"')
+    .replace('content="トレカ販売" id="appleTitleMeta"', 'content="トレカ販売管理" id="appleTitleMeta"')
+    .replace('<title>トレカ販売</title>', '<title>トレカ販売管理</title>')
     .replace('<meta name="theme-color" content="#c8102e">', '<meta name="theme-color" content="#222222">'), 'utf8');
 }
 function getIndexCache() {
@@ -17177,7 +17179,10 @@ function serveManifest(req, res, admin) {
   const baseName = (db.settings && db.settings.shopName && String(db.settings.shopName).trim()) || 'トレカ販売';
   const name = admin ? baseName + '管理' : baseName;
   const body = Buffer.from(JSON.stringify({
-    name, short_name: name, start_url: admin ? '/shop-admin' : '/', scope: '/', display: 'standalone',
+    /* §251 id/scopeも分ける。scopeが両方 '/' だとiOSが同じアプリとして扱い、
+       お客様用のstart_urlで開いてしまうことがある */
+    id: admin ? '/shop-admin' : '/', name, short_name: name,
+    start_url: admin ? '/shop-admin' : '/', scope: admin ? '/shop-admin' : '/', display: 'standalone',
     background_color: '#ffffff', theme_color: admin ? '#222222' : '#c8102e',
     icons: admin ? [
       { src: '/icon-admin-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },

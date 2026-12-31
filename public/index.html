@@ -7,19 +7,28 @@
 <link rel="icon" type="image/png" href="/icon-192.png" id="faviconLink">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" id="appleTouchIconLink">
 <link rel="manifest" href="/manifest.json" id="manifestLink">
+<meta name="apple-mobile-web-app-title" content="トレカ販売" id="appleTitleMeta">
 <script>/* 管理画面判定。/shop-admin 配信時はサーバーが __SHOP_ADMIN__ を true に書き換え、
    manifest/apple-touch-icon も管理用に差し替えたHTMLを返す（§79。iOSはJS差し替え前の
    通常manifest start_url=/ を読んでしまうため、静的HTMLの時点で管理用にしておく）。
    #shop-admin 経由の場合は従来どおり下のscriptでリンクを切り替える */
 window.__SHOP_ADMIN__=false;
+/* §251 #shop-admin で開いたら /shop-admin へ移る。iOSのホーム画面追加は
+   ページ読み込み時点のmanifest（お客様用 start_url=/）を読むことがあり、
+   JSでリンクを差し替えても間に合わないため、管理用HTMLをサーバーから
+   受け取り直してから追加できる形にする */
+if(location.hash==='#shop-admin'&&location.pathname!=='/shop-admin'&&location.pathname!=='/shop-admin/'){location.replace('/shop-admin'+location.search);}
 function isShopAdminPath(){return window.__SHOP_ADMIN__===true||location.pathname==='/shop-admin'||location.pathname==='/shop-admin/';}
 if(isShopAdminPath())document.documentElement.classList.add('shop-admin-boot');
 if(isShopAdminPath()&&location.hash!=='#shop-admin'){try{history.replaceState(null,'',location.pathname+location.search+'#shop-admin');}catch(e){location.hash='shop-admin';}}
 function applyHomeIconLinks(){var admin=location.hash==='#shop-admin'||isShopAdminPath();
 var f=document.getElementById('faviconLink');if(f)f.href=admin?'/icon-admin-192.png':'/icon-192.png';
 var a=document.getElementById('appleTouchIconLink');if(a)a.href=admin?'/apple-touch-icon-admin.png':'/apple-touch-icon.png';
-var m=document.getElementById('manifestLink');if(m)m.href=admin?'/manifest-admin.json':'/manifest.json';}
-applyHomeIconLinks();window.addEventListener('hashchange',applyHomeIconLinks);</script>
+var m=document.getElementById('manifestLink');if(m)m.href=admin?'/manifest-admin.json':'/manifest.json';
+var t=document.getElementById('appleTitleMeta');if(t)t.content=admin?'トレカ販売管理':'トレカ販売';}
+applyHomeIconLinks();window.addEventListener('hashchange',function(){
+if(location.hash==='#shop-admin'&&location.pathname!=='/shop-admin'&&location.pathname!=='/shop-admin/'){location.replace('/shop-admin'+location.search);return;}
+applyHomeIconLinks();});</script>
 <style>/* 管理画面起動時は一覧を一瞬でも出さない（最初のshow()で解除） */
 html.shop-admin-boot #view-list{display:none!important}
 html.shop-admin-boot #view-admin{display:block!important}</style>
@@ -7173,7 +7182,7 @@ function showAdminSec(id){
   if(id==='aSecShift'&&adminToken){bindShiftControls();loadShiftSchedule();}
 }
 document.querySelectorAll('#adminNav button[data-t]').forEach(b=>b.onclick=()=>{closeAdminDrawer();try{showAdminSec(b.dataset.t);}catch(e){msg('画面を開けませんでした：'+esc(e&&e.message||e));}window.scrollTo(0,0);});
-$('#adminBack').onclick=()=>{closeAdminDrawer();show('list');};
+$('#adminBack').onclick=()=>{closeAdminDrawer();if(location.pathname==='/shop-admin'||location.pathname==='/shop-admin/'){location.href='/';return;}show('list');}; /* §251 お客様画面は / で開き直す（ホーム追加が管理用にならない） */
 function doAdminLogout(){adminToken='';localStorage.removeItem('adminToken');location.hash='';closeAdminDrawer();$('#adminMenuBtn').classList.add('hidden');['#adminRefreshBtn','#adminDrawerBtn'].forEach(q=>{const b=$(q);if(b)b.classList.add('hidden');});show('list');}
 $('#adminLogout2').onclick=doAdminLogout;
 
