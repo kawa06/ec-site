@@ -6675,7 +6675,7 @@ function handleLinkInventoryEvent(type, payload) {
     if (!linkKey) throw new Error('在庫連携データが不正です');
     const prod0 = db.products.find((p) => p.linkKey === linkKey);
     if (!prod0) return { applied: false, reason: '連携商品が見つかりません' };
-    applyLinkedShelf(prod0, payload.shelfName, payload.shelfCategory);
+    applyLinkedShelf(prod0, payload.shelfName, payload.shelfCategory, payload.shelfBarcode); /* §277 */
     return { applied: true, productId: prod0.id, storageLocation: prod0.storageLocation || '', storageShelfId: prod0.storageShelfId || '' };
   }
   const qty = Number(payload.qty);
@@ -6743,7 +6743,7 @@ function handleLinkInventoryEvent(type, payload) {
   }
   /* 買取側で決めた棚（保管場所）があれば反映する（新規・既存への在庫追加とも）。
      shelfName 未指定のときは今の保管場所を壊さない */
-  if (payload.shelfName !== undefined) applyLinkedShelf(prod, payload.shelfName, payload.shelfCategory);
+  if (payload.shelfName !== undefined) applyLinkedShelf(prod, payload.shelfName, payload.shelfCategory, payload.shelfBarcode); /* §277 */
   linkPushStock(prod);
   return { applied: true, productId: prod.id, stock: prod.stock, draft: !!prod.linkDraft, priceSet: !!prod.priceSet };
 }
@@ -16506,20 +16506,33 @@ function ensureShelves(){ if(!Array.isArray(db.shelves)) db.shelves=[];
   return db.shelves; }
 /* 連携（買取側）で決めた棚を商品へ反映する。shelfName が空なら保管場所を外す。
    同名の棚登録があれば結び付け（区分が送られてきたら更新）、無ければ
-   専用区分つきで新規作成してバーコードも発行する。ケースは触らない */
-function applyLinkedShelf(prod,shelfNameRaw,shelfCategoryRaw){
+   専用区分つきで新規作成してバーコードも発行する。ケースは触らない。
+   §277 買取側の棚バーコード（SHELF-…）が送られてきたら、両サイトで同じ番号にする
+   （新規はその番号で作り、既存の同名棚は他で使われていなければその番号へ合わせる。
+   別の棚で使われている番号は上書きしない） */
+function applyLinkedShelf(prod,shelfNameRaw,shelfCategoryRaw,shelfBarcodeRaw){
   const name=String(shelfNameRaw==null?'':shelfNameRaw).trim().slice(0,60);
   const category=shelfCategoryRaw===undefined?undefined:String(shelfCategoryRaw||'').trim().slice(0,30);
   if(!name){ prod.storageLocation=''; prod.storageShelfId=''; return null; }
   const list=ensureShelves();
   let entry=list.find(e=>e.kind==='shelf'&&e.name===name)||null;
   const now=new Date().toISOString();
+  const wanted=formatShelfBarcode(shelfBarcodeRaw);
+  const wantedFree=wanted&&/^SHELF-\d{6,}$/.test(wanted)
+    &&!list.some(e=>e!==entry&&normalizeScanCode(e.barcode)===normalizeScanCode(wanted));
   if(!entry){
-    entry={id:uid(),kind:'shelf',name,barcode:nextShelfBarcode('shelf'),parentShelfId:'',
+    entry={id:uid(),kind:'shelf',name,barcode:wantedFree?wanted:nextShelfBarcode('shelf'),parentShelfId:'',
       category:category||'',note:'',createdAt:now,updatedAt:now};
     list.push(entry);
-  }else if(category!==undefined&&category!==''&&entry.category!==category){
-    entry.category=category; entry.updatedAt=now;
+  }else{
+    if(category!==undefined&&category!==''&&entry.category!==category) entry.category=category;
+    if(wantedFree&&entry.barcode!==wanted) entry.barcode=wanted;
+    entry.updatedAt=now;
+  }
+  if(wantedFree){
+    const seq=parseInt(wanted.replace(/\D/g,''),10);
+    if(Number.isInteger(seq)&&(!Number.isInteger(db.settings.shelfBarcodeSeq)||db.settings.shelfBarcodeSeq<seq))
+      db.settings.shelfBarcodeSeq=seq;
   }
   prod.storageLocation=entry.name; prod.storageShelfId=entry.id;
   return entry;
