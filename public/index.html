@@ -2376,7 +2376,7 @@ tr.memberExact td{background:var(--acc-soft)}
         </div>
       </div>
       <div id="aSecSecurity">
-<h3>サイトの緊急停止（メンテナンス）</h3>
+<h3>サイトの緊急停止（お客様に見せる文を自分で書けます）</h3>
       <div class="card" id="maintenanceBox"><p class="mut">読み込み中…</p></div>
 <h3>スタッフ管理ログイン</h3>
         <div class="card" id="staffAdminBox"><p class="mut">読み込み中…</p></div>
@@ -6190,14 +6190,27 @@ function renderMaintenance(){
       :'<p class="mut">サイトは通常運転中です。緊急停止と解除はオーナーのみできます。</p>';
     return;
   }
+  /* §274 海斗「メンテナンス以外に緊急のなんかがあったときは？」「自分で文かけないじゃん」：
+     見出し・本文とも自分で書ける。よくある形はボタンで入れて、そのまま書き換えられる。
+     止めたまま文言だけ更新もできる */
   box.innerHTML=(m.enabled
-    ?`<p><b>⛔ メンテナンス停止中です</b>${m.since?'（'+esc(fmtDate(m.since))+'から）':''}。お客様画面はメンテナンス中表示で、申込・注文・登録は止まっています。管理画面はオーナーだけ使えます。</p>`
-    :'<p class="mut">サイトは通常運転中です。セキュリティ上の問題や作業のときに、すぐ止めてメンテナンス中にできます。データは消えません。</p>')
-    +`<label>お客様に見せる文言</label><input id="maintMsg" maxlength="300" value="${escAttr(m.message||'ただいまメンテナンス中です。しばらくお待ちください。')}">
+    ?`<p><b>⛔ 緊急停止中です</b>${m.since?'（'+esc(fmtDate(m.since))+'から）':''}。お客様画面には下の見出し・文がそのまま出ていて、申込・注文・登録は止まっています。管理画面はオーナーだけ使えます。</p>`
+    :'<p class="mut">サイトは通常運転中です。メンテナンス以外でも、緊急のことがあったらすぐ止められます。お客様に見せる見出し・文は自分で書けます。データは消えません。</p>')
+    +`<div class="row" style="flex-wrap:wrap;gap:8px;margin:8px 0">
+        <button type="button" class="btn" onclick="maintPreset('メンテナンス中','ただいまメンテナンス中です。しばらくお待ちください。')">メンテナンス中</button>
+        <button type="button" class="btn" onclick="maintPreset('緊急のお知らせ','緊急のため、ただいま受付を停止しています。再開しましたらお知らせします。')">緊急のお知らせ</button>
+        <button type="button" class="btn" onclick="maintPreset('臨時休業のお知らせ','本日は臨時休業のため、受付を停止しています。')">臨時休業</button>
+        <button type="button" class="btn" onclick="maintPreset('受付停止中','ただいま受付を停止しています。しばらくお待ちください。')">受付停止中</button>
+      </div>
+    <label>お客様に見せる見出し（自分で書けます）</label><input id="maintTitle" maxlength="60" value="${escAttr(m.title||'メンテナンス中')}" oninput="maintPreview()">
+    <label>お客様に見せる文（自分で書けます・改行できます）</label><textarea id="maintMsg" rows="4" maxlength="1000" oninput="maintPreview()">${esc(m.message||'ただいまメンテナンス中です。しばらくお待ちください。')}</textarea>
+    <p class="mut" style="margin:8px 0 4px">お客様画面ではこう出ます：</p>
+    <div id="maintPreview" style="border:1px solid var(--line);border-radius:12px;padding:18px;text-align:center"></div>
     <div class="row" style="flex-wrap:wrap;gap:8px;margin-top:8px">
       ${m.enabled
-        ?'<button type="button" class="btn primary" style="font-size:17px;padding:14px 18px;font-weight:800" onclick="setMaintenance(false)">メンテナンスを解除して再開する</button>'
-        :'<button type="button" class="btn danger" style="font-size:17px;padding:14px 18px;font-weight:800" onclick="setMaintenance(true)">サイトを止めてメンテナンス中にする</button>'}
+        ?'<button type="button" class="btn" style="font-size:17px;padding:14px 18px;font-weight:800" onclick="setMaintenance(true)">文言だけ更新する（止めたまま）</button>'
+          +'<button type="button" class="btn primary" style="font-size:17px;padding:14px 18px;font-weight:800" onclick="setMaintenance(false)">解除して再開する</button>'
+        :'<button type="button" class="btn danger" style="font-size:17px;padding:14px 18px;font-weight:800" onclick="setMaintenance(true)">サイトを止める（上の文で表示）</button>'}
     </div>
     <h4>緊急の強制ログアウト</h4>
     <p class="mut" style="margin:2px 0">心当たりのないログインがあったときに使います。対象は全員ログアウトされ、次回ログインし直しになります（パスワードは変わりません）。</p>
@@ -6205,14 +6218,29 @@ function renderMaintenance(){
       <button type="button" class="btn" onclick="forceLogout('staff')">全スタッフを強制ログアウト</button>
       <button type="button" class="btn" onclick="forceLogout('members')">全会員を強制ログアウト</button>
     </div>`;
+  maintPreview();
 }
+window.maintPreset=(title,message)=>{
+  const t=document.getElementById('maintTitle'),b=document.getElementById('maintMsg');
+  if(t)t.value=title; if(b)b.value=message; maintPreview();
+};
+window.maintPreview=()=>{
+  const el=document.getElementById('maintPreview'); if(!el)return;
+  const title=((document.getElementById('maintTitle')||{}).value||'').trim()||'メンテナンス中';
+  const message=((document.getElementById('maintMsg')||{}).value||'').trim()||'ただいまメンテナンス中です。しばらくお待ちください。';
+  el.innerHTML='<div style="font-size:36px">'+(title.includes('メンテナンス')?'🛠':'📢')+'</div>'
+    +'<div style="font-size:22px;font-weight:800;margin:8px 0">'+esc(title)+'</div>'
+    +'<p style="font-size:16px;line-height:1.7;white-space:pre-line;margin:0">'+esc(message)+'</p>';
+};
 window.setMaintenance=async(enabled)=>{
-  const message=(document.getElementById('maintMsg')||{}).value||'';
-  if(enabled&&!confirm('サイトを止めてメンテナンス中にしますか？\nお客様は申込・注文・登録ができなくなります。管理画面はオーナーだけ使えます。データは消えません。'))return;
-  if(!enabled&&!confirm('メンテナンスを解除して、サイトを再開しますか？'))return;
-  try{const r=await api('/api/admin/maintenance',{method:'POST',headers:aHead(),body:JSON.stringify({enabled,message})});
+  const title=((document.getElementById('maintTitle')||{}).value||'').trim();
+  const message=((document.getElementById('maintMsg')||{}).value||'').trim();
+  const already=!!(adminData&&adminData.maintenance&&adminData.maintenance.enabled);
+  if(enabled&&!already&&!confirm('サイトを止めますか？\nお客様画面には「'+(title||'メンテナンス中')+'」と出て、申込・注文・登録ができなくなります。管理画面はオーナーだけ使えます。データは消えません。'))return;
+  if(!enabled&&!confirm('緊急停止を解除して、サイトを再開しますか？'))return;
+  try{const r=await api('/api/admin/maintenance',{method:'POST',headers:aHead(),body:JSON.stringify({enabled,title,message})});
     if(adminData)adminData.maintenance=r.maintenance;
-    msg(enabled?'サイトを止めました（メンテナンス中）':'メンテナンスを解除しました',1);
+    msg(enabled?(already?'文言を更新しました':'サイトを止めました'):'緊急停止を解除しました',1);
     renderMaintenance(); loadPublic();
   }catch(e){msg(e.message);}
 };
@@ -6231,9 +6259,11 @@ function showMaintenanceOverlay(m){
   if(!el){el=document.createElement('div');el.id='maintenanceOverlay';
     el.style.cssText='position:fixed;inset:0;z-index:9999;background:#fff;color:#222;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center';
     document.body.appendChild(el);}
-  el.innerHTML='<div style="font-size:44px">🛠</div><h1 style="font-size:24px;margin:12px 0">メンテナンス中</h1>'
-    +'<p style="font-size:17px;line-height:1.7;max-width:520px">'+esc(m.message||'ただいまメンテナンス中です。しばらくお待ちください。')+'</p>'
-    +'<p class="mut">ご不便をおかけして申し訳ありません。</p>';
+  /* §274 見出し・文はオーナーが書いたものをそのまま出す（固定の「メンテナンス中」・謝罪文は付けない） */
+  const title=(m.title||'メンテナンス中');
+  el.innerHTML='<div style="font-size:44px">'+(String(title).includes('メンテナンス')?'🛠':'📢')+'</div>'
+    +'<h1 style="font-size:24px;margin:12px 0">'+esc(title)+'</h1>'
+    +'<p style="font-size:17px;line-height:1.7;max-width:520px;white-space:pre-line">'+esc(m.message||'ただいまメンテナンス中です。しばらくお待ちください。')+'</p>';
 }
 async function renderStaffAdmin(){
   renderMaintenance(); renderAdminActorBanner();

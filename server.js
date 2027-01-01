@@ -1972,15 +1972,22 @@ function needOwner(req,res){
    止めている間：お客様画面はメンテナンス中表示、申込・注文・登録等の
    書き込みは503で止める。管理画面はオーナーだけ入れて解除できる
    （スタッフはログインも管理APIも不可）。データは消えない */
+/* §274 海斗「メンテナンス以外に緊急のなんかがあったときは？」「自分で文かけないじゃん」：
+   見出しも本文もオーナーが自分で書ける形にする（メンテナンス中とは限らない）。
+   停止したまま文言だけ更新もできる（since は最初の停止時刻のまま） */
 function maintenanceState(){
   const m=(db.settings&&db.settings.maintenance)||{};
-  return {enabled:m.enabled===true,message:String(m.message||'ただいまメンテナンス中です。しばらくお待ちください。').slice(0,300),
+  return {enabled:m.enabled===true,
+    title:String(m.title||'メンテナンス中').trim().slice(0,60)||'メンテナンス中',
+    message:String(m.message||'ただいまメンテナンス中です。しばらくお待ちください。').slice(0,1000),
     since:m.since||null};
 }
-function setMaintenance(enabled,message){
+function setMaintenance(enabled,message,title){
+  const cur=maintenanceState();
   db.settings.maintenance={enabled:!!enabled,
-    message:String(message||'ただいまメンテナンス中です。しばらくお待ちください。').slice(0,300),
-    since:enabled?new Date().toISOString():null};
+    title:String(title||cur.title||'メンテナンス中').trim().slice(0,60)||'メンテナンス中',
+    message:String(message||'ただいまメンテナンス中です。しばらくお待ちください。').slice(0,1000),
+    since:enabled?(cur.enabled&&cur.since?cur.since:new Date().toISOString()):null};
   saveDB();
   return maintenanceState();
 }
@@ -9547,8 +9554,11 @@ route('GET', '/api/admin/maintenance', async (req, res) => {
 route('POST', '/api/admin/maintenance', async (req, res) => {
   if (!needOwner(req, res)) return;
   const b = await readBody(req);
-  const st = setMaintenance(b.enabled === true, b.message);
-  req.adminLogNote = st.enabled ? 'サイトをメンテナンス停止（' + st.message.slice(0, 40) + '）' : 'メンテナンス停止を解除';
+  const wasEnabled = maintenanceState().enabled;
+  const st = setMaintenance(b.enabled === true, b.message, b.title);
+  req.adminLogNote = st.enabled
+    ? (wasEnabled ? '緊急停止の文言を更新（' : 'サイトを緊急停止（') + st.title + '：' + st.message.slice(0, 40) + '）'
+    : '緊急停止を解除';
   send(res, 200, { ok: true, maintenance: st });
 });
 route('POST', '/api/admin/security/force-logout', async (req, res) => {
